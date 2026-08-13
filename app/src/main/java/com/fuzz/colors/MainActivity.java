@@ -2249,6 +2249,22 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
 
                 android.widget.CompoundButton.OnCheckedChangeListener sendOnToggle = (btn, checked) -> {
                     if (suppressDebugFlagsUi) return;
+                    // Verbose is Normal PLUS the extra DBG/SEC/GAP tiers (see
+                    // termMsgLog()'s VERBOSITY_CEILING on the firmware side) -
+                    // not an independent tier - so the two boxes shouldn't be
+                    // able to show "verbose on, normal off", which doesn't
+                    // correspond to anything real. Each branch re-enters this
+                    // same listener (setChecked only fires it on an actual
+                    // state change) and that inner call sends the already-
+                    // combined state, so returning here avoids sending twice.
+                    if (btn == verboseBox && checked && !normalBox.isChecked()) {
+                        normalBox.setChecked(true);
+                        return;
+                    }
+                    if (btn == normalBox && !checked && verboseBox.isChecked()) {
+                        verboseBox.setChecked(false);
+                        return;
+                    }
                     DATAs.sendDebugFlags(moduleIndex, normalBox.isChecked(), verboseBox.isChecked());
                 };
                 normalBox.setOnCheckedChangeListener(sendOnToggle);

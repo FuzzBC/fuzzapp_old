@@ -28,8 +28,10 @@ import android.util.Log;
 import android.widget.RemoteViews;
 
 import androidx.core.content.ContextCompat;
+import androidx.work.Constraints;
 import androidx.work.ExistingPeriodicWorkPolicy;
 import androidx.work.ExistingWorkPolicy;
+import androidx.work.NetworkType;
 import androidx.work.OneTimeWorkRequest;
 import androidx.work.PeriodicWorkRequest;
 import androidx.work.WorkManager;
@@ -64,11 +66,17 @@ final class WidgetScheduling {
     /** Every widget provider class this app ships - checked by cancelIfNothingPlaced() before it tears down the shared job. */
     private static final Class<?>[] PROVIDERS = { FuzzWidgetProvider.class, FuzzWidgetStackProvider.class };
 
+    /** Required on both work requests below - without it, WorkManager can start doWork() the instant the OS thinks a network MIGHT be coming up (e.g. right as WiFi is still associating/getting an IP), which is exactly the kind of half-ready connectivity a cold TLS handshake to the MQTT broker doesn't survive - a very plausible source of the "MqttException - Connection lost" seen in practice even right after a fetch that should have had WiFi. CONNECTED makes WorkManager wait for an actual usable network first. */
+    private static final Constraints NETWORK_CONSTRAINTS = new Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build();
+
     /** Call from onEnabled() - idempotent (KEEP policy), safe to call from either provider regardless of what's already running. */
     static void ensurePeriodicRefresh(Context context) {
         try {
             PeriodicWorkRequest request = new PeriodicWorkRequest.Builder(
                     WidgetUpdateWorker.class, PERIODIC_MINUTES, TimeUnit.MINUTES)
+                    .setConstraints(NETWORK_CONSTRAINTS)
                     .build();
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                     WORK_PERIODIC, ExistingPeriodicWorkPolicy.KEEP, request);
@@ -116,7 +124,9 @@ final class WidgetScheduling {
     /** Call from onReceive(ACTION_REFRESH) after pushing the "Refreshing…" state - enqueues the one-off fetch that actually refreshes both providers (see WidgetUpdateWorker). */
     static void triggerManualRefresh(Context context) {
         try {
-            OneTimeWorkRequest request = new OneTimeWorkRequest.Builder(WidgetUpdateWorker.class).build();
+            OneTimeWorkRequest request = new OneTimeWorkRequest.Builder(WidgetUpdateWorker.class)
+                    .setConstraints(NETWORK_CONSTRAINTS)
+                    .build();
             WorkManager.getInstance(context).enqueueUniqueWork(WORK_MANUAL, ExistingWorkPolicy.REPLACE, request);
             Log.d(TAG, "triggerManualRefresh() enqueued (REPLACE)");
         } catch (Throwable t) {

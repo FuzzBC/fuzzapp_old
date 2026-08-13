@@ -39,6 +39,7 @@ import org.eclipse.paho.client.mqttv3.IMqttDeliveryToken;
 import org.eclipse.paho.client.mqttv3.MqttCallback;
 import org.eclipse.paho.client.mqttv3.MqttClient;
 import org.eclipse.paho.client.mqttv3.MqttConnectOptions;
+import org.eclipse.paho.client.mqttv3.MqttException;
 import org.eclipse.paho.client.mqttv3.MqttMessage;
 import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence;
 
@@ -296,8 +297,17 @@ class WidgetStatusFetcher {
             Log.d(TAG, "MQTT: got temp=[" + tempHolder[0] + "] hum=[" + humHolder[0] + "] diffuserPct=[" + pctHolder[0] + "] noWater=[" + noWaterHolder[0] + "]");
             return new Result(tempHolder[0], humHolder[0], pctHolder[0], noWaterHolder[0], "CLOUD");
         } catch (Exception e) {
-            Log.d(TAG, "MQTT: " + e.getClass().getSimpleName() + ": " + e.getMessage());
-            reason.append("MQTT: ").append(e.getClass().getSimpleName()).append(" - ").append(e.getMessage()).append("; ");
+            // Reason code (not just message) - same detail MqttTransport.tryConnect()
+            // already captures for the live app's own connect failures. Paho's
+            // exception message text alone ("Connection lost") doesn't distinguish
+            // a broker-side rejection from the OS killing the socket mid-handshake;
+            // the numeric code does (see org.eclipse.paho.client.mqttv3.MqttException's
+            // REASON_CODE_* constants).
+            String detail = (e instanceof MqttException)
+                    ? ("reasonCode=" + ((MqttException) e).getReasonCode() + " " + e.getMessage())
+                    : (e.getClass().getSimpleName() + ": " + e.getMessage());
+            Log.d(TAG, "MQTT: " + detail);
+            reason.append("MQTT: ").append(detail).append("; ");
             return null;
         } finally {
             if (client != null) {
