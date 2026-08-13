@@ -69,7 +69,11 @@ void loop() {
     // write on. Watching it for a false->true edge here is the closest
     // equivalent to Telnet's real accept() event (see TELNET::Loop()) -
     // fires the welcome banner exactly once per fresh connection, not on
-    // every loop() tick.
+    // every loop() tick. Same "may miss the exact moment" caveat as
+    // Telnet's own accept() - not papered over with a periodic resend
+    // (tried, reverted - see git history): a channel nobody's listening on
+    // shouldn't get spammed on a timer just to compensate for a missed
+    // edge, same reasoning as APP's own CONN_LOST_TIMEOUT-gated sends.
     static bool wasSerialUp = false;
     bool isSerialUp = (bool)Serial;
     if (isSerialUp && !wasSerialUp) {

@@ -99,6 +99,7 @@ void Status() {
                 }
             } else {
                 MOTION::State.Status = (simulatedCom ? motCOM : motBED);
+                APP::termMsgLog(APP_LOG_INF, APP_SRC_MOTION, "MOTION", "Status", "ON via [%s]", simulatedCom ? "COM" : "BED");
 
                 MOTION::State.LastChangeColor = TimeNow;
                 LED::shuffleArray(LED::State.PixelOrder, LED_NUM - LED_HB_NUM_FAKE);
@@ -795,6 +796,7 @@ void T_EFFECT_MOTION_OFF(SCHED::TaskId taskId) {
     LISENS::ResetTime();
 
     if (S.phase == SCHED::TASK_DONE) {
+        APP::termMsgLog(APP_LOG_INF, APP_SRC_MOTION, "MOTION", "Status", "OFF (fade complete)");
         APP::updStatus("LED::T_EFFECT_MOTION_OFF");
         APP::updDeltaColors();
         MOTION::State.Transitioning = false;
