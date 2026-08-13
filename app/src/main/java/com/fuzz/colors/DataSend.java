@@ -1000,6 +1000,46 @@ public class DataSend {
     }
 
     // --------------------------------------------------------
+    // Runtime debug/verbose flags (DebugConfig.h on the SmartTV)
+    // --------------------------------------------------------
+    /**
+     * Toggles one module's runtime normal/verbose debug tier on the
+     * SmartTV. Opcode: SET_DEBUG_FLAGS, payload=[module, normal, verbose].
+     * Not persisted - resets to all-off on reboot, same as SET_TELNET_ENABLE.
+     * The board replies with a fresh TELEM_DEBUG_FLAGS (see DataReceive)
+     * so the UI stays in sync even if the ACK is dropped.
+     *
+     * @param module   SettingsManager.SET_DebugFlagModule index (0=NET..14=TASK,
+     *                 matches AppLink.cpp/DebugConfig.h's DBG::Module enum).
+     * @param normal   normal-tier DLOG_x() on/off.
+     * @param verbose  verbose-tier DLOGV_x() on/off.
+     *
+     * Called by: MainActivity's debug-flags popup.
+     */
+    public void sendDebugFlags(int module, boolean normal, boolean verbose) {
+        Log.v("DATA_S", "Sending debug flags - module: " + module + " normal: " + normal + " verbose: " + verbose);
+        ProtocolOpcodes.SetDebugFlagsPayload p = new ProtocolOpcodes.SetDebugFlagsPayload();
+        p.module = module;
+        p.normal = normal ? 1 : 0;
+        p.verbose = verbose ? 1 : 0;
+        _send(ProtocolOpcodes.Opcode.SET_DEBUG_FLAGS, p.pack());
+        Log.i("DATA_S", "[SET_DEBUG_FLAGS] # module [" + module + "] normal [" + normal + "] verbose [" + verbose + "]");
+    }
+
+    /**
+     * Requests a fresh TELEM_DEBUG_FLAGS push - used to sync the debug-flags
+     * popup to the board's actual current state on open, since the flags
+     * aren't otherwise part of the HELLO burst.
+     *
+     * Called by: MainActivity's debug-flags popup, on show.
+     */
+    public void sendDebugFlagsQuery() {
+        Log.v("DATA_S", "Sending debug flags query");
+        _sendBare(ProtocolOpcodes.Opcode.DEBUG_FLAGS_QUERY, null);
+        Log.i("DATA_S", "[DEBUG_FLAGS_QUERY] # requested");
+    }
+
+    // --------------------------------------------------------
     // MQTT credential provisioning
     // --------------------------------------------------------
     /**

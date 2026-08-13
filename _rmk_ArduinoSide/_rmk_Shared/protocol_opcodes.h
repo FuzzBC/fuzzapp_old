@@ -70,12 +70,15 @@ enum class Opcode : uint8_t {
     TELEM_FAULTS               = 0x34,  // link=B dir=telem ack=NONE
     TELEM_TEST_MODE            = 0x35,  // link=B dir=telem ack=NONE
     TELEM_DEVICE_ID            = 0x36,  // link=B dir=telem ack=NONE
+    TELEM_DEBUG_FLAGS          = 0x37,  // link=B dir=telem ack=NONE
     SET_AMBIENT_MODE           = 0x40,  // link=B dir=cmd ack=FAST
     SET_TEST_MODE              = 0x41,  // link=B dir=cmd ack=FAST
     SET_TEST_DIFFUSER          = 0x42,  // link=B dir=cmd ack=RELAY
     SET_TEST_LUX               = 0x43,  // link=B dir=cmd ack=FAST
     SET_TELNET_ENABLE          = 0x44,  // link=B dir=cmd ack=FAST
     SET_TELNET_VERBOSITY       = 0x45,  // link=B dir=cmd ack=FAST
+    SET_DEBUG_FLAGS            = 0x46,  // link=B dir=cmd ack=FAST
+    DEBUG_FLAGS_QUERY          = 0x47,  // link=B dir=cmd ack=NONE
     SET_MQTT_CREDENTIALS       = 0x50,  // link=B dir=cmd ack=SLOW
     DIFFUSER_STATUS_QUERY      = 0x60,  // link=both dir=cmd ack=RELAY
     DIFFUSER_HISTORY_QUERY     = 0x61,  // link=both dir=cmd ack=RELAY
@@ -266,6 +269,14 @@ constexpr size_t TELEM_DEVICE_ID_SIZE = 12;
 size_t Pack(const TelemDeviceIdPayload& p, uint8_t* out);
 bool Unpack(const uint8_t* in, size_t len, TelemDeviceIdPayload& out);
 
+struct TelemDebugFlagsPayload {
+    uint16_t normal_mask;
+    uint16_t verbose_mask;
+};
+constexpr size_t TELEM_DEBUG_FLAGS_SIZE = 2 + 2;
+size_t Pack(const TelemDebugFlagsPayload& p, uint8_t* out);
+bool Unpack(const uint8_t* in, size_t len, TelemDebugFlagsPayload& out);
+
 struct SetAmbientModePayload {
     uint8_t on;
 };
@@ -307,6 +318,15 @@ struct SetTelnetVerbosityPayload {
 constexpr size_t SET_TELNET_VERBOSITY_SIZE = 1;
 size_t Pack(const SetTelnetVerbosityPayload& p, uint8_t* out);
 bool Unpack(const uint8_t* in, size_t len, SetTelnetVerbosityPayload& out);
+
+struct SetDebugFlagsPayload {
+    uint8_t module;
+    uint8_t normal;
+    uint8_t verbose;
+};
+constexpr size_t SET_DEBUG_FLAGS_SIZE = 1 + 1 + 1;
+size_t Pack(const SetDebugFlagsPayload& p, uint8_t* out);
+bool Unpack(const uint8_t* in, size_t len, SetDebugFlagsPayload& out);
 
 struct DiffuserStatusQueryPayload {
     uint8_t verbose;

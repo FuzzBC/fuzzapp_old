@@ -75,12 +75,15 @@ const char* OpcodeName(Opcode op) {
         case Opcode::TELEM_FAULTS: return "TELEM_FAULTS";
         case Opcode::TELEM_TEST_MODE: return "TELEM_TEST_MODE";
         case Opcode::TELEM_DEVICE_ID: return "TELEM_DEVICE_ID";
+        case Opcode::TELEM_DEBUG_FLAGS: return "TELEM_DEBUG_FLAGS";
         case Opcode::SET_AMBIENT_MODE: return "SET_AMBIENT_MODE";
         case Opcode::SET_TEST_MODE: return "SET_TEST_MODE";
         case Opcode::SET_TEST_DIFFUSER: return "SET_TEST_DIFFUSER";
         case Opcode::SET_TEST_LUX: return "SET_TEST_LUX";
         case Opcode::SET_TELNET_ENABLE: return "SET_TELNET_ENABLE";
         case Opcode::SET_TELNET_VERBOSITY: return "SET_TELNET_VERBOSITY";
+        case Opcode::SET_DEBUG_FLAGS: return "SET_DEBUG_FLAGS";
+        case Opcode::DEBUG_FLAGS_QUERY: return "DEBUG_FLAGS_QUERY";
         case Opcode::SET_MQTT_CREDENTIALS: return "SET_MQTT_CREDENTIALS";
         case Opcode::DIFFUSER_STATUS_QUERY: return "DIFFUSER_STATUS_QUERY";
         case Opcode::DIFFUSER_HISTORY_QUERY: return "DIFFUSER_HISTORY_QUERY";
@@ -390,6 +393,20 @@ bool Unpack(const uint8_t* in, size_t len, TelemDeviceIdPayload& out) {
     return true;
 }
 
+size_t Pack(const TelemDebugFlagsPayload& p, uint8_t* out) {
+    size_t i = 0;
+    out[i++] = (uint8_t)(p.normal_mask >> 8); out[i++] = (uint8_t)(p.normal_mask & 0xFF);
+    out[i++] = (uint8_t)(p.verbose_mask >> 8); out[i++] = (uint8_t)(p.verbose_mask & 0xFF);
+    return i;
+}
+bool Unpack(const uint8_t* in, size_t len, TelemDebugFlagsPayload& out) {
+    if (len < TELEM_DEBUG_FLAGS_SIZE) return false;
+    size_t i = 0;
+    out.normal_mask = (uint16_t)((in[i] << 8) | in[i+1]); i += 2;
+    out.verbose_mask = (uint16_t)((in[i] << 8) | in[i+1]); i += 2;
+    return true;
+}
+
 size_t Pack(const SetAmbientModePayload& p, uint8_t* out) {
     size_t i = 0;
     out[i++] = (uint8_t)p.on;
@@ -459,6 +476,22 @@ bool Unpack(const uint8_t* in, size_t len, SetTelnetVerbosityPayload& out) {
     if (len < SET_TELNET_VERBOSITY_SIZE) return false;
     size_t i = 0;
     out.level = in[i++];
+    return true;
+}
+
+size_t Pack(const SetDebugFlagsPayload& p, uint8_t* out) {
+    size_t i = 0;
+    out[i++] = (uint8_t)p.module;
+    out[i++] = (uint8_t)p.normal;
+    out[i++] = (uint8_t)p.verbose;
+    return i;
+}
+bool Unpack(const uint8_t* in, size_t len, SetDebugFlagsPayload& out) {
+    if (len < SET_DEBUG_FLAGS_SIZE) return false;
+    size_t i = 0;
+    out.module = in[i++];
+    out.normal = in[i++];
+    out.verbose = in[i++];
     return true;
 }
 

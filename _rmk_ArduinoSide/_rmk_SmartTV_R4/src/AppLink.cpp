@@ -133,24 +133,29 @@ void termMsgLog(uint8_t level, uint8_t source, const char *ns, const char *func,
     }
 }
 
-/** Banner printed once each time a USB serial monitor actually attaches
-    (see the .ino's loop() - watches `(bool)Serial` for a false->true edge,
-    same DTR-based "someone's actually reading" signal Debug::printSerial()
-    already gates every other Serial write on, so this can't fire into the
-    void either). Mirrors the Diffuser's own Telnet-connect banner
-    (Telnet.cpp's tickTelnet(): IP/MAC/signal/uptime/mode/strip) - same
-    idea, adapted to what's actually useful on this board: everything the
-    DIAG_HEALTH opcode already reports, laid out as a fixed table instead
-    of individual termMsgLog() lines, so plugging in a cable immediately
-    shows the state that matters without needing the phone app or a DIAG_
-    HEALTH request first. */
-void sendSerialWelcome() {
+/** Banner printed once each time a new "someone's actually reading" channel
+    attaches - a USB serial monitor (the .ino's loop() watches `(bool)Serial`
+    for a false->true edge, the same DTR-based signal Debug::printSerial()
+    already gates every other Serial write on) or a fresh Telnet client
+    (Telnet.cpp's Loop(), on accept). Mirrors the Diffuser's own Telnet-
+    connect banner (Telnet.cpp's tickTelnet(): IP/MAC/signal/uptime/mode/
+    strip) - same idea, adapted to what's actually useful on this board:
+    everything the DIAG_HEALTH opcode already reports, laid out as a fixed
+    table instead of individual termMsgLog() lines, so connecting either
+    way immediately shows the state that matters without needing the phone
+    app or a DIAG_HEALTH request first.
+    Goes through Debug::print()/log() (Serial + Telnet mirror both), so a
+    fresh Telnet client also puts a copy on Serial if one's attached too -
+    harmless, and arguably useful ("someone just connected over Telnet").
+    @param channel  Label for the banner's title line, e.g. "SERIAL" or
+                     "TELNET" - which trigger fired it. */
+void sendWelcomeBanner(const char *channel) {
     bool wifiOk = (WiFi.status() == WL_CONNECTED);
     unsigned long s = millis() / 1000UL;
     unsigned long d = s / 86400UL, h = (s % 86400UL) / 3600UL, m = (s % 3600UL) / 60UL, r = s % 60UL;
     IPAddress ip = WiFi.localIP();
 
-    Debug::print("\n──────── " FW_NAME " SERIAL ────────\n");
+    Debug::log("\n──────── %s %s ────────", FW_NAME, channel);
     Debug::log("%-10s: %lud %02luh %02lum %02lus", "Uptime", d, h, m, r);
     Debug::log("%-10s: %s (%d dBm)", "WiFi", wifiOk ? "OK" : "DOWN", (int)WiFi.RSSI());
     Debug::log("%-10s: %d.%d.%d.%d", "IP", ip[0], ip[1], ip[2], ip[3]);
@@ -335,6 +340,16 @@ bool updLux() {
     size_t n = Pack(p, buf);
     sendTelemetry(Opcode::TELEM_LUX, buf, n);
     return true;
+}
+
+/** Pushes the current runtime debug-flag masks (see DebugConfig.h) - reply
+    to DEBUG_FLAGS_QUERY and also fired after every SET_DEBUG_FLAGS so the
+    app/TestMode UI stays in sync without polling. */
+static void sendTelemDebugFlags() {
+    TelemDebugFlagsPayload p{ DBG::NormalMask, DBG::VerboseMask };
+    uint8_t buf[TELEM_DEBUG_FLAGS_SIZE];
+    size_t n = Pack(p, buf);
+    sendTelemetry(Opcode::TELEM_DEBUG_FLAGS, buf, n);
 }
 
 static void pushTestMode() {
@@ -913,7 +928,10 @@ enum DiagCategory {
 static void diagHealth() {
     bool wifiOk = (WiFi.status() == WL_CONNECTED);
     bool ramOk  = (getFreeRam() >= 4000);
+    unsigned long s = millis() / 1000UL;
+    unsigned long d = s / 86400UL, h = (s % 86400UL) / 3600UL, m = (s % 3600UL) / 60UL, r = s % 60UL;
     termMsgLog(APP_LOG_INF, APP_SRC_SYS, "APP", "DiagHealth", "==== HEALTH SUMMARY ====");
+    termMsgLog(APP_LOG_INF, APP_SRC_SYS, "APP", "DiagHealth", "Uptime [%lud %02luh %02lum %02lus]", d, h, m, r);
     termMsgLog(APP_LOG_INF, APP_SRC_NET, "APP", "DiagHealth", "WiFi [%s] (%d dBm)", wifiOk ? "OK" : "DOWN", (int)WiFi.RSSI());
     termMsgLog(APP_LOG_INF, APP_SRC_SYS, "APP", "DiagHealth", "RAM free [%d] of [%d] B%s", getFreeRam(), ARD_RAM_TOTAL, ramOk ? "" : " [LOW]");
     termMsgLog(APP_LOG_INF, APP_SRC_LED, "APP", "DiagHealth", "LEDs [%s]", LED::State.Enabled ? "enabled" : "disabled");
@@ -934,7 +952,11 @@ static void diagNetwork() {
         (RTC_Status <= rtcRETRYING) ? RTC_NAME[RTC_Status] : "?",
         NET::Date.time[_DD], NET::Date.time[_MM], NET::Date.time[_YY],
         NET::Date.time[_HH], NET::Date.time[_MI], NET::Date.time[_SS]);
-    termMsgLog(APP_LOG_INF, APP_SRC_SYS, "APP", "DiagNetwork", "uptime [%lu] ms", (unsigned long)millis());
+    {
+        unsigned long s = millis() / 1000UL;
+        unsigned long d = s / 86400UL, h = (s % 86400UL) / 3600UL, m = (s % 3600UL) / 60UL, r = s % 60UL;
+        termMsgLog(APP_LOG_INF, APP_SRC_SYS, "APP", "DiagNetwork", "Uptime [%lud %02luh %02lum %02lus]", d, h, m, r);
+    }
 }
 
 static void diagLed() {
@@ -1064,6 +1086,20 @@ static void dispatch(Opcode opcode, const uint8_t *payload, size_t len, uint8_t 
             TELNET::SetVerbosity(q.level);
             static const char* VERBOSITY_NAME[] = { "normal", "debug", "verbose" };
             termMsgLog(APP_LOG_WRN, APP_SRC_SYS, "APP", "SetTelnetVerbosity", "Telnet verbosity [%s]", VERBOSITY_NAME[q.level]);
+            break;
+        }
+
+        case Opcode::SET_DEBUG_FLAGS: {
+            SetDebugFlagsPayload q{};
+            if (!Unpack(payload, len, q) || q.module >= DBG::MOD_COUNT) { g_ackResult = AckResult::REJECTED; break; }
+            DBG::Set((DBG::Module)q.module, q.normal != 0, q.verbose != 0);
+            termMsgLog(APP_LOG_WRN, APP_SRC_SYS, "APP", "SetDebugFlags", "module [%d] normal [%d] verbose [%d]", (int)q.module, (int)q.normal, (int)q.verbose);
+            sendTelemDebugFlags();
+            break;
+        }
+
+        case Opcode::DEBUG_FLAGS_QUERY: {
+            sendTelemDebugFlags();
             break;
         }
 

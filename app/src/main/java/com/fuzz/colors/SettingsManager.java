@@ -200,6 +200,31 @@ public class SettingsManager {
     };
 
     /**
+     * Runtime debug/verbose flag module names, shown in the "LOG FLAGS"
+     * popup (see MainActivity._showDebugFlagsPopup()). Order and count
+     * (15) MUST match the SmartTV's DebugConfig.h DBG::Module enum and
+     * TestMode HTA's data.js module list exactly - it's the wire index
+     * sent as SET_DEBUG_FLAGS' `module` field / the bit position read
+     * back from TELEM_DEBUG_FLAGS.
+     */
+    public final String[] SET_DebugFlagModule = {
+        "NET", "LED", "TV", "MOTION", "HB", "EE", "UDPRAW",
+        "BME", "LISENS", "APP", "DIF", "MQTT", "MQTTCRED", "TELNET", "TASK"
+    };
+
+    /**
+     * Visual group id per SET_DebugFlagModule entry (index-parallel) -
+     * purely a display grouping/colorizing aid, has no wire meaning.
+     * 0=NETWORK, 1=VISUAL, 2=SENSOR, 3=SYSTEM - see MainActivity's
+     * DEBUG_FLAG_GROUP_COLOR/DEBUG_FLAG_GROUP_NAME for the color+label
+     * each id maps to.
+     */
+    public final int[] SET_DebugFlagGroup = {
+        0, 1, 3, 2, 1, 3, 1,
+        2, 2, 3, 3, 0, 0, 0, 3
+    };
+
+    /**
      * TestMode chip names. NONE sends the cancel command directly; every
      * other chip opens a TestModePopup with its own option list (see
      * _showTestModePopup()) which sends the matching @-command.

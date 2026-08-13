@@ -1,15 +1,19 @@
 #include "Telnet.h"
 #include "Globals.h"
-// APP::termMsgLog() for the one-line trace below - kept in (not "TEMP") on
-// purpose: live-tested and confirmed this client-accept branch never fires
-// on this board at all, even after a full TCP handshake AND the client
-// sending data - WiFiS3's WiFiServer::available() appears to just never
-// recognize a pending client here, unlike the identical pattern on the
-// Diffuser's ESP8266 core (confirmed working there). Root cause is inside
-// the WiFiS3 library, not this code - not chased further since the UDP/
-// MQTT LOG frame termMsgLog() always sends (see AppLink.cpp) already
-// covers live diagnostics without depending on this. Left wired in case a
-// future WiFiS3 update fixes it - this trace is how you'd confirm that.
+// APP::sendWelcomeBanner()/termMsgLog() for the client-accept banner/trace
+// below. This client-accept branch is UNRELIABLE on this board, not
+// simply "never fires" as an earlier version of this comment claimed:
+// live-tested repeatedly (direct TCP connect + a UDP-triggered
+// termMsgLog() line that should arrive on the Telnet socket) - one
+// attempt got the line through cleanly, four immediately following
+// attempts (same board, same session, nothing else changed) got nothing
+// at all, TCP connect always reporting success regardless. WiFiS3's
+// WiFiServer::available() genuinely seems to recognize a pending client
+// only sometimes here. Root cause is inside the WiFiS3 library, not this
+// code; not chased further since the UDP/MQTT LOG frame termMsgLog()
+// always sends (see AppLink.cpp) and already covers live diagnostics
+// without depending on this working. Left wired since it clearly CAN
+// work - useful if a future WiFiS3 update makes it reliable.
 #include "AppLink.h"
 
 namespace TELNET {
@@ -39,6 +43,7 @@ void Loop() {
         if (TELNET_Cli.connected()) TELNET_Cli.stop();
         TELNET_Cli = incoming;
         APP::termMsgLog(APP_LOG_WRN, APP_SRC_SYS, "APP", "Telnet::Loop", "client accepted, connected=[%d]", (int)TELNET_Cli.connected());
+        APP::sendWelcomeBanner("TELNET");
     }
 }
 

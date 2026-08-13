@@ -130,8 +130,11 @@ import android.view.animation.DecelerateInterpolator;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.FrameLayout;
 import android.widget.GridView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.activity.result.ActivityResultLauncher;
@@ -283,6 +286,13 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      *  Set to true to enable SmartTV-specific debug logs in UDPReceive.java for troubleshooting
      *  communication between Android app, SmartTV, and Diffuser. */
     public static boolean smartTvDebugEnabled = false;
+
+    /** Last TELEM_DEBUG_FLAGS masks received from the SmartTV (bit i = SET.SET_DebugFlagModule[i]'s tier is live), all-off until the first reply. */
+    private int debugNormalMask = 0;
+    private int debugVerboseMask = 0;
+    /** Row checkbox pairs of the currently-open LOG FLAGS popup, index-parallel to SET.SET_DebugFlagModule - null while the popup is closed. Let applyDebugFlags() live-refresh it without re-querying. */
+    private CheckBox[] debugFlagsNormalBoxes;
+    private CheckBox[] debugFlagsVerboseBoxes;
 
     /** Clear the debug console */
     Button BTN_ClearConsole;
@@ -1998,6 +2008,11 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                         MQTT != null ? MQTT.getPass() : null, null);
                 return;
             }
+            if (position == SET.SET_Debug.length + 4) {       // virtual LOG FLAGS cell
+                alert.dismiss();
+                _showDebugFlagsPopup();
+                return;
+            }
             DATAs.sendDebug(position);
             _Toast(" DEBUG  {" + SET.SET_Debug[position] + "}");
             _Console(false, "►►",
@@ -2035,12 +2050,13 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * waiting for one of the narrow automatic re-prompt conditions.
      */
     private class DebugGridAdapter extends BaseAdapter {
-        @Override public int getCount()             { return SET.SET_Debug.length + 4; }
+        @Override public int getCount()             { return SET.SET_Debug.length + 5; }
         @Override public Object getItem(int i)      {
             if (i == SET.SET_Debug.length)     return "TELNET";
             if (i == SET.SET_Debug.length + 1) return "MQTT LOG";
             if (i == SET.SET_Debug.length + 2) return "TV TELNET";
             if (i == SET.SET_Debug.length + 3) return "MQTT CRED";
+            if (i == SET.SET_Debug.length + 4) return "LOG FLAGS";
             return SET.SET_Debug[i];
         }
         @Override public long getItemId(int i)      { return i; }
@@ -2094,6 +2110,14 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                 sub.setTextColor(has
                         ? ThemeManager.getColor(MainActivity.this, R.color.telnet_status_connected)
                         : ThemeManager.getColor(MainActivity.this, R.color.telnet_status_error));
+            } else if (position == SET.SET_Debug.length + 4) { // virtual LOG FLAGS cell
+                icon.setText("🪵");                  // 🪵
+                name.setText("LOG FLAGS");
+                int liveCount = Integer.bitCount(debugNormalMask) + Integer.bitCount(debugVerboseMask);
+                sub.setText(liveCount > 0 ? liveCount + " tier(s) on" : "all off");
+                sub.setTextColor(liveCount > 0
+                        ? ThemeManager.getColor(MainActivity.this, R.color.telnet_status_connected)
+                        : ThemeManager.getColor(MainActivity.this, R.color.text_muted_grey));
             } else {
                 // SET_Debug drives getCount(), so the icon/subtitle tables can
                 // fall short if only one of the three is extended. Degrade to a
@@ -2104,6 +2128,166 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             }
             return convertView;
         }
+    }
+
+    /* ====================================================== */
+    /*  Runtime debug/verbose flags popup (DebugConfig.h)      */
+    /* ====================================================== */
+
+    /** Group id -> accent color resource, index-parallel to the 0..3 ids used by SET.SET_DebugFlagGroup. */
+    private static final int[] DEBUG_FLAG_GROUP_COLOR = {
+        R.color.dbgflag_group_network, R.color.dbgflag_group_visual,
+        R.color.dbgflag_group_sensor, R.color.dbgflag_group_system
+    };
+    /** Group id -> section header label, same order as DEBUG_FLAG_GROUP_COLOR. */
+    private static final String[] DEBUG_FLAG_GROUP_NAME = { "NETWORK", "VISUAL", "SENSOR", "SYSTEM" };
+
+    /** True while applyDebugFlags() is programmatically syncing checkboxes - suppresses the checkbox listeners' own sendDebugFlags() so a reply doesn't get echoed back as a fresh command. */
+    private boolean suppressDebugFlagsUi = false;
+
+    /**
+     * Builds and shows the "LOG FLAGS" popup: one row per SmartTV
+     * DebugConfig.h module, each with independent Normal/Verbose
+     * checkboxes, clustered into 4 colorized groups (NETWORK/VISUAL/
+     * SENSOR/SYSTEM - see SET.SET_DebugFlagGroup) so the 15-module list
+     * reads as clusters instead of one flat wall of rows.
+     *
+     * Built programmatically (no XML layout) since the row count/grouping
+     * is data-driven off SET.SET_DebugFlagModule. Queries the board for
+     * its current masks on open (DEBUG_FLAGS_QUERY) - rows show the
+     * last-cached state immediately, then correct themselves once the
+     * reply lands (applyDebugFlags()).
+     *
+     * Called by: DebugGridAdapter's "LOG FLAGS" cell.
+     */
+    private void _showDebugFlagsPopup() {
+        int n = SET.SET_DebugFlagModule.length;
+        debugFlagsNormalBoxes = new CheckBox[n];
+        debugFlagsVerboseBoxes = new CheckBox[n];
+
+        int padH = (int) (16 * getResources().getDisplayMetrics().density);
+        int padV = (int) (8  * getResources().getDisplayMetrics().density);
+        int rowPadV = (int) (6 * getResources().getDisplayMetrics().density);
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(padH, padV, padH, padV);
+        root.setBackgroundColor(ThemeManager.getColor(this, R.color.dbgflag_row_bg));
+
+        TextView title = new TextView(this);
+        title.setText("LOG FLAGS  (N = normal, V = verbose)");
+        title.setTextColor(ThemeManager.getColor(this, R.color.text_muted_grey));
+        title.setTextSize(12);
+        title.setPadding(0, 0, 0, padV);
+        root.addView(title);
+
+        int lastGroup = -1;
+        for (int g = 0; g < DEBUG_FLAG_GROUP_NAME.length; g++) {
+            TextView header = new TextView(this);
+            header.setText(DEBUG_FLAG_GROUP_NAME[g]);
+            header.setTextColor(ThemeManager.getColor(this, DEBUG_FLAG_GROUP_COLOR[g]));
+            header.setTextSize(11);
+            header.setTypeface(header.getTypeface(), android.graphics.Typeface.BOLD);
+            header.setPadding(0, padV, 0, (int) (2 * getResources().getDisplayMetrics().density));
+            root.addView(header);
+
+            int groupColor = ThemeManager.getColor(this, DEBUG_FLAG_GROUP_COLOR[g]);
+            int rowTint = android.graphics.Color.argb(28,
+                    android.graphics.Color.red(groupColor),
+                    android.graphics.Color.green(groupColor),
+                    android.graphics.Color.blue(groupColor));
+
+            for (int i = 0; i < n; i++) {
+                if (SET.SET_DebugFlagGroup[i] != g) continue;
+                final int moduleIndex = i;
+
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                row.setPadding(padH / 2, rowPadV, padH / 2, rowPadV);
+                row.setBackgroundColor(rowTint);
+                LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                rowLp.topMargin = (int) (2 * getResources().getDisplayMetrics().density);
+                row.setLayoutParams(rowLp);
+
+                TextView label = new TextView(this);
+                label.setText(SET.SET_DebugFlagModule[i]);
+                label.setTextColor(ThemeManager.getColor(this, R.color.text_default));
+                label.setTextSize(13);
+                LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                row.addView(label, labelLp);
+
+                CheckBox normalBox = new CheckBox(this);
+                normalBox.setText("N");
+                normalBox.setTextColor(ThemeManager.getColor(this, R.color.text_muted_grey));
+                normalBox.setChecked(((debugNormalMask >> moduleIndex) & 1) != 0);
+                row.addView(normalBox);
+
+                CheckBox verboseBox = new CheckBox(this);
+                verboseBox.setText("V");
+                verboseBox.setTextColor(ThemeManager.getColor(this, R.color.text_muted_grey));
+                verboseBox.setChecked(((debugVerboseMask >> moduleIndex) & 1) != 0);
+                row.addView(verboseBox);
+
+                android.widget.CompoundButton.OnCheckedChangeListener sendOnToggle = (btn, checked) -> {
+                    if (suppressDebugFlagsUi) return;
+                    DATAs.sendDebugFlags(moduleIndex, normalBox.isChecked(), verboseBox.isChecked());
+                };
+                normalBox.setOnCheckedChangeListener(sendOnToggle);
+                verboseBox.setOnCheckedChangeListener(sendOnToggle);
+
+                debugFlagsNormalBoxes[moduleIndex] = normalBox;
+                debugFlagsVerboseBoxes[moduleIndex] = verboseBox;
+
+                root.addView(row);
+            }
+        }
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(root);
+
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        builder.setView(scroll);
+        AlertDialog alert = builder.create();
+        alert.setCanceledOnTouchOutside(true);
+        alert.setOnDismissListener(d -> {
+            debugFlagsNormalBoxes = null;
+            debugFlagsVerboseBoxes = null;
+        });
+        alert.show();
+
+        int w = (int) (getResources().getDisplayMetrics().widthPixels * 0.86);
+        int h = (int) (getResources().getDisplayMetrics().heightPixels * 0.7);
+        alert.getWindow().setLayout(w, h);
+
+        DATAs.sendDebugFlagsQuery();
+    }
+
+    /**
+     * Applies a fresh TELEM_DEBUG_FLAGS reply: caches the masks (used to
+     * seed the popup's checkboxes next time it opens, and the "LOG FLAGS"
+     * grid cell's subtitle) and, if the popup is currently open, live-
+     * refreshes its checkboxes without re-sending SET_DEBUG_FLAGS for the
+     * change (see suppressDebugFlagsUi).
+     *
+     * Called by: DataReceive._recvDebugFlags() (TELEM_DEBUG_FLAGS).
+     */
+    public void applyDebugFlags(int normalMask, int verboseMask) {
+        debugNormalMask = normalMask;
+        debugVerboseMask = verboseMask;
+        if (debugFlagsNormalBoxes == null) return;
+        suppressDebugFlagsUi = true;
+        for (int i = 0; i < debugFlagsNormalBoxes.length; i++) {
+            if (debugFlagsNormalBoxes[i] != null) {
+                debugFlagsNormalBoxes[i].setChecked(((normalMask >> i) & 1) != 0);
+            }
+            if (debugFlagsVerboseBoxes[i] != null) {
+                debugFlagsVerboseBoxes[i].setChecked(((verboseMask >> i) & 1) != 0);
+            }
+        }
+        suppressDebugFlagsUi = false;
     }
 
     /* ====================================================== */

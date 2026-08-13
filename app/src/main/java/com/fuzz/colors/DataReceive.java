@@ -586,6 +586,8 @@ public class DataReceive {
             _recvDiffuserHistory(f.payload);
         } else if (opcode == ProtocolOpcodes.Opcode.KEEPALIVE) {
             _recvKeepAlive();
+        } else if (opcode == ProtocolOpcodes.Opcode.TELEM_DEBUG_FLAGS) {
+            _recvDebugFlags(f.payload);
         } else {
             recognized = false;
         }
@@ -1051,6 +1053,23 @@ public class DataReceive {
         int lux = payload[0] & 0xFF;
         Log.v("DATA_R", "Lux level: " + lux);
         STS.applyLux(lux);
+    }
+
+    /**
+     * TELEM_DEBUG_FLAGS - current runtime debug/verbose masks (see
+     * DebugConfig.h), bit i = SettingsManager.SET_DebugFlagModule[i]'s
+     * tier is live. Sent in reply to DEBUG_FLAGS_QUERY and after every
+     * SET_DEBUG_FLAGS - forwarded straight to MainActivity's debug-flags
+     * popup (if open) so it stays in sync without polling.
+     */
+    private void _recvDebugFlags(byte[] payload) {
+        if (payload.length < ProtocolOpcodes.TelemDebugFlagsPayload.SIZE) {
+            Log.i("DATA_R", "DEBUG FLAGS PAYLOAD TOO SHORT [" + payload.length + "]");
+            return;
+        }
+        ProtocolOpcodes.TelemDebugFlagsPayload p = ProtocolOpcodes.TelemDebugFlagsPayload.unpack(payload, 0);
+        Log.v("DATA_R", "Debug flags - normal [" + p.normal_mask + "] verbose [" + p.verbose_mask + "]");
+        Main.applyDebugFlags(p.normal_mask, p.verbose_mask);
     }
 
     // ========================================================

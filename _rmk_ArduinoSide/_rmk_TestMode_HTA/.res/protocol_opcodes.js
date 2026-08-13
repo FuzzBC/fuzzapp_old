@@ -80,12 +80,15 @@ var Proto = (function () {
     TELEM_FAULTS: 0x34, // link=B dir=telem ack=NONE
     TELEM_TEST_MODE: 0x35, // link=B dir=telem ack=NONE
     TELEM_DEVICE_ID: 0x36, // link=B dir=telem ack=NONE
+    TELEM_DEBUG_FLAGS: 0x37, // link=B dir=telem ack=NONE
     SET_AMBIENT_MODE: 0x40, // link=B dir=cmd ack=FAST
     SET_TEST_MODE: 0x41, // link=B dir=cmd ack=FAST
     SET_TEST_DIFFUSER: 0x42, // link=B dir=cmd ack=RELAY
     SET_TEST_LUX: 0x43, // link=B dir=cmd ack=FAST
     SET_TELNET_ENABLE: 0x44, // link=B dir=cmd ack=FAST
     SET_TELNET_VERBOSITY: 0x45, // link=B dir=cmd ack=FAST
+    SET_DEBUG_FLAGS: 0x46, // link=B dir=cmd ack=FAST
+    DEBUG_FLAGS_QUERY: 0x47, // link=B dir=cmd ack=NONE
     SET_MQTT_CREDENTIALS: 0x50, // link=B dir=cmd ack=SLOW
     DIFFUSER_STATUS_QUERY: 0x60, // link=both dir=cmd ack=RELAY
     DIFFUSER_HISTORY_QUERY: 0x61, // link=both dir=cmd ack=RELAY
@@ -131,12 +134,15 @@ var Proto = (function () {
     0x34: "TELEM_FAULTS",
     0x35: "TELEM_TEST_MODE",
     0x36: "TELEM_DEVICE_ID",
+    0x37: "TELEM_DEBUG_FLAGS",
     0x40: "SET_AMBIENT_MODE",
     0x41: "SET_TEST_MODE",
     0x42: "SET_TEST_DIFFUSER",
     0x43: "SET_TEST_LUX",
     0x44: "SET_TELNET_ENABLE",
     0x45: "SET_TELNET_VERBOSITY",
+    0x46: "SET_DEBUG_FLAGS",
+    0x47: "DEBUG_FLAGS_QUERY",
     0x50: "SET_MQTT_CREDENTIALS",
     0x60: "DIFFUSER_STATUS_QUERY",
     0x61: "DIFFUSER_HISTORY_QUERY",
@@ -461,6 +467,20 @@ var Proto = (function () {
     return out;
   }
 
+  function packTelemDebugFlags(normal_mask, verbose_mask) {
+    var s = '';
+    s += String.fromCharCode((normal_mask >> 8) & 0xFF); s += String.fromCharCode(normal_mask & 0xFF);
+    s += String.fromCharCode((verbose_mask >> 8) & 0xFF); s += String.fromCharCode(verbose_mask & 0xFF);
+    return s;
+  }
+  function unpackTelemDebugFlags(data, offset) {
+    offset = offset || 0;
+    var out = {}, i = offset;
+    out.normal_mask = ((data.charCodeAt(i) & 0xFF) << 8) | (data.charCodeAt(i + 1) & 0xFF); i += 2;
+    out.verbose_mask = ((data.charCodeAt(i) & 0xFF) << 8) | (data.charCodeAt(i + 1) & 0xFF); i += 2;
+    return out;
+  }
+
   function packSetAmbientMode(on) {
     var s = '';
     s += String.fromCharCode(on & 0xFF);
@@ -530,6 +550,22 @@ var Proto = (function () {
     offset = offset || 0;
     var out = {}, i = offset;
     out.level = data.charCodeAt(i) & 0xFF; i += 1;
+    return out;
+  }
+
+  function packSetDebugFlags(module, normal, verbose) {
+    var s = '';
+    s += String.fromCharCode(module & 0xFF);
+    s += String.fromCharCode(normal & 0xFF);
+    s += String.fromCharCode(verbose & 0xFF);
+    return s;
+  }
+  function unpackSetDebugFlags(data, offset) {
+    offset = offset || 0;
+    var out = {}, i = offset;
+    out.module = data.charCodeAt(i) & 0xFF; i += 1;
+    out.normal = data.charCodeAt(i) & 0xFF; i += 1;
+    out.verbose = data.charCodeAt(i) & 0xFF; i += 1;
     return out;
   }
 
@@ -650,12 +686,14 @@ var Proto = (function () {
     packTelemFaults: packTelemFaults, unpackTelemFaults: unpackTelemFaults,
     packTelemTestMode: packTelemTestMode, unpackTelemTestMode: unpackTelemTestMode,
     packTelemDeviceId: packTelemDeviceId, unpackTelemDeviceId: unpackTelemDeviceId,
+    packTelemDebugFlags: packTelemDebugFlags, unpackTelemDebugFlags: unpackTelemDebugFlags,
     packSetAmbientMode: packSetAmbientMode, unpackSetAmbientMode: unpackSetAmbientMode,
     packSetTestMode: packSetTestMode, unpackSetTestMode: unpackSetTestMode,
     packSetTestDiffuser: packSetTestDiffuser, unpackSetTestDiffuser: unpackSetTestDiffuser,
     packSetTestLux: packSetTestLux, unpackSetTestLux: unpackSetTestLux,
     packSetTelnetEnable: packSetTelnetEnable, unpackSetTelnetEnable: unpackSetTelnetEnable,
     packSetTelnetVerbosity: packSetTelnetVerbosity, unpackSetTelnetVerbosity: unpackSetTelnetVerbosity,
+    packSetDebugFlags: packSetDebugFlags, unpackSetDebugFlags: unpackSetDebugFlags,
     packDiffuserStatusQuery: packDiffuserStatusQuery, unpackDiffuserStatusQuery: unpackDiffuserStatusQuery,
     packDiffuserHistoryRemove: packDiffuserHistoryRemove, unpackDiffuserHistoryRemove: unpackDiffuserHistoryRemove,
     packDiffuserParfumStart: packDiffuserParfumStart, unpackDiffuserParfumStart: unpackDiffuserParfumStart,

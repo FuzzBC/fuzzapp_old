@@ -72,6 +72,7 @@ a { color: inherit; }
 .tile .icon { font-size: 20px; }
 .tile .name { font-weight: 700; font-size: 13px; margin-top: 8px; }
 .tile .count { color: #7c7972; font-size: 11px; margin-top: 2px; }
+.tile .tile-badge { display: inline-block; font-size: 9px; font-weight: 700; letter-spacing: .05em; border: 1px solid; border-radius: 8px; padding: 1px 6px; margin-top: 8px; }
 
 .fab { position: fixed; right: 22px; bottom: 22px; width: 52px; height: 52px; border-radius: 50%; background: #4a5568; color: #fff; border: none; font-size: 18px; z-index: 90; }
 .fab-badge { position: absolute; top: -4px; right: -4px; background: #4a5568; color: #fff; font-size: 9px; font-weight: 700; border-radius: 8px; padding: 1px 5px; border: 2px solid #121316; }

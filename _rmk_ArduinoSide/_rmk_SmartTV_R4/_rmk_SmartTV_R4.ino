@@ -73,7 +73,7 @@ void loop() {
     static bool wasSerialUp = false;
     bool isSerialUp = (bool)Serial;
     if (isSerialUp && !wasSerialUp) {
-        APP::sendSerialWelcome();
+        APP::sendWelcomeBanner("SERIAL");
     }
     wasSerialUp = isSerialUp;
 

@@ -5,6 +5,15 @@ Each entry's heading is the exact `versionName` (matches the app's
 
 See AGENTS.md for the rule on keeping this updated.
 
+## 8.032
+- Added: runtime debug/verbose log control for the SmartTV - a "LOG FLAGS"
+  panel (DBG grid) lets you turn detailed logging on/off per module
+  (network, LED, sensors, etc.) without reflashing, grouped and colour-coded
+  so the 15 modules read as clusters instead of a flat list. Same controls
+  are also in the TestMode HTA tool for bench testing.
+- Fixed: the debug summary's system section was missing firmware uptime -
+  now shown alongside WiFi/RAM/LED/TV/Diffuser status.
+
 ## 8.031
 - Fixed: while an update is downloading (or the update-available/what's-new
   cards are up), a tap could still reach the LED grid or SET tab

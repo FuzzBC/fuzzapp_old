@@ -53,10 +53,36 @@ var CATEGORY_META = {
   'UDP :8472 - test mode':         { title: 'Test mode',                color: 'amber',  badge: 'TST',  icon: '▶' },
   'UDP :8472 - ambient/telnet':    { title: 'Ambient / remote telnet',  color: 'purple', badge: 'AMB',  icon: '◐' },
   'UDP :8472 - mqtt':              { title: 'MQTT cloud credentials',   color: 'muted',  badge: 'MQTT', icon: '☁' },
-  'UDP :8472 - diffuser relay':    { title: 'Diffuser relay',           color: 'amber',  badge: 'REL',  icon: '◆' }
+  'UDP :8472 - diffuser relay':    { title: 'Diffuser relay',           color: 'amber',  badge: 'REL',  icon: '◆' },
+  // Runtime debug/verbose flags (DebugConfig.h) - 4 tiles, same group
+  // colors as the Android app's "LOG FLAGS" popup groups (teal/purple/
+  // green/amber for network/visual/sensor/system) so the two UIs read
+  // consistently if someone's used both.
+  'UDP :8472 - debug flags (network)': { title: 'Log flags - Network',  color: 'teal',   badge: 'DBG',  icon: '◉' },
+  'UDP :8472 - debug flags (visual)':  { title: 'Log flags - Visual',   color: 'purple', badge: 'DBG',  icon: '◉' },
+  'UDP :8472 - debug flags (sensor)':  { title: 'Log flags - Sensor',   color: 'green',  badge: 'DBG',  icon: '◉' },
+  'UDP :8472 - debug flags (system)':  { title: 'Log flags - System',   color: 'amber',  badge: 'DBG',  icon: '◉' }
 };
 function categoryMeta(section) {
   return CATEGORY_META[section] || { title: section, color: 'muted', badge: section.slice(0, 3).toUpperCase(), icon: '▪' };
+}
+
+/* Named color -> hex, used by ui.js's renderTileGrid()/openSheet() to
+ * actually paint each category's accent (border/icon/badge) instead of
+ * `color` sitting unused as metadata. teal/purple/green/amber match the
+ * Android app's SET_DebugFlagGroup colors 1:1 (see colors.xml's
+ * dbgflag_group_* entries) so a module's group reads the same in both
+ * UIs; blue/muted cover the tool's other pre-existing categories. */
+var CATEGORY_COLOR_HEX = {
+  blue:   '#4A90D9',
+  purple: '#A66FD9',
+  green:  '#6FAE4A',
+  amber:  '#D9883C',
+  teal:   '#5FA8AE',
+  muted:  '#7c7972'
+};
+function categoryColorHex(name) {
+  return CATEGORY_COLOR_HEX[name] || CATEGORY_COLOR_HEX.muted;
 }
 
 /* --------------------------------------------------------- LED zone map */
@@ -305,6 +331,17 @@ var SMARTTV_COMMANDS = [
     desc: 'Filters termMsgLog()\'s Telnet mirror only (not the UDP/MQTT LOG frame). Not persisted - resets to normal on reboot.',
     direct_buttons: [[Proto.packSetTelnetVerbosity(0), 'Normal'], [Proto.packSetTelnetVerbosity(1), 'Debug'], [Proto.packSetTelnetVerbosity(2), 'Verbose']] },
 
+  /* Runtime debug/verbose flags (DebugConfig.h) - one row per SmartTV
+   * module, split into 4 sections by DBG_FLAG_MODULES' `group` so the
+   * tile grid colorizes/separates them exactly like the Android app's
+   * "LOG FLAGS" popup groups them (NETWORK/VISUAL/SENSOR/SYSTEM - same
+   * module->group mapping as SettingsManager.SET_DebugFlagGroup). Each
+   * row is a 4-way direct_buttons cell (Off/Normal/Verbose/Both) instead
+   * of a single on/off, since a module has two independent tiers. */
+  { id: 'DebugFlagsQuery', opcode: 'DEBUG_FLAGS_QUERY', transport: 'udp', section: 'UDP :8472 - debug flags (network)', name: 'Query current debug flags', label: 'DEBUG_FLAGS_QUERY',
+    desc: 'Requests a fresh TELEM_DEBUG_FLAGS push - use to see which modules/tiers are currently live',
+    params: [], build: buildNoPayload },
+
   { id: 'SetMqttCreds', opcode: 'SET_MQTT_CREDENTIALS', transport: 'udp', section: 'UDP :8472 - mqtt', name: 'Set MQTT cloud credentials', label: 'SET_MQTT_CREDENTIALS',
     desc: 'userLen(u8)+user+passLen(u8)+pass, raw bytes - hand-built (raw field in protocol_table.json)',
     params: [
@@ -346,5 +383,45 @@ var SMARTTV_COMMANDS = [
     desc: 'Cancel active parfum via the relay. Ack is REJECTED, not OK, if parfum was not actually running',
     params: [], build: buildNoPayload, timeout_ms: 4500 }
 ];
+
+/* Runtime debug/verbose flags (DebugConfig.h) - one row per SmartTV
+ * module. idx/group MUST match the firmware's DBG::Module enum
+ * (DebugConfig.h) and the Android app's SettingsManager.SET_DebugFlagModule/
+ * SET_DebugFlagGroup exactly - idx is the wire index (SET_DEBUG_FLAGS'
+ * `module` field / TELEM_DEBUG_FLAGS' bit position), group is purely a
+ * display grouping so the 15-module list splits into 4 colorized tiles
+ * (NETWORK/VISUAL/SENSOR/SYSTEM) instead of one flat wall of rows -
+ * same 4 groups/colors as the app's "LOG FLAGS" popup (see
+ * CATEGORY_META's 'debug flags (…)' entries below for the color/icon
+ * each group gets). */
+var DBG_FLAG_MODULES = [
+  { idx: 0,  name: 'NET',      group: 'network' },
+  { idx: 1,  name: 'LED',      group: 'visual' },
+  { idx: 2,  name: 'TV',       group: 'system' },
+  { idx: 3,  name: 'MOTION',   group: 'sensor' },
+  { idx: 4,  name: 'HB',       group: 'visual' },
+  { idx: 5,  name: 'EE',       group: 'system' },
+  { idx: 6,  name: 'UDPRAW',   group: 'visual' },
+  { idx: 7,  name: 'BME',      group: 'sensor' },
+  { idx: 8,  name: 'LISENS',   group: 'sensor' },
+  { idx: 9,  name: 'APP',      group: 'system' },
+  { idx: 10, name: 'DIF',      group: 'system' },
+  { idx: 11, name: 'MQTT',     group: 'network' },
+  { idx: 12, name: 'MQTTCRED', group: 'network' },
+  { idx: 13, name: 'TELNET',   group: 'network' },
+  { idx: 14, name: 'TASK',     group: 'system' }
+];
+var DEBUG_FLAG_ENTRIES = DBG_FLAG_MODULES.map(function (m) {
+  return { id: 'SetDebugFlags_' + m.name, opcode: 'SET_DEBUG_FLAGS', transport: 'udp',
+    section: 'UDP :8472 - debug flags (' + m.group + ')', name: 'Debug flags - ' + m.name, label: 'SET_DEBUG_FLAGS',
+    desc: 'module=' + m.idx + ' (' + m.name + '). Not persisted - resets to Off on reboot, same as SET_TELNET_ENABLE.',
+    direct_buttons: [
+      [Proto.packSetDebugFlags(m.idx, 0, 0), 'Off'],
+      [Proto.packSetDebugFlags(m.idx, 1, 0), 'Normal'],
+      [Proto.packSetDebugFlags(m.idx, 0, 1), 'Verbose'],
+      [Proto.packSetDebugFlags(m.idx, 1, 1), 'Both']
+    ] };
+});
+SMARTTV_COMMANDS = SMARTTV_COMMANDS.concat(DEBUG_FLAG_ENTRIES);
 
 var COMMAND_TABLES = { diffuser: DIFFUSER_COMMANDS, smarttv: SMARTTV_COMMANDS };

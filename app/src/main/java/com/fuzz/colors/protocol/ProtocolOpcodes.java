@@ -72,12 +72,15 @@ public final class ProtocolOpcodes {
         public static final byte TELEM_FAULTS = (byte) 0x34;  // link=B dir=telem ack=NONE
         public static final byte TELEM_TEST_MODE = (byte) 0x35;  // link=B dir=telem ack=NONE
         public static final byte TELEM_DEVICE_ID = (byte) 0x36;  // link=B dir=telem ack=NONE
+        public static final byte TELEM_DEBUG_FLAGS = (byte) 0x37;  // link=B dir=telem ack=NONE
         public static final byte SET_AMBIENT_MODE = (byte) 0x40;  // link=B dir=cmd ack=FAST
         public static final byte SET_TEST_MODE = (byte) 0x41;  // link=B dir=cmd ack=FAST
         public static final byte SET_TEST_DIFFUSER = (byte) 0x42;  // link=B dir=cmd ack=RELAY
         public static final byte SET_TEST_LUX = (byte) 0x43;  // link=B dir=cmd ack=FAST
         public static final byte SET_TELNET_ENABLE = (byte) 0x44;  // link=B dir=cmd ack=FAST
         public static final byte SET_TELNET_VERBOSITY = (byte) 0x45;  // link=B dir=cmd ack=FAST
+        public static final byte SET_DEBUG_FLAGS = (byte) 0x46;  // link=B dir=cmd ack=FAST
+        public static final byte DEBUG_FLAGS_QUERY = (byte) 0x47;  // link=B dir=cmd ack=NONE
         public static final byte SET_MQTT_CREDENTIALS = (byte) 0x50;  // link=B dir=cmd ack=SLOW
         public static final byte DIFFUSER_STATUS_QUERY = (byte) 0x60;  // link=both dir=cmd ack=RELAY
         public static final byte DIFFUSER_HISTORY_QUERY = (byte) 0x61;  // link=both dir=cmd ack=RELAY
@@ -125,12 +128,15 @@ public final class ProtocolOpcodes {
             case Opcode.TELEM_FAULTS: return "TELEM_FAULTS";
             case Opcode.TELEM_TEST_MODE: return "TELEM_TEST_MODE";
             case Opcode.TELEM_DEVICE_ID: return "TELEM_DEVICE_ID";
+            case Opcode.TELEM_DEBUG_FLAGS: return "TELEM_DEBUG_FLAGS";
             case Opcode.SET_AMBIENT_MODE: return "SET_AMBIENT_MODE";
             case Opcode.SET_TEST_MODE: return "SET_TEST_MODE";
             case Opcode.SET_TEST_DIFFUSER: return "SET_TEST_DIFFUSER";
             case Opcode.SET_TEST_LUX: return "SET_TEST_LUX";
             case Opcode.SET_TELNET_ENABLE: return "SET_TELNET_ENABLE";
             case Opcode.SET_TELNET_VERBOSITY: return "SET_TELNET_VERBOSITY";
+            case Opcode.SET_DEBUG_FLAGS: return "SET_DEBUG_FLAGS";
+            case Opcode.DEBUG_FLAGS_QUERY: return "DEBUG_FLAGS_QUERY";
             case Opcode.SET_MQTT_CREDENTIALS: return "SET_MQTT_CREDENTIALS";
             case Opcode.DIFFUSER_STATUS_QUERY: return "DIFFUSER_STATUS_QUERY";
             case Opcode.DIFFUSER_HISTORY_QUERY: return "DIFFUSER_HISTORY_QUERY";
@@ -556,6 +562,25 @@ public final class ProtocolOpcodes {
             return p;
         }
     }
+    public static final class TelemDebugFlagsPayload {
+        public int normal_mask;
+        public int verbose_mask;
+        public static final int SIZE = 2 + 2;
+        public byte[] pack() {
+            byte[] out = new byte[SIZE];
+            int i = 0;
+            out[i++] = (byte) ((normal_mask >> 8) & 0xFF); out[i++] = (byte) (normal_mask & 0xFF);
+            out[i++] = (byte) ((verbose_mask >> 8) & 0xFF); out[i++] = (byte) (verbose_mask & 0xFF);
+            return out;
+        }
+        public static TelemDebugFlagsPayload unpack(byte[] in, int offset) {
+            TelemDebugFlagsPayload p = new TelemDebugFlagsPayload();
+            int i = offset;
+            p.normal_mask = ((in[i] & 0xFF) << 8) | (in[i+1] & 0xFF); i += 2;
+            p.verbose_mask = ((in[i] & 0xFF) << 8) | (in[i+1] & 0xFF); i += 2;
+            return p;
+        }
+    }
     public static final class SetAmbientModePayload {
         public int on;
         public static final int SIZE = 1;
@@ -649,6 +674,28 @@ public final class ProtocolOpcodes {
             SetTelnetVerbosityPayload p = new SetTelnetVerbosityPayload();
             int i = offset;
             p.level = in[i++] & 0xFF;
+            return p;
+        }
+    }
+    public static final class SetDebugFlagsPayload {
+        public int module;
+        public int normal;
+        public int verbose;
+        public static final int SIZE = 1 + 1 + 1;
+        public byte[] pack() {
+            byte[] out = new byte[SIZE];
+            int i = 0;
+            out[i++] = (byte) module;
+            out[i++] = (byte) normal;
+            out[i++] = (byte) verbose;
+            return out;
+        }
+        public static SetDebugFlagsPayload unpack(byte[] in, int offset) {
+            SetDebugFlagsPayload p = new SetDebugFlagsPayload();
+            int i = offset;
+            p.module = in[i++] & 0xFF;
+            p.normal = in[i++] & 0xFF;
+            p.verbose = in[i++] & 0xFF;
             return p;
         }
     }

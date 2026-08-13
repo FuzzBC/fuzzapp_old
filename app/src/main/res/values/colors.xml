@@ -46,6 +46,19 @@
     <!-- Debug TERM tab -->
     <color name="debug_cell_bg">#211A14</color>          <!-- Debug grid cell background -->
 
+    <!-- ── Debug/verbose flags popup (MainActivity._showDebugFlagsPopup) ──
+         One accent per SettingsManager.SET_DebugFlagGroup id, purely a
+         visual grouping aid (NETWORK/VISUAL/SENSOR/SYSTEM) so the 15-module
+         list reads as clusters instead of one flat wall of rows - matches
+         the same 4 groups used by the TestMode HTA's debug-flags panel. -->
+    <color name="dbgflag_group_network">#5FA8AE</color>   <!-- NET / MQTT / MQTTCRED / TELNET -->
+    <color name="dbgflag_group_visual">#A66FD9</color>    <!-- LED / HB / UDPRAW -->
+    <color name="dbgflag_group_sensor">#6FAE4A</color>    <!-- MOTION / BME / LISENS -->
+    <color name="dbgflag_group_system">#D9883C</color>    <!-- TV / EE / APP / DIF / TASK -->
+    <color name="dbgflag_row_bg">#211A14</color>          <!-- row background, matches debug_cell_bg -->
+    <color name="dbgflag_tier_off">#5F5E5A</color>        <!-- unchecked N/V pill -->
+
+
     <!-- ── Fixed / Functional Colors - intentionally NOT themed ──
          These represent literal values (an actual RGB channel, a
          transparent/black overlay) rather than a stylistic choice,
