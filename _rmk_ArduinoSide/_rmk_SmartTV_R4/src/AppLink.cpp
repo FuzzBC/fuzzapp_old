@@ -98,6 +98,18 @@ static void sendAck(uint8_t seq, uint8_t result) {
     they're the noisy tiers meant for active troubleshooting, not every
     boot. */
 void termMsgLog(uint8_t level, uint8_t source, const char *ns, const char *func, const char *format, ...) {
+    // While actively streaming, suspend every module's DBG/SEC/GAP-tier
+    // log except UDPRAW's own (only prints at all if DBG_UDPRAW is on to
+    // begin with - this doesn't force it on) - cuts per-tick formatting +
+    // sendTelemetry() overhead exactly during the window the loop-phase
+    // profiler (Profile.h/.cpp) showed is most contended, same reasoning
+    // as the .ino's MQTT-suspend-during-streaming change. ERR/WRN/INF stay
+    // live for every module regardless of streaming - rare, important
+    // events, not per-tick spam, worth keeping visible even mid-stream.
+    if (UDPRAW::State.Status && level >= APP_LOG_DBG && source != APP_SRC_UDPRAW) {
+        return;
+    }
+
     char text[160];
     int off = snprintf(text, sizeof(text), "[%s::%s] ", ns, func);
     if (off < 0) off = 0;
@@ -1137,6 +1149,13 @@ static void dispatch(Opcode opcode, const uint8_t *payload, size_t len, uint8_t 
         }
 
         case Opcode::SET_TELNET_ENABLE: {
+            // UDP-only: Telnet is a same-LAN diagnostic tool, so its
+            // controls are deliberately not reachable from MQTT (a cloud
+            // broker link, potentially off-LAN) - also keeps it reachable
+            // via the app's direct UDP link even while MQTT is suspended
+            // during an active UDPRAW stream (see .ino's MQTT-suspend
+            // comment).
+            if (State.RxProtocol != APP_TRANSPORT_UDP) { g_ackResult = AckResult::REJECTED; break; }
             SetTelnetEnablePayload q{};
             if (!Unpack(payload, len, q)) { g_ackResult = AckResult::REJECTED; break; }
             TELNET::SetEnabled(q.on != 0);
@@ -1145,6 +1164,7 @@ static void dispatch(Opcode opcode, const uint8_t *payload, size_t len, uint8_t 
         }
 
         case Opcode::SET_TELNET_VERBOSITY: {
+            if (State.RxProtocol != APP_TRANSPORT_UDP) { g_ackResult = AckResult::REJECTED; break; }  // UDP-only, see SET_TELNET_ENABLE above
             SetTelnetVerbosityPayload q{};
             if (!Unpack(payload, len, q)) { g_ackResult = AckResult::REJECTED; break; }
             if (q.level > 2) { g_ackResult = AckResult::CLAMPED; q.level = 2; }

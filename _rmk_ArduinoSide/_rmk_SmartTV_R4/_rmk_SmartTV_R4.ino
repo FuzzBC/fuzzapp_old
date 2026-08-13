@@ -90,13 +90,37 @@ void loop() {
     PROF(PH_APP_LOOP, APP::Loop());
     PROF(PH_DIF_LOOP, DIF::Loop());
     PROF(PH_DIF_TICK_ASYNC, DIF::TickAsyncSend());   // advance any staged diffuser send one non-blocking step
-    PROF(PH_MQTT_LOOP, MQTT::Loop());
     PROF(PH_SCHED_RUN, SCHED::RunTasks(TimeNow));
 
+    // UDPRAW::Loop() moved ahead of MQTT::Loop() so State.Status below
+    // reflects THIS tick's stream state, not last tick's - see the MQTT
+    // suspend comment right below for why the ordering matters here.
     if (LED::State.Enabled) {
         PROF(PH_UDPRAW_LOOP, UDPRAW::Loop());
         PROF(PH_TV_STATUS, TV::Status());
+    }
 
+    // MQTT::Loop() suspended for the entire duration a stream is active -
+    // live-measured this session with the loop-phase profiler (Profile.h):
+    // MQTT::Loop() alone consumed 62.7% of a 60s window (avg 10.1ms/call,
+    // one call up to 30.7ms - PubSubClient's own loop() does blocking TLS
+    // socket reads, worse under a weak RSSI), and together with APP::Loop()
+    // (one call spiked to 10.3s) left UDPRAW::Loop() - the function that
+    // actually drains the ambilight socket - scheduled only 5 times in 60
+    // seconds. An earlier attempt this session gated DIF::Loop()+MQTT::Loop()
+    // together only AFTER UDPRAW::State.Status was already true and showed
+    // no improvement - it couldn't have: reaching that first true requires
+    // UDPRAW::Loop() to get a turn at all, which is exactly what MQTT was
+    // starving. This version skips MQTT unconditionally for the rest of
+    // THIS tick the moment Status is true (checked fresh, right after
+    // UDPRAW::Loop() above), so the very tick a stream starts already
+    // stops competing for the WiFi link. DIF::Loop() stays ungated - the
+    // profiler showed it's cheap (avg ~1.4ms), not a contributor.
+    if (!UDPRAW::State.Status) {
+        PROF(PH_MQTT_LOOP, MQTT::Loop());
+    }
+
+    if (LED::State.Enabled) {
         if (!UDPRAW::State.Status) {
             // TELNET::Loop() (and MOTION/LED refresh below) deliberately
             // skipped while a stream is active - same "nothing non-essential
@@ -108,24 +132,7 @@ void loop() {
             // TELNET_Srv.available() being polled unconditionally every
             // single iteration - on a WiFiS3 API already documented
             // elsewhere (Telnet.cpp) as unreliable/slow on this board - is
-            // exactly the kind of per-tick cost that rule exists to avoid,
-            // and it's the one thing in this loop that never got it. Only
-            // matters when SET_TELNET_ENABLE has actually turned mirroring
-            // on; skips instantly otherwise either way.
-            //
-            // DIF::Loop()/MQTT::Loop() were ALSO tried here (live-tested
-            // this session, gated the same way behind !UDPRAW::State.
-            // Status) on the theory that they compete with UDPRAW's own
-            // socket for the same WiFi<->ESP32-S3 SPI link on this board's
-            // split-chip architecture. Measured result: no improvement
-            // (real ~30fps input still only processed at ~2-12fps,
-            // matching the ungated baseline, if anything noisier) - so
-            // reverted. The actual bottleneck is apparently NOT RA4M1-side
-            // loop() contention from other polling; more likely an
-            // inherent WiFiS3/ESP32-S3 throughput ceiling for UDP receive
-            // on this hardware. Left un-gated, same as before this
-            // investigation - see UDPRAW::Loop()'s "ambilight fps" log for
-            // ongoing visibility into this.
+            // exactly the kind of per-tick cost that rule exists to avoid.
             PROF(PH_TELNET_LOOP, TELNET::Loop());
             PROF(PH_MOTION_STATUS, MOTION::Status());
             if (LED::ShouldRefresh(TimeNow)) {
