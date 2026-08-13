@@ -24,6 +24,7 @@ package com.fuzz.colors;
 import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.util.Log;
 import android.widget.RemoteViews;
 
@@ -55,6 +56,8 @@ final class WidgetScheduling {
     static final String KEY_LAST_FETCH_FAILED = "lastFetchFailed";
     /** Human-readable reason the last fetch failed (WidgetStatusFetcher.lastFailReason) - shown in the Term console when Main.onCreate() finds KEY_LAST_FETCH_FAILED set. Stale/meaningless whenever that flag is false. */
     static final String KEY_LAST_FETCH_ERROR_DETAIL = "lastFetchErrorDetail";
+    /** "Mark as read": true once Main.onCreate() has already shown THIS failure in TERM once, so opening the app again while nothing new has happened doesn't jump to TERM/reprint every single time. WidgetUpdateWorker clears it back to false every time it records a fresh failure (see its doWork()), so a NEW failure after an old one was acked still shows. */
+    static final String KEY_LAST_FETCH_ERROR_ACKED = "lastFetchErrorAcked";
 
     /** Broadcast either provider's refresh icon sends back to itself. */
     static final String ACTION_REFRESH = "com.fuzz.colors.ACTION_WIDGET_REFRESH";
@@ -118,6 +121,52 @@ final class WidgetScheduling {
             Log.d(TAG, "cancelIfNothingPlaced() - nothing placed anywhere, cancelled periodic job");
         } catch (Throwable t) {
             Log.e("FuzzWidget", "cancelIfNothingPlaced failed", t);
+        }
+    }
+
+    /**
+     * Piggyback fresh telemetry the LIVE app already has (StatusManager's
+     * applyClimate()/applyDiffuserUsage()/applyStatus(), called whenever a
+     * TELEM_CLIMATE/TELEM_DIFFUSER_USAGE/TELEM_STATUS frame actually arrives)
+     * onto the widget's own cache/refresh path - same prefs keys and same
+     * updateAllWidgets() calls WidgetUpdateWorker.doWork() uses. Without
+     * this, the widget was 100% dependent on its own independent periodic
+     * background fetch (WidgetStatusFetcher, a cold MQTT connect from a
+     * WorkManager Worker - the flaky path this session spent a while
+     * hardening) even while the user had the app open and getting perfectly
+     * good data through its own already-live connection. Opening the app is
+     * a far more reliable way to get a fresh reading than a background
+     * fetch will ever be; this makes that opportunity actually count for
+     * the widget instead of going to waste.
+     *
+     * Partial like WidgetUpdateWorker's own write - pass null for any field
+     * not known at the call site (only one packet kind arrives at a time).
+     *
+     * @param transport "WIFI" or "CLOUD" - which link the live app is
+     *                   currently using (Main._UDP_Available() ? "WIFI" : "CLOUD"),
+     *                   not necessarily which link THIS specific packet
+     *                   arrived over, but the two agree in every case that
+     *                   matters (the app doesn't run both at once).
+     */
+    static void pushLiveUpdate(Context context, Integer tempC, Integer humPct, Integer diffuserPct, Boolean noWater, String transport) {
+        try {
+            SharedPreferences.Editor editor = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit();
+            if (tempC != null)       editor.putInt(KEY_TEMP, tempC);
+            if (humPct != null)      editor.putInt(KEY_HUM, humPct);
+            if (diffuserPct != null) editor.putInt(KEY_DIFFUSER_PCT, diffuserPct);
+            if (noWater != null)     editor.putBoolean(KEY_NO_WATER, noWater);
+            if (transport != null)   editor.putString(KEY_TRANSPORT, transport);
+            editor.putLong(KEY_LAST_UPDATE, System.currentTimeMillis());
+            // A live, successful packet is unambiguous proof the link works
+            // right now - clears any stale "Error" state left over from a
+            // previous failed background fetch, same as a successful
+            // WidgetUpdateWorker run would.
+            editor.putBoolean(KEY_LAST_FETCH_FAILED, false);
+            editor.apply();
+            FuzzWidgetProvider.updateAllWidgets(context);
+            FuzzWidgetStackProvider.updateAllWidgets(context);
+        } catch (Throwable t) {
+            Log.e("FuzzWidget", "pushLiveUpdate failed", t);
         }
     }
 

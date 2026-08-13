@@ -71,6 +71,8 @@ enum class Opcode : uint8_t {
     TELEM_TEST_MODE            = 0x35,  // link=B dir=telem ack=NONE
     TELEM_DEVICE_ID            = 0x36,  // link=B dir=telem ack=NONE
     TELEM_DEBUG_FLAGS          = 0x37,  // link=B dir=telem ack=NONE
+    WIDGET_STATUS_QUERY        = 0x38,  // link=B dir=cmd ack=NONE
+    TELEM_WIDGET_STATUS        = 0x39,  // link=B dir=telem ack=NONE
     SET_AMBIENT_MODE           = 0x40,  // link=B dir=cmd ack=FAST
     SET_TEST_MODE              = 0x41,  // link=B dir=cmd ack=FAST
     SET_TEST_DIFFUSER          = 0x42,  // link=B dir=cmd ack=RELAY
@@ -276,6 +278,16 @@ struct TelemDebugFlagsPayload {
 constexpr size_t TELEM_DEBUG_FLAGS_SIZE = 2 + 2;
 size_t Pack(const TelemDebugFlagsPayload& p, uint8_t* out);
 bool Unpack(const uint8_t* in, size_t len, TelemDebugFlagsPayload& out);
+
+struct TelemWidgetStatusPayload {
+    int8_t temp_c;
+    uint8_t humidity_pct;
+    uint8_t diffuser_pct;
+    uint8_t no_water;
+};
+constexpr size_t TELEM_WIDGET_STATUS_SIZE = 1 + 1 + 1 + 1;
+size_t Pack(const TelemWidgetStatusPayload& p, uint8_t* out);
+bool Unpack(const uint8_t* in, size_t len, TelemWidgetStatusPayload& out);
 
 struct SetAmbientModePayload {
     uint8_t on;

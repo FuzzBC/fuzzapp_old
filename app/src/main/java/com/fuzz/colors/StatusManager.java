@@ -445,6 +445,13 @@ public class StatusManager {
         STS_AmbientMode   newAmbientMode = STS_AmbientMode.values()[ambient];
         STS_Diffuser      newDiffuser    = STS_Diffuser.values()[diffuser];
 
+        // Piggyback onto the widget's own cache - see WidgetScheduling.pushLiveUpdate()'s
+        // doc. Placed before the unchanged-bailout below so a fresh status
+        // packet still counts as "the link is alive right now" for the
+        // widget even when the decoded fields happen to match last time.
+        WidgetScheduling.pushLiveUpdate(Main, null, null, null,
+                newDiffuser == STS_Diffuser.NO_WATER, Main._UDP_Available() ? "WIFI" : "CLOUD");
+
         // First packet ever: reveal the real AmbientMode state even if it
         // happens to equal the OFF default (which would otherwise be
         // swallowed by the no-op bail-out right below).
@@ -594,6 +601,10 @@ public class StatusManager {
      */
     public void applyClimate(int rawTemp, int rawHum) {
         Log.v(TAG, "applyClimate(temp=" + rawTemp + " hum=" + rawHum + ")");
+        // Piggyback onto the widget's own cache - see WidgetScheduling.pushLiveUpdate()'s
+        // doc for why this matters (the widget was previously 100% dependent
+        // on its own separate, flakier background fetch).
+        WidgetScheduling.pushLiveUpdate(Main, rawTemp, rawHum, null, null, Main._UDP_Available() ? "WIFI" : "CLOUD");
         if (rawTemp != currentTemp) {
             _animateTempHum(STS_Text_Temp, currentTemp, rawTemp, " °c",
                     ContextCompat.getColor(Main, R.color.icon_tint_temperature));
@@ -807,6 +818,19 @@ public class StatusManager {
         // refill-percent/history bug with a cable plugged in.
         Log.v(TAG, "applyDiffuserUsage(accumMin=" + accumMin + " avgMin=" + avgMin
                 + " refillCount=" + refillCount + " totalRefills=" + totalRefills + ")");
+
+        // Piggyback onto the widget's own cache - see WidgetScheduling.pushLiveUpdate()'s
+        // doc. Same "still learning" guard and refill-percent formula
+        // WidgetStatusFetcher._diffuserPercent() uses, kept independent of
+        // this method's own diffuserRefillPercent field below (that one
+        // already special-cases NO_WATER as an override - see the currentDiffuser
+        // check right after this block - the widget's OOW handling instead
+        // lives in WidgetScheduling.applyDiffuserState(), fed by the noWater
+        // flag from applyStatus(), so pushing the raw percent here is correct
+        // even during an OOW state).
+        Integer widgetPct = (refillCount == 0 || avgMin <= 0) ? null
+                : Math.max(0, Math.min(100, 100 - (accumMin * 100 / avgMin)));
+        WidgetScheduling.pushLiveUpdate(Main, null, null, widgetPct, null, Main._UDP_Available() ? "WIFI" : "CLOUD");
 
         // Keep the raw fields around too, not just the rounded percent -
         // DiffuserUsagePopup (long-press on the badge) reads these directly.

@@ -101,6 +101,7 @@ import android.animation.PropertyValuesHolder;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.provider.Settings;
 import android.graphics.Color;
@@ -500,12 +501,19 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         _LoadingBar(true); // Display loading indicator
 
         // ── 5. Show LED layout by default, unless the widget's last ──
-        //      background refresh failed - then open straight into TERM
-        //      instead of a normal-looking LED panel, so a stuck/offline
-        //      board isn't silently hidden behind the usual UI.
-        boolean widgetLastFetchFailed = getSharedPreferences(WidgetScheduling.PREFS_NAME, MODE_PRIVATE)
-                .getBoolean(WidgetScheduling.KEY_LAST_FETCH_FAILED, false);
-        _SetLayout(widgetLastFetchFailed ? LAY_CONSOLE : LAY_LEDS); // Switch active view layout to LED panel
+        //      background refresh failed AND hasn't been shown yet - then
+        //      open straight into TERM instead of a normal-looking LED
+        //      panel, so a stuck/offline board isn't silently hidden behind
+        //      the usual UI. "Mark as read": once shown (below, after
+        //      DATAr.setup()), KEY_LAST_FETCH_ERROR_ACKED goes true, so
+        //      reopening the app with nothing new to report just goes to
+        //      LEDS as normal - WidgetUpdateWorker clears the ack flag again
+        //      the moment a FRESH failure happens (see its doWork()).
+        SharedPreferences widgetPrefs = getSharedPreferences(WidgetScheduling.PREFS_NAME, MODE_PRIVATE);
+        boolean widgetFetchFailed = widgetPrefs.getBoolean(WidgetScheduling.KEY_LAST_FETCH_FAILED, false);
+        boolean widgetErrorAcked  = widgetPrefs.getBoolean(WidgetScheduling.KEY_LAST_FETCH_ERROR_ACKED, false);
+        boolean showWidgetError   = widgetFetchFailed && !widgetErrorAcked;
+        _SetLayout(showWidgetError ? LAY_CONSOLE : LAY_LEDS); // Switch active view layout to LED panel
 
         // ── 6. Load background GIF ───────────────────────────
         _InitBackgroundImages(); // Render background graphics/animations
@@ -522,10 +530,10 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         // which step 5 above already switched to. WidgetUpdateWorker sets
         // both prefs together (see its doWork()) whenever WidgetStatusFetcher.
         // fetch() came back null; cleared on the next fetch that succeeds.
-        if (widgetLastFetchFailed) {
-            String detail = getSharedPreferences(WidgetScheduling.PREFS_NAME, MODE_PRIVATE)
-                    .getString(WidgetScheduling.KEY_LAST_FETCH_ERROR_DETAIL, "unknown failure");
+        if (showWidgetError) {
+            String detail = widgetPrefs.getString(WidgetScheduling.KEY_LAST_FETCH_ERROR_DETAIL, "unknown failure");
             _Console(false, "⚠", "{#R}WIDGET REFRESH FAILED{##}: " + detail);
+            widgetPrefs.edit().putBoolean(WidgetScheduling.KEY_LAST_FETCH_ERROR_ACKED, true).apply();
         }
 
         // ── 8. Initialize MQTT Instance ──────────────────────

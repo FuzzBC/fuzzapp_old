@@ -16,11 +16,16 @@ package com.fuzz.colors;
  * ============================================================
  */
 
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Build;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
+import androidx.core.app.NotificationCompat;
+import androidx.work.ForegroundInfo;
 import androidx.work.Worker;
 import androidx.work.WorkerParameters;
 
@@ -28,8 +33,48 @@ public class WidgetUpdateWorker extends Worker {
 
     private static final String TAG = "WIDGET_WORKER";
 
+    /** Silent, minimum-importance channel - only ever posted when a real cold connection is about to be attempted (see doWork()), not on every refresh. */
+    private static final String NOTIF_CHANNEL_ID = "widget_refresh";
+    private static final int    NOTIF_ID         = 4201;
+
     public WidgetUpdateWorker(@NonNull Context context, @NonNull WorkerParameters params) {
         super(context, params);
+    }
+
+    /**
+     * Promotes this Worker to run as a real foreground service for the
+     * duration of doWork() - real protection against the OS killing the
+     * background process mid-connect, which a WifiLock/network constraint
+     * alone can't provide (those only affect the radio, not process
+     * lifetime). Best-effort: if promotion fails for any reason, doWork()
+     * still proceeds as a plain background attempt rather than aborting.
+     */
+    private void _promoteToForeground() {
+        try {
+            Context ctx = getApplicationContext();
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm != null) {
+                NotificationChannel channel = new NotificationChannel(
+                        NOTIF_CHANNEL_ID, "Widget refresh", NotificationManager.IMPORTANCE_MIN);
+                channel.setShowBadge(false);
+                nm.createNotificationChannel(channel);
+            }
+            android.app.Notification notification = new NotificationCompat.Builder(ctx, NOTIF_CHANNEL_ID)
+                    .setSmallIcon(R.mipmap._fuzz_icon_foreground)
+                    .setContentTitle("FuZz widget")
+                    .setContentText("Refreshing…")
+                    .setPriority(NotificationCompat.PRIORITY_MIN)
+                    .setOngoing(true)
+                    .build();
+
+            ForegroundInfo info = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+                    ? new ForegroundInfo(NOTIF_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+                    : new ForegroundInfo(NOTIF_ID, notification);
+            setForegroundAsync(info).get();
+            Log.d(TAG, "promoted to foreground service for this fetch");
+        } catch (Throwable t) {
+            Log.w(TAG, "foreground promotion failed, continuing as background work: " + t.getMessage());
+        }
     }
 
     @NonNull
@@ -37,6 +82,18 @@ public class WidgetUpdateWorker extends Worker {
     public Result doWork() {
         Log.d(TAG, "doWork() starting");
         Context ctx = getApplicationContext();
+        // Only promote when the app ISN'T already holding a live MQTT
+        // session - when it is, WidgetStatusFetcher takes a fast cache-read
+        // shortcut with no network call at all (see isLiveSessionUp() there),
+        // so there's nothing for a foreground service to protect and no
+        // notification should appear. When it's false, UDP almost always
+        // times out in practice (board rarely reachable on the LAN when the
+        // widget fires) and a real cold MQTT connect follows - exactly the
+        // case that needs protection from the OS killing this process
+        // mid-connect.
+        if (!MqttTransport.isLiveSessionUp()) {
+            _promoteToForeground();
+        }
         WidgetStatusFetcher.Result result = WidgetStatusFetcher.fetch(ctx);
 
         if (result != null) {
@@ -66,6 +123,10 @@ public class WidgetUpdateWorker extends Worker {
                     .edit()
                     .putBoolean(WidgetScheduling.KEY_LAST_FETCH_FAILED, true)
                     .putString(WidgetScheduling.KEY_LAST_FETCH_ERROR_DETAIL, detail)
+                    // A FRESH failure - un-ack it even if a previous, different
+                    // failure had already been shown/acked, so Main.onCreate()
+                    // surfaces this new one instead of treating it as already-seen.
+                    .putBoolean(WidgetScheduling.KEY_LAST_FETCH_ERROR_ACKED, false)
                     .apply();
         }
         // Whether or not this attempt actually reached the board: refresh

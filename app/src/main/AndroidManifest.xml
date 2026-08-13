@@ -1,11 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.ACCELEROMETER" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <!-- WidgetUpdateWorker promotes itself to a foreground service ONLY when
+         it's about to attempt a real cold MQTT connect (app not already
+         live - see doWork()), for real protection against the OS killing
+         the process mid-connect. POST_NOTIFICATIONS is for the tiny
+         "Refreshing…" banner itself (Android 13+) - if never granted, the
+         banner just doesn't show, the foreground-service protection still
+         applies regardless. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:allowBackup="true"
@@ -14,6 +27,16 @@
         android:roundIcon="@mipmap/_fuzz_icon_foreground"
         android:supportsRtl="true"
         android:theme="@style/AppTheme" >
+
+        <!-- WorkManager's own internal service that setForegroundAsync()
+             (WidgetUpdateWorker) actually runs inside of - overridden here
+             to declare the required foregroundServiceType (Android 14+
+             rejects a foreground service with none declared). -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

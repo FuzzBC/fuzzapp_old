@@ -76,6 +76,8 @@ const char* OpcodeName(Opcode op) {
         case Opcode::TELEM_TEST_MODE: return "TELEM_TEST_MODE";
         case Opcode::TELEM_DEVICE_ID: return "TELEM_DEVICE_ID";
         case Opcode::TELEM_DEBUG_FLAGS: return "TELEM_DEBUG_FLAGS";
+        case Opcode::WIDGET_STATUS_QUERY: return "WIDGET_STATUS_QUERY";
+        case Opcode::TELEM_WIDGET_STATUS: return "TELEM_WIDGET_STATUS";
         case Opcode::SET_AMBIENT_MODE: return "SET_AMBIENT_MODE";
         case Opcode::SET_TEST_MODE: return "SET_TEST_MODE";
         case Opcode::SET_TEST_DIFFUSER: return "SET_TEST_DIFFUSER";
@@ -404,6 +406,24 @@ bool Unpack(const uint8_t* in, size_t len, TelemDebugFlagsPayload& out) {
     size_t i = 0;
     out.normal_mask = (uint16_t)((in[i] << 8) | in[i+1]); i += 2;
     out.verbose_mask = (uint16_t)((in[i] << 8) | in[i+1]); i += 2;
+    return true;
+}
+
+size_t Pack(const TelemWidgetStatusPayload& p, uint8_t* out) {
+    size_t i = 0;
+    out[i++] = (uint8_t)p.temp_c;
+    out[i++] = (uint8_t)p.humidity_pct;
+    out[i++] = (uint8_t)p.diffuser_pct;
+    out[i++] = (uint8_t)p.no_water;
+    return i;
+}
+bool Unpack(const uint8_t* in, size_t len, TelemWidgetStatusPayload& out) {
+    if (len < TELEM_WIDGET_STATUS_SIZE) return false;
+    size_t i = 0;
+    out.temp_c = (int8_t)in[i++];
+    out.humidity_pct = in[i++];
+    out.diffuser_pct = in[i++];
+    out.no_water = in[i++];
     return true;
 }
 

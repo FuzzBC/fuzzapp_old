@@ -81,6 +81,8 @@ var Proto = (function () {
     TELEM_TEST_MODE: 0x35, // link=B dir=telem ack=NONE
     TELEM_DEVICE_ID: 0x36, // link=B dir=telem ack=NONE
     TELEM_DEBUG_FLAGS: 0x37, // link=B dir=telem ack=NONE
+    WIDGET_STATUS_QUERY: 0x38, // link=B dir=cmd ack=NONE
+    TELEM_WIDGET_STATUS: 0x39, // link=B dir=telem ack=NONE
     SET_AMBIENT_MODE: 0x40, // link=B dir=cmd ack=FAST
     SET_TEST_MODE: 0x41, // link=B dir=cmd ack=FAST
     SET_TEST_DIFFUSER: 0x42, // link=B dir=cmd ack=RELAY
@@ -135,6 +137,8 @@ var Proto = (function () {
     0x35: "TELEM_TEST_MODE",
     0x36: "TELEM_DEVICE_ID",
     0x37: "TELEM_DEBUG_FLAGS",
+    0x38: "WIDGET_STATUS_QUERY",
+    0x39: "TELEM_WIDGET_STATUS",
     0x40: "SET_AMBIENT_MODE",
     0x41: "SET_TEST_MODE",
     0x42: "SET_TEST_DIFFUSER",
@@ -481,6 +485,24 @@ var Proto = (function () {
     return out;
   }
 
+  function packTelemWidgetStatus(temp_c, humidity_pct, diffuser_pct, no_water) {
+    var s = '';
+    s += String.fromCharCode(temp_c & 0xFF);
+    s += String.fromCharCode(humidity_pct & 0xFF);
+    s += String.fromCharCode(diffuser_pct & 0xFF);
+    s += String.fromCharCode(no_water & 0xFF);
+    return s;
+  }
+  function unpackTelemWidgetStatus(data, offset) {
+    offset = offset || 0;
+    var out = {}, i = offset;
+    out.temp_c = data.charCodeAt(i) & 0xFF; if (out.temp_c >= 128) out.temp_c -= 256; i += 1;
+    out.humidity_pct = data.charCodeAt(i) & 0xFF; i += 1;
+    out.diffuser_pct = data.charCodeAt(i) & 0xFF; i += 1;
+    out.no_water = data.charCodeAt(i) & 0xFF; i += 1;
+    return out;
+  }
+
   function packSetAmbientMode(on) {
     var s = '';
     s += String.fromCharCode(on & 0xFF);
@@ -687,6 +709,7 @@ var Proto = (function () {
     packTelemTestMode: packTelemTestMode, unpackTelemTestMode: unpackTelemTestMode,
     packTelemDeviceId: packTelemDeviceId, unpackTelemDeviceId: unpackTelemDeviceId,
     packTelemDebugFlags: packTelemDebugFlags, unpackTelemDebugFlags: unpackTelemDebugFlags,
+    packTelemWidgetStatus: packTelemWidgetStatus, unpackTelemWidgetStatus: unpackTelemWidgetStatus,
     packSetAmbientMode: packSetAmbientMode, unpackSetAmbientMode: unpackSetAmbientMode,
     packSetTestMode: packSetTestMode, unpackSetTestMode: unpackSetTestMode,
     packSetTestDiffuser: packSetTestDiffuser, unpackSetTestDiffuser: unpackSetTestDiffuser,

@@ -472,6 +472,36 @@ void updStatus(const char *by) {
     pushFaults();
 }
 
+/** WIDGET_STATUS_QUERY handler - answers with exactly ONE TELEM_WIDGET_STATUS
+    frame carrying everything the home-screen widget needs (temp, humidity,
+    diffuser refill %, out-of-water flag), computed fresh from already-cached
+    state (no BME/diffuser re-poll - same source fields updStatus() itself
+    uses). Deliberately bypasses cmdConnected()'s whole HELLO burst (session
+    setup, settings dump, test-mode push, color force-sync) - the widget's
+    background fetch (WidgetStatusFetcher) only ever needed 3 of those many
+    telemetry frames anyway, and waiting on 3 separate MQTT messages to
+    arrive was a real contributor to that fetch's flakiness (a longer window
+    for the connection to die in). One request, one reply, done. */
+static void handleWidgetStatusQuery() {
+    const int8_t  tp = (isnan(BME::State.Temperature)) ? (int8_t)-128 : (int8_t)constrain((int)BME::State.Temperature, -127, 127);
+    const uint8_t hu = (isnan(BME::State.Humidity)) ? 0 : (uint8_t)constrain((int)BME::State.Humidity, 0, 255);
+
+    uint8_t diffuserPct;
+    if (DIF::State.UsageRefillCount == 0 || DIF::State.UsageAvgMin <= 0) {
+        diffuserPct = 0xFF;   // still learning - see TELEM_WIDGET_STATUS's protocol note
+    } else {
+        int pct = 100 - (DIF::State.UsageAccumMin * 100 / DIF::State.UsageAvgMin);
+        diffuserPct = (uint8_t)constrain(pct, 0, 100);
+    }
+    const uint8_t noWater = (DIF::State.Mode == DIF_MODE_OUT_OF_WATER) ? 1 : 0;
+
+    TelemWidgetStatusPayload p{ tp, hu, diffuserPct, noWater };
+    uint8_t buf[TELEM_WIDGET_STATUS_SIZE];
+    size_t n = Pack(p, buf);
+    sendTelemetry(Opcode::TELEM_WIDGET_STATUS, buf, n);
+    DLOG_APP("WIDGET_STATUS_QUERY -> temp=[%d] hum=[%d] diffuserPct=[%d] noWater=[%d]", (int)tp, (int)hu, (int)diffuserPct, (int)noWater);
+}
+
 /** Sends all EE_MEM_X settings as one TELEM_SETTINGS_FULL frame. */
 void updSettings() {
     TelemSettingsFullPayload p{};
@@ -1090,6 +1120,10 @@ static void dispatch(Opcode opcode, const uint8_t *payload, size_t len, uint8_t 
             }
             break;
         }
+
+        case Opcode::WIDGET_STATUS_QUERY:
+            handleWidgetStatusQuery();
+            break;
 
         case Opcode::LED_SET_COLOR:       handleLedSetColor(payload, len);      break;
         case Opcode::LED_GET_COLOR:       handleLedGetColor();                  break;

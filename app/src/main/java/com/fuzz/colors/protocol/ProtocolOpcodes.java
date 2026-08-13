@@ -73,6 +73,8 @@ public final class ProtocolOpcodes {
         public static final byte TELEM_TEST_MODE = (byte) 0x35;  // link=B dir=telem ack=NONE
         public static final byte TELEM_DEVICE_ID = (byte) 0x36;  // link=B dir=telem ack=NONE
         public static final byte TELEM_DEBUG_FLAGS = (byte) 0x37;  // link=B dir=telem ack=NONE
+        public static final byte WIDGET_STATUS_QUERY = (byte) 0x38;  // link=B dir=cmd ack=NONE
+        public static final byte TELEM_WIDGET_STATUS = (byte) 0x39;  // link=B dir=telem ack=NONE
         public static final byte SET_AMBIENT_MODE = (byte) 0x40;  // link=B dir=cmd ack=FAST
         public static final byte SET_TEST_MODE = (byte) 0x41;  // link=B dir=cmd ack=FAST
         public static final byte SET_TEST_DIFFUSER = (byte) 0x42;  // link=B dir=cmd ack=RELAY
@@ -129,6 +131,8 @@ public final class ProtocolOpcodes {
             case Opcode.TELEM_TEST_MODE: return "TELEM_TEST_MODE";
             case Opcode.TELEM_DEVICE_ID: return "TELEM_DEVICE_ID";
             case Opcode.TELEM_DEBUG_FLAGS: return "TELEM_DEBUG_FLAGS";
+            case Opcode.WIDGET_STATUS_QUERY: return "WIDGET_STATUS_QUERY";
+            case Opcode.TELEM_WIDGET_STATUS: return "TELEM_WIDGET_STATUS";
             case Opcode.SET_AMBIENT_MODE: return "SET_AMBIENT_MODE";
             case Opcode.SET_TEST_MODE: return "SET_TEST_MODE";
             case Opcode.SET_TEST_DIFFUSER: return "SET_TEST_DIFFUSER";
@@ -578,6 +582,31 @@ public final class ProtocolOpcodes {
             int i = offset;
             p.normal_mask = ((in[i] & 0xFF) << 8) | (in[i+1] & 0xFF); i += 2;
             p.verbose_mask = ((in[i] & 0xFF) << 8) | (in[i+1] & 0xFF); i += 2;
+            return p;
+        }
+    }
+    public static final class TelemWidgetStatusPayload {
+        public int temp_c;
+        public int humidity_pct;
+        public int diffuser_pct;
+        public int no_water;
+        public static final int SIZE = 1 + 1 + 1 + 1;
+        public byte[] pack() {
+            byte[] out = new byte[SIZE];
+            int i = 0;
+            out[i++] = (byte) temp_c;
+            out[i++] = (byte) humidity_pct;
+            out[i++] = (byte) diffuser_pct;
+            out[i++] = (byte) no_water;
+            return out;
+        }
+        public static TelemWidgetStatusPayload unpack(byte[] in, int offset) {
+            TelemWidgetStatusPayload p = new TelemWidgetStatusPayload();
+            int i = offset;
+            p.temp_c = in[i++] & 0xFF;
+            p.humidity_pct = in[i++] & 0xFF;
+            p.diffuser_pct = in[i++] & 0xFF;
+            p.no_water = in[i++] & 0xFF;
             return p;
         }
     }
