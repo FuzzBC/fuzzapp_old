@@ -197,19 +197,30 @@ void Notify_Saved(uint8_t result) {
     sendTelemetry(Opcode::TELEM_SAVE_RESULT, buf, n);
 }
 
-/** Approximate free RAM between the heap break and the current stack -
-    sbrk(0) (the original's approach) doesn't exist on this board's newlib
-    (arduino:renesas_uno, unlike the AVR/ESP cores where that trick usually
-    lives), so this allocates a throwaway few bytes at the current heap
-    break and measures the gap to a local stack variable instead - same
-    idea, portable via plain malloc/free. */
+/** Approximate free RAM between the heap break and the current stack - a
+    throwaway few bytes are allocated at the current heap break and the gap
+    to a local stack variable is measured, same idea as the classic
+    sbrk(0)-vs-stack-variable trick (sbrk(0) itself does link fine here
+    with an `extern "C"` declaration, despite an earlier version of this
+    comment claiming otherwise - this just avoids needing that declaration).
+    KNOWN LIMITATION, not fixable by switching mechanisms: this whole style
+    of measurement is a snapshot relative to the CALLER's current stack
+    depth (deeper call chain when this runs = smaller reported gap for the
+    exact same actual free RAM), and it says nothing about heap
+    fragmentation - a report of "700B free" can still fail a 200B
+    allocation if that RAM is in several smaller holes, not one contiguous
+    block. The R4 WiFi community has documented this producing outright
+    negative results in some call contexts; clamped to 0 here since
+    negative free RAM isn't a meaningful value to hand back. Treat the
+    result as a rough trend indicator (is it dropping over time?), not an
+    exact or guaranteed-safe figure. */
 int getFreeRam() {
     char stackVar;
     char *heapTop = (char*)malloc(4);
     if (!heapTop) return 0;
     int freeRam = (int)(&stackVar - heapTop);
     free(heapTop);
-    return freeRam;
+    return (freeRam > 0) ? freeRam : 0;
 }
 
 // -- colour sync (TELEM_COLOR_SYNC) --------------------------------------
