@@ -106,6 +106,20 @@ void loop() {
             // and it's the one thing in this loop that never got it. Only
             // matters when SET_TELNET_ENABLE has actually turned mirroring
             // on; skips instantly otherwise either way.
+            //
+            // DIF::Loop()/MQTT::Loop() were ALSO tried here (live-tested
+            // this session, gated the same way behind !UDPRAW::State.
+            // Status) on the theory that they compete with UDPRAW's own
+            // socket for the same WiFi<->ESP32-S3 SPI link on this board's
+            // split-chip architecture. Measured result: no improvement
+            // (real ~30fps input still only processed at ~2-12fps,
+            // matching the ungated baseline, if anything noisier) - so
+            // reverted. The actual bottleneck is apparently NOT RA4M1-side
+            // loop() contention from other polling; more likely an
+            // inherent WiFiS3/ESP32-S3 throughput ceiling for UDP receive
+            // on this hardware. Left un-gated, same as before this
+            // investigation - see UDPRAW::Loop()'s "ambilight fps" log for
+            // ongoing visibility into this.
             TELNET::Loop();
             MOTION::Status();
             if (LED::ShouldRefresh(TimeNow)) {
