@@ -16,6 +16,11 @@
   function addClass(e, c) { if ((' ' + e.className + ' ').indexOf(' ' + c + ' ') === -1) e.className = (e.className + ' ' + c).replace(/^\s+/, ''); }
   function removeClass(e, c) { e.className = (' ' + e.className + ' ').replace(' ' + c + ' ', ' ').replace(/^\s+|\s+$/g, ''); }
   function hasClass(e, c) { return (' ' + e.className + ' ').indexOf(' ' + c + ' ') !== -1; }
+  function hexToRgba(hex, alpha) {
+    var h = (hex || '').replace('#', '');
+    var r = parseInt(h.substr(0, 2), 16) || 0, g = parseInt(h.substr(2, 2), 16) || 0, b = parseInt(h.substr(4, 2), 16) || 0;
+    return 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')';
+  }
 
   var state = { activeDevice: 'diffuser', keepAliveOn: false, unread: 0 };
   var activityLines = [];
@@ -220,13 +225,13 @@
       badgeEl.style.color = hex;
       badgeEl.style.borderColor = hex;
       tile.appendChild(badgeEl);
-      tile.addEventListener('click', function () { openSheet(meta.title, bySection[sec], hex); });
+      tile.addEventListener('click', function () { openSheet(meta.title, bySection[sec], hex, meta.icon); });
       host.appendChild(tile);
     });
   }
 
   /* --------------------------------------------------------------- sheet */
-  function openSheet(title, specs, colorHex) {
+  function openSheet(title, specs, colorHex, icon) {
     $('sheet-title').textContent = title;
     $('sheet-title').style.borderLeft = colorHex ? ('4px solid ' + colorHex) : '';
     $('sheet-title').style.paddingLeft = colorHex ? '10px' : '';
@@ -234,9 +239,17 @@
     var allItems = [];
     specs.forEach(function (spec) {
       var item = el('div', 'cmd-item');
+      if (colorHex) item.style.borderLeft = '3px solid ' + colorHex;
       var head = el('div', 'cmd-item-head');
-      head.appendChild(el('span', 'name', spec.name || spec.label));
-      head.appendChild(el('span', 'label', spec.label));
+      if (icon) {
+        var iconChip = el('div', 'cmd-item-icon', icon);
+        if (colorHex) { iconChip.style.color = colorHex; iconChip.style.background = hexToRgba(colorHex, 0.14); }
+        head.appendChild(iconChip);
+      }
+      var textWrap = el('div', 'cmd-item-text');
+      textWrap.appendChild(el('span', 'name', spec.name || spec.label));
+      textWrap.appendChild(el('span', 'label', spec.label));
+      head.appendChild(textWrap);
       var body2 = el('div', 'cmd-item-body');
       var built = false;
       head.addEventListener('click', function () {
