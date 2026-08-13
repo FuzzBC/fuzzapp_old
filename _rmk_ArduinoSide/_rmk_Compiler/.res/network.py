@@ -39,6 +39,12 @@ else:
 _LIVENESS_PING_BYTE = 0x05
 _LIVENESS_PONG_BYTE = 0x06
 
+# How long without ANY received byte (a log line or a liveness ping) before
+# is_online() reports False. Board pings every LIVENESS_PING_MS=10s (see
+# Globals.h) even with nothing else to say, so 2x that gives one full cycle
+# of slack for a delayed/lost packet before flipping the UI to offline.
+_ONLINE_TIMEOUT_S = 20.0
+
 
 class SerialConnection:
     """Serial port connection for device communication"""
@@ -56,6 +62,15 @@ class SerialConnection:
         # box-drawing char split across two reads) buffered internally instead
         # of mangling each half into a "?" replacement character.
         self._decoder = codecs.getincrementaldecoder('utf-8')(errors='replace')
+        # None until the first byte ever arrives - is_online() reads False
+        # for that "just connected, nothing heard yet" moment too, same as
+        # an actual timeout, rather than defaulting to a false "online".
+        self.last_rx_time = None
+
+    def is_online(self):
+        """True if any byte (log line or liveness ping) arrived within
+        _ONLINE_TIMEOUT_S - see that constant's comment."""
+        return self.last_rx_time is not None and (time.time() - self.last_rx_time) < _ONLINE_TIMEOUT_S
 
     def connect(self):
         """Open serial connection"""
@@ -65,6 +80,7 @@ class SerialConnection:
                 baudrate=self.baudrate,
                 timeout=self.timeout
             )
+            self.last_rx_time = None
             self.running = True
             self.receive_thread = threading.Thread(target=self._receive_loop, daemon=True)
             self.receive_thread.start()
@@ -100,6 +116,7 @@ class SerialConnection:
             try:
                 if self.connection.in_waiting > 0:
                     data = self.connection.read(self.connection.in_waiting)
+                    self.last_rx_time = time.time()
 
                     if _LIVENESS_PING_BYTE in data:
                         try:
@@ -152,6 +169,12 @@ class TelnetConnection:
         self.data_queue = Queue()
         self.buffer = ""  # Buffer for incomplete lines
         self._decoder = codecs.getincrementaldecoder('utf-8')(errors='replace')
+        self.last_rx_time = None  # see SerialConnection.is_online()'s comment
+
+    def is_online(self):
+        """True if any byte (log line or liveness ping) arrived within
+        _ONLINE_TIMEOUT_S - see that constant's comment."""
+        return self.last_rx_time is not None and (time.time() - self.last_rx_time) < _ONLINE_TIMEOUT_S
 
     def connect(self):
         """Open telnet connection"""
@@ -159,6 +182,7 @@ class TelnetConnection:
             self.connection = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             self.connection.settimeout(self.timeout)
             self.connection.connect((self.host, self.port))
+            self.last_rx_time = None
             self.running = True
             self.receive_thread = threading.Thread(target=self._receive_loop, daemon=True)
             self.receive_thread.start()
@@ -209,6 +233,7 @@ class TelnetConnection:
                 self.connection.settimeout(0.1)
                 data = self.connection.recv(4096)
                 if data:
+                    self.last_rx_time = time.time()
                     if _LIVENESS_PING_BYTE in data:
                         try:
                             self.connection.sendall(bytes([_LIVENESS_PONG_BYTE]))

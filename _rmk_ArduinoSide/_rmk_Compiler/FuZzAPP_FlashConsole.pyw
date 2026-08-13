@@ -584,6 +584,14 @@ class FlashConsole:
                                                style='TButton',
                                                state=tk.DISABLED)
         self.serial_disconnect_btn.pack(side=tk.LEFT)
+
+        # Liveness indicator - reflects SerialConnection.is_online() (the
+        # board's ping/pong, see network.py), not just "socket is open".
+        # Blank while not connected; updated every _update_console() tick.
+        self.serial_online_var = tk.StringVar(value="")
+        self.serial_online_label = tk.Label(self.serial_conn_frame, textvariable=self.serial_online_var,
+                                           bg=BG, font=('Segoe UI', 9, 'bold'))
+        self.serial_online_label.pack(side=tk.LEFT, padx=(8, 0))
         
         # Telnet controls on right
         self.telnet_conn_frame = tk.Frame(conn_frame, bg=BG)
@@ -609,6 +617,12 @@ class FlashConsole:
                                                style='TButton',
                                                state=tk.DISABLED)
         self.telnet_disconnect_btn.pack(side=tk.LEFT)
+
+        # Liveness indicator - same idea as serial_online_label above.
+        self.telnet_online_var = tk.StringVar(value="")
+        self.telnet_online_label = tk.Label(self.telnet_conn_frame, textvariable=self.telnet_online_var,
+                                           bg=BG, font=('Segoe UI', 9, 'bold'))
+        self.telnet_online_label.pack(side=tk.LEFT, padx=(8, 0))
         
         # Clear console button
         clear_btn = ttk.Button(conn_frame, text="Clear", command=self._clear_console,
@@ -1429,6 +1443,25 @@ class FlashConsole:
             data = self.telnet_connection.get_data()
             for d in data:
                 self._log(self.console_output, d, timestamp=True, tag='telnet')
+
+        self._update_online_indicator(self.serial_connection, self.serial_online_var, self.serial_online_label)
+        self._update_online_indicator(self.telnet_connection, self.telnet_online_var, self.telnet_online_label)
+
+    def _update_online_indicator(self, connection, text_var, label):
+        """Refreshes one liveness label from connection.is_online() - see
+        SerialConnection/TelnetConnection in network.py. Blank while not
+        connected at all, so it doesn't compete visually with the
+        Connect/Disconnect buttons for "is there a session" - only whether
+        an existing session is actually hearing from the board."""
+        if connection is None:
+            text_var.set("")
+            return
+        if connection.is_online():
+            text_var.set("[ONLINE]")
+            label.config(fg=ACCENT_GREEN)
+        else:
+            text_var.set("[OFFLINE]")
+            label.config(fg=ACCENT_RED)
 
 
 def main():
