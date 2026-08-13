@@ -499,8 +499,13 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         // ── 4. Show loading bar while connecting ─────────────
         _LoadingBar(true); // Display loading indicator
 
-        // ── 5. Show LED layout by default ────────────────────
-        _SetLayout(LAY_LEDS); // Switch active view layout to LED panel
+        // ── 5. Show LED layout by default, unless the widget's last ──
+        //      background refresh failed - then open straight into TERM
+        //      instead of a normal-looking LED panel, so a stuck/offline
+        //      board isn't silently hidden behind the usual UI.
+        boolean widgetLastFetchFailed = getSharedPreferences(WidgetScheduling.PREFS_NAME, MODE_PRIVATE)
+                .getBoolean(WidgetScheduling.KEY_LAST_FETCH_FAILED, false);
+        _SetLayout(widgetLastFetchFailed ? LAY_CONSOLE : LAY_LEDS); // Switch active view layout to LED panel
 
         // ── 6. Load background GIF ───────────────────────────
         _InitBackgroundImages(); // Render background graphics/animations
@@ -511,6 +516,17 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         DATAs.setSocket(DATAr.getSocket());     // share socket with DATAs // Provide active socket to sender
         DATAr.setSender(DATAs);                 // route "#SSR" command ACKs back to DATAs // Register back-reference
         DATAr.setup();                         // clear console + start loop // Reset receive state machine
+
+        // Must come AFTER DATAr.setup() (it clears the console) - prints the
+        // widget's last background-refresh failure reason right into TERM,
+        // which step 5 above already switched to. WidgetUpdateWorker sets
+        // both prefs together (see its doWork()) whenever WidgetStatusFetcher.
+        // fetch() came back null; cleared on the next fetch that succeeds.
+        if (widgetLastFetchFailed) {
+            String detail = getSharedPreferences(WidgetScheduling.PREFS_NAME, MODE_PRIVATE)
+                    .getString(WidgetScheduling.KEY_LAST_FETCH_ERROR_DETAIL, "unknown failure");
+            _Console(false, "⚠", "{#R}WIDGET REFRESH FAILED{##}: " + detail);
+        }
 
         // ── 8. Initialize MQTT Instance ──────────────────────
         MQTT = new MqttTransport(this, DATAr); // Instantiate MQTT fallback transport

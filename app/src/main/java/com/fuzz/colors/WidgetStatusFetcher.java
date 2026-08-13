@@ -78,27 +78,45 @@ class WidgetStatusFetcher {
     private static final int MQTT_TIMEOUT_MS = 8000;
 
     /**
+     * Why the most recent fetch() call returned null - one line per
+     * transport that was actually attempted, e.g. "UDP: timed out - board
+     * didn't answer HELLO; MQTT: no cloud credentials provisioned;".
+     * Meaningless/stale whenever the last fetch() succeeded - read this
+     * only right after a null result. Not thread-safe against overlapping
+     * fetch() calls, but WidgetUpdateWorker only ever runs one at a time.
+     */
+    static volatile String lastFailReason = null;
+
+    /**
      * Try local UDP, then MQTT cloud. Returns null if neither transport
      * produced a usable reply within its own timeout (board fully
-     * unreachable - caller should keep whatever it last cached).
+     * unreachable - caller should keep whatever it last cached). On a null
+     * return, lastFailReason explains why each transport that was actually
+     * tried came back empty.
      */
     static Result fetch(Context ctx) {
         Log.d(TAG, "fetch() starting - trying local UDP first");
-        Result local = _fetchLocalUdp();
+        StringBuilder reason = new StringBuilder();
+        Result local = _fetchLocalUdp(reason);
         if (local != null) {
             Log.d(TAG, "fetch() resolved over WIFI");
             return local;
         }
         Log.d(TAG, "local UDP produced nothing - falling back to MQTT cloud");
-        Result cloud = _fetchMqttCloud(ctx);
-        Log.d(TAG, cloud != null ? "fetch() resolved over CLOUD" : "fetch() FAILED - neither transport answered");
-        return cloud;
+        Result cloud = _fetchMqttCloud(ctx, reason);
+        if (cloud != null) {
+            Log.d(TAG, "fetch() resolved over CLOUD");
+            return cloud;
+        }
+        lastFailReason = reason.length() > 0 ? reason.toString() : "unknown failure";
+        Log.d(TAG, "fetch() FAILED - neither transport answered - " + lastFailReason);
+        return null;
     }
 
     // --------------------------------------------------------
     // Local UDP
     // --------------------------------------------------------
-    private static Result _fetchLocalUdp() {
+    private static Result _fetchLocalUdp(StringBuilder reason) {
         // Bound to ARDUINO_PORT, not an ephemeral port - the firmware doesn't
         // do symmetric UDP (reply to whatever port asked). It replies to a
         // FIXED port (APP_UDP_PORT, same constant as ARDUINO_PORT) because it
@@ -121,6 +139,7 @@ class WidgetStatusFetcher {
         // mid-command) - skip straight to MQTT cloud instead of racing it.
         if (DataReceive.isReceivingActively()) {
             Log.v(TAG, "skipping local UDP - live app is actively receiving on this port");
+            reason.append("UDP: skipped - app was actively using the socket; ");
             return null;
         }
         try (DatagramSocket socket = new DatagramSocket(null)) {
@@ -159,12 +178,14 @@ class WidgetStatusFetcher {
             }
             if (temp == null && diffuserPct == null && noWater == null) {
                 Log.d(TAG, "UDP: timed out with nothing usable - board not reachable on the LAN");
+                reason.append("UDP: timed out - board didn't answer HELLO; ");
                 return null;
             }
             Log.d(TAG, "UDP: got temp=[" + temp + "] hum=[" + hum + "] diffuserPct=[" + diffuserPct + "] noWater=[" + noWater + "]");
             return new Result(temp, hum, diffuserPct, noWater, "WIFI");
         } catch (IOException e) {
             Log.d(TAG, "UDP: IOException - " + e.getMessage());
+            reason.append("UDP: ").append(e.getClass().getSimpleName()).append(" - ").append(e.getMessage()).append("; ");
             return null;
         }
     }
@@ -172,14 +193,34 @@ class WidgetStatusFetcher {
     // --------------------------------------------------------
     // MQTT cloud
     // --------------------------------------------------------
-    private static Result _fetchMqttCloud(Context ctx) {
+    private static Result _fetchMqttCloud(Context ctx, StringBuilder reason) {
         SharedPreferences prefs = ctx.getSharedPreferences(MqttTransport.PREFS_NAME, Context.MODE_PRIVATE);
         String user = prefs.getString(MqttTransport.KEY_USER, null);
         String pass = prefs.getString(MqttTransport.KEY_PASS, null);
         if (user == null || user.isEmpty() || pass == null || pass.isEmpty()) {
             Log.d(TAG, "MQTT: no cloud credentials provisioned - skipping");
+            reason.append("MQTT: no cloud credentials provisioned; ");
             return null;   // see MqttTransport class doc
         }
+        // Connects under the SAME client id the live foreground app uses
+        // (MqttTransport.sharedClientId()) instead of a random "widget-..."
+        // one, so a widget refresh reads as the app itself reconnecting
+        // rather than a second, distinct session. HiveMQ (like most MQTT
+        // brokers) kicks the OLDER session the instant a second CONNECT
+        // arrives with an identical client id - see sharedClientId()'s doc,
+        // this codebase has already fought that exact bug once (frozen
+        // original vs this app). isLiveSessionUp() is the guard that keeps
+        // it from happening again, this time between the app and its own
+        // widget: MainActivity only tears its MQTT session down in
+        // onDestroy(), NOT onPause(), so a merely-backgrounded (not killed)
+        // app can hold a live session for a long time - skip entirely
+        // rather than race it.
+        if (MqttTransport.isLiveSessionUp()) {
+            Log.v(TAG, "skipping MQTT - app already holds the live session under the shared client id");
+            reason.append("MQTT: skipped - app already holds the live session; ");
+            return null;
+        }
+
         String deviceId = prefs.getString(MqttTransport.KEY_DEVICE_ID, MqttTransport.DEFAULT_DEVICE_ID);
         String topicC2D = MqttTransport.TOPIC_BASE + deviceId + MqttTransport.TOPIC_C2D_SUFFIX;
         String topicD2C = MqttTransport.TOPIC_BASE + deviceId + MqttTransport.TOPIC_D2C_SUFFIX;
@@ -187,7 +228,7 @@ class WidgetStatusFetcher {
         MqttClient client = null;
         try {
             String uri = "ssl://" + MqttTransport.MQTT_HOST + ":" + MqttTransport.MQTT_PORT;
-            client = new MqttClient(uri, "widget-" + System.currentTimeMillis(), new MemoryPersistence());
+            client = new MqttClient(uri, MqttTransport.sharedClientId(ctx), new MemoryPersistence());
 
             final Integer[] tempHolder = {null};
             final Integer[] humHolder  = {null};
@@ -235,6 +276,7 @@ class WidgetStatusFetcher {
             opts.setCleanSession(true);
             opts.setConnectionTimeout(MQTT_TIMEOUT_MS / 1000);
             client.connect(opts);
+            MqttTransport.markLiveSessionUp();
             client.subscribe(topicD2C);
 
             byte[] hello = Frame.build(ProtocolOpcodes.Opcode.HELLO, 0, 0, new byte[]{ 1 });
@@ -248,15 +290,18 @@ class WidgetStatusFetcher {
 
             if (tempHolder[0] == null && pctHolder[0] == null && noWaterHolder[0] == null) {
                 Log.d(TAG, "MQTT: timed out with nothing usable");
+                reason.append("MQTT: timed out - no reply from controller; ");
                 return null;
             }
             Log.d(TAG, "MQTT: got temp=[" + tempHolder[0] + "] hum=[" + humHolder[0] + "] diffuserPct=[" + pctHolder[0] + "] noWater=[" + noWaterHolder[0] + "]");
             return new Result(tempHolder[0], humHolder[0], pctHolder[0], noWaterHolder[0], "CLOUD");
         } catch (Exception e) {
             Log.d(TAG, "MQTT: " + e.getClass().getSimpleName() + ": " + e.getMessage());
+            reason.append("MQTT: ").append(e.getClass().getSimpleName()).append(" - ").append(e.getMessage()).append("; ");
             return null;
         } finally {
             if (client != null) {
+                MqttTransport.markLiveSessionDown();
                 try { client.disconnect(); client.close(); } catch (Exception ignored) { }
             }
         }

@@ -49,6 +49,10 @@ final class WidgetScheduling {
     static final String KEY_NO_WATER     = "diffuserNoWater";   // true only while the board's 's' packet reports STS_Diffuser.NO_WATER
     static final String KEY_TRANSPORT    = "transport";   // "WIFI" or "CLOUD" - see WidgetStatusFetcher.Result
     static final String KEY_LAST_UPDATE  = "lastUpdateMillis";
+    /** true when the most recent fetch attempt got nothing back from either transport (WidgetStatusFetcher.fetch() returned null) - the values above are stale, not fresh. Cleared the next time a fetch actually succeeds. */
+    static final String KEY_LAST_FETCH_FAILED = "lastFetchFailed";
+    /** Human-readable reason the last fetch failed (WidgetStatusFetcher.lastFailReason) - shown in the Term console when Main.onCreate() finds KEY_LAST_FETCH_FAILED set. Stale/meaningless whenever that flag is false. */
+    static final String KEY_LAST_FETCH_ERROR_DETAIL = "lastFetchErrorDetail";
 
     /** Broadcast either provider's refresh icon sends back to itself. */
     static final String ACTION_REFRESH = "com.fuzz.colors.ACTION_WIDGET_REFRESH";

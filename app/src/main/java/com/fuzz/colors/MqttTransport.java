@@ -347,6 +347,7 @@ public class MqttTransport {
                         localClient.subscribe(topicD2C, 0);
                         client = localClient;
                         ok = true;
+                        s_liveSessionUp = true;
                         lastConnectError = null;
                         Log.i("MQTT", "connected, subscribed " + topicD2C);
                     } catch (Exception e) {
@@ -431,6 +432,7 @@ public class MqttTransport {
             c = client;
             client = null;
         }
+        s_liveSessionUp = false;
         if (c == null) { Log.v("MQTT", "disconnect() - no live client, no-op"); return; }
         Log.d("MQTT", "disconnect() - tearing down live session");
         new Thread(() -> {
@@ -471,6 +473,7 @@ public class MqttTransport {
         @Override
         public void connectionLost(Throwable cause) {
             Log.w("MQTT", "connection lost: " + (cause != null ? cause.getMessage() : "?"));
+            s_liveSessionUp = false;
             Main.runOnUiThread(() -> {
                 if (!cloudDownLogged) {
                     cloudDownLogged = true;
@@ -502,12 +505,65 @@ public class MqttTransport {
      * client connects with the same id, so the two apps need distinct ids.
      * The frozen original is never getting this fix (it's untouched on
      * purpose), so this side has to be the one that changes.
+     *
+     * Static (not instance-private) and Context-parameterised so
+     * WidgetStatusFetcher can build the IDENTICAL id from a background
+     * Worker (only has an application Context, no MainActivity instance) -
+     * see sharedClientId() below. Kept as a thin instance wrapper here so
+     * every existing call site inside this class is unaffected.
      */
     private String _clientId() {
+        return sharedClientId(Main);
+    }
+
+    /**
+     * True while THIS app (either entry point - foreground MainActivity via
+     * tryConnect(), or WidgetStatusFetcher's background fetch) holds a live
+     * session under sharedClientId(). Checked ONE-DIRECTIONALLY, by
+     * WidgetStatusFetcher only, before it dials the broker with the shared
+     * id - tryConnect() does NOT check it back, so this doesn't fully rule
+     * out a race if the app is opened at the exact moment a widget refresh
+     * is already mid-connect (the widget fetch only runs for a few seconds
+     * every ~30 minutes, so the window is narrow; a full bidirectional lock
+     * was judged not worth the extra complexity for that). What this DOES
+     * reliably prevent is the much bigger, much longer-lived risk: onPause()
+     * does NOT tear the app's MQTT session down (only onDestroy() does - see
+     * MainActivity), so a merely-backgrounded app can hold a live session
+     * for a long time, and every widget refresh in that window would
+     * otherwise re-trigger the exact "duplicate client id" broker-kick this
+     * class already documents fighting once before (frozen original vs this
+     * app - see sharedClientId()'s doc), just between the live app and its
+     * own widget this time.
+     *
+     * Set true right after either side lands a session, false on an
+     * explicit disconnect() (either side's) or the Paho connectionLost
+     * callback (MainActivity's session only - the widget's own short-lived
+     * client has no equivalent async-drop path, its finally block always
+     * clears the flag on the way out).
+     */
+    private static volatile boolean s_liveSessionUp = false;
+
+    /** @return true while this app's OWN client (whichever side connected it) holds a live session under sharedClientId(). */
+    static boolean isLiveSessionUp() {
+        return s_liveSessionUp;
+    }
+
+    /** Package-private setters so WidgetStatusFetcher's own connect/disconnect (a separate MqttClient instance, not this class's `client` field) can keep the shared flag accurate too - see isLiveSessionUp(). */
+    static void markLiveSessionUp() { s_liveSessionUp = true; }
+    static void markLiveSessionDown() { s_liveSessionUp = false; }
+
+    /**
+     * Context-parameterised, static form of the client id logic - the
+     * single source of truth for both MainActivity's live connection
+     * (via _clientId() above) and WidgetStatusFetcher's background fetch,
+     * so they present as the SAME client to the broker (see isLiveSessionUp()
+     * for why that's made safe rather than a collision risk).
+     */
+    static String sharedClientId(Context ctx) {
         String id;
         try {
             id = Settings.Secure.getString(
-                    Main.getContentResolver(), Settings.Secure.ANDROID_ID);
+                    ctx.getContentResolver(), Settings.Secure.ANDROID_ID);
         } catch (Exception e) {
             id = null;
         }

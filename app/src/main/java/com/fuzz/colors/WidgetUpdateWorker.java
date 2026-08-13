@@ -50,9 +50,23 @@ public class WidgetUpdateWorker extends Worker {
             if (result.noWater != null)     editor.putBoolean(WidgetScheduling.KEY_NO_WATER, result.noWater);
             editor.putString(WidgetScheduling.KEY_TRANSPORT, result.transport);
             editor.putLong(WidgetScheduling.KEY_LAST_UPDATE, System.currentTimeMillis());
+            editor.putBoolean(WidgetScheduling.KEY_LAST_FETCH_FAILED, false);
             editor.apply();
         } else {
-            Log.d(TAG, "fetch() returned null - board unreachable, keeping last cached values");
+            String detail = WidgetStatusFetcher.lastFailReason != null
+                    ? WidgetStatusFetcher.lastFailReason : "unknown failure";
+            Log.d(TAG, "fetch() returned null - board unreachable (" + detail + ") - keeping last cached values but flagging the error");
+            // Cached temp/hum/diffuser values are deliberately left untouched
+            // (still the last real reading), but this flag tells both
+            // providers to show "Error" instead of a timestamp that would
+            // otherwise look like a fresh, successful update, and lets Main
+            // print the detailed reason to the Term console next time the
+            // app is opened (see Main.onCreate()).
+            ctx.getSharedPreferences(WidgetScheduling.PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putBoolean(WidgetScheduling.KEY_LAST_FETCH_FAILED, true)
+                    .putString(WidgetScheduling.KEY_LAST_FETCH_ERROR_DETAIL, detail)
+                    .apply();
         }
         // Whether or not this attempt actually reached the board: refresh
         // every placed widget (both shapes) so the strip's "Refreshing…"

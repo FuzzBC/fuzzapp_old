@@ -29,6 +29,8 @@ import android.os.Build;
 import android.util.Log;
 import android.widget.RemoteViews;
 
+import androidx.core.content.ContextCompat;
+
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
@@ -103,6 +105,7 @@ public class FuzzWidgetStackProvider extends AppWidgetProvider {
         boolean noWater = prefs.getBoolean(WidgetScheduling.KEY_NO_WATER, false);
         String transport = prefs.getString(WidgetScheduling.KEY_TRANSPORT, null);
         long lastUpdate  = prefs.getLong(WidgetScheduling.KEY_LAST_UPDATE, 0L);
+        boolean lastFetchFailed = prefs.getBoolean(WidgetScheduling.KEY_LAST_FETCH_FAILED, false);
 
         views.setTextViewText(R.id.widget_stack_temp, temp == Integer.MIN_VALUE ? "--°" : temp + "°c");
         views.setTextViewText(R.id.widget_stack_hum,  hum  == Integer.MIN_VALUE ? "--%" : hum + "%");
@@ -113,9 +116,17 @@ public class FuzzWidgetStackProvider extends AppWidgetProvider {
         views.setImageViewResource(R.id.widget_stack_conn_icon, connIconRes);
         views.setImageViewResource(R.id.widget_stack_conn_icon_shadow, connIconRes);
 
-        views.setTextViewText(R.id.widget_stack_last_update, refreshing
-                ? context.getString(R.string.widget_refreshing)
-                : context.getString(R.string.widget_updated_fmt, _formatTime(lastUpdate)));
+        // See FuzzWidgetProvider.buildViews() for why refreshing/error/timestamp are mutually exclusive here.
+        if (refreshing) {
+            views.setTextViewText(R.id.widget_stack_last_update, context.getString(R.string.widget_refreshing));
+            views.setTextColor(R.id.widget_stack_last_update, ContextCompat.getColor(context, R.color.widget_text_color));
+        } else if (lastFetchFailed) {
+            views.setTextViewText(R.id.widget_stack_last_update, context.getString(R.string.widget_error));
+            views.setTextColor(R.id.widget_stack_last_update, ContextCompat.getColor(context, R.color.status_off_red));
+        } else {
+            views.setTextViewText(R.id.widget_stack_last_update, context.getString(R.string.widget_updated_fmt, _formatTime(lastUpdate)));
+            views.setTextColor(R.id.widget_stack_last_update, ContextCompat.getColor(context, R.color.widget_text_color));
+        }
 
         int flags = PendingIntent.FLAG_UPDATE_CURRENT
                 | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);

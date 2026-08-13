@@ -13,6 +13,7 @@
     <string name="btn_info">INFO</string>
     <string name="widget_refreshing">Refreshing…</string>
     <string name="widget_updated_fmt">U:%1$s</string>
+    <string name="widget_error">Error</string>
     <string name="btn_reset">RESET</string>
     <string name="btn_disable">DISABLE</string>
     <string name="btn_theme">THEME</string>

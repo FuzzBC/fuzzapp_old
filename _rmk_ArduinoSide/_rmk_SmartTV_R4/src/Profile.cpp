@@ -1,6 +1,6 @@
 #include "Profile.h"
 #include "Globals.h"
-#include "AppLink.h"
+#include "Debug.h"
 
 namespace PROFILE {
 
@@ -42,7 +42,13 @@ void Arm(const char *reason) {
     s_reason  = reason;
     s_startMs = millis();
     resetStats();
-    APP::termMsgLog(APP_LOG_WRN, APP_SRC_SYS, "APP", "Profile", "window armed, reason=[%s], recording for [%lu] ms", reason, (unsigned long)PROFILE_WINDOW_MS);
+    // Debug::log(), not APP::termMsgLog() - this must stay Serial/Telnet-only
+    // (never sent to the app over UDP/MQTT telemetry), even with every
+    // per-module debug flag off. termMsgLog() always forwards WRN-tier
+    // lines to the app regardless of flag state (only DBG/SEC/GAP are
+    // flag-gated), which is exactly what put these in the phone's TERM
+    // console unexpectedly.
+    Debug::log("[WRN] [APP::Profile] window armed, reason=[%s], recording for [%lu] ms", reason, (unsigned long)PROFILE_WINDOW_MS);
 }
 
 void Record(Phase p, uint32_t deltaUs) {
@@ -56,12 +62,12 @@ void Record(Phase p, uint32_t deltaUs) {
 
 static void report() {
     uint32_t elapsedMs = millis() - s_startMs;
-    APP::termMsgLog(APP_LOG_WRN, APP_SRC_SYS, "APP", "Profile", "==== window [%s] done after [%lu] ms ====", s_reason, (unsigned long)elapsedMs);
+    Debug::log("[WRN] [APP::Profile] ==== window [%s] done after [%lu] ms ====", s_reason, (unsigned long)elapsedMs);
     for (int i = 0; i < PH_COUNT; i++) {
         const PhaseStats &s = s_stats[i];
         if (s.count == 0) continue;
         uint32_t avgUs = s.sumUs / s.count;
-        APP::termMsgLog(APP_LOG_WRN, APP_SRC_SYS, "APP", "Profile", "%s: n=[%lu] min=[%lu]us avg=[%lu]us max=[%lu]us total=[%lu]us",
+        Debug::log("[WRN] [APP::Profile] %s: n=[%lu] min=[%lu]us avg=[%lu]us max=[%lu]us total=[%lu]us",
             PHASE_NAME[i], (unsigned long)s.count, (unsigned long)s.minUs, (unsigned long)avgUs, (unsigned long)s.maxUs, (unsigned long)s.sumUs);
     }
     s_armed = false;

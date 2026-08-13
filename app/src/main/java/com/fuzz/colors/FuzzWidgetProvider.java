@@ -34,6 +34,8 @@ import android.os.Build;
 import android.util.Log;
 import android.widget.RemoteViews;
 
+import androidx.core.content.ContextCompat;
+
 public class FuzzWidgetProvider extends AppWidgetProvider {
 
     private static final String TAG = "WIDGET_STRIP";
@@ -110,6 +112,7 @@ public class FuzzWidgetProvider extends AppWidgetProvider {
         boolean noWater = prefs.getBoolean(WidgetScheduling.KEY_NO_WATER, false);
         String transport = prefs.getString(WidgetScheduling.KEY_TRANSPORT, null);
         long lastUpdate  = prefs.getLong(WidgetScheduling.KEY_LAST_UPDATE, 0L);
+        boolean lastFetchFailed = prefs.getBoolean(WidgetScheduling.KEY_LAST_FETCH_FAILED, false);
 
         views.setTextViewText(R.id.widget_temp, temp == Integer.MIN_VALUE ? "--°" : temp + "°c");
         views.setTextViewText(R.id.widget_hum,  hum  == Integer.MIN_VALUE ? "--%" : hum + "%");
@@ -127,9 +130,22 @@ public class FuzzWidgetProvider extends AppWidgetProvider {
         views.setImageViewResource(R.id.widget_conn_icon, connIconRes);
         views.setImageViewResource(R.id.widget_conn_icon_shadow, connIconRes);
 
-        views.setTextViewText(R.id.widget_last_update, refreshing
-                ? context.getString(R.string.widget_refreshing)
-                : context.getString(R.string.widget_updated_fmt, _formatTime(lastUpdate)));
+        // "Error" takes priority over "Refreshing…" only in the sense that
+        // a manual tap always shows "Refreshing…" first (see onReceive()) -
+        // by the time this runs from the worker's actual result, refreshing
+        // is always false, so the two never really compete. Left stale
+        // temp/hum/diffuser numbers on screen next to "Error" is deliberate:
+        // it tells you those numbers might be old without hiding them.
+        if (refreshing) {
+            views.setTextViewText(R.id.widget_last_update, context.getString(R.string.widget_refreshing));
+            views.setTextColor(R.id.widget_last_update, ContextCompat.getColor(context, R.color.widget_text_color));
+        } else if (lastFetchFailed) {
+            views.setTextViewText(R.id.widget_last_update, context.getString(R.string.widget_error));
+            views.setTextColor(R.id.widget_last_update, ContextCompat.getColor(context, R.color.status_off_red));
+        } else {
+            views.setTextViewText(R.id.widget_last_update, context.getString(R.string.widget_updated_fmt, _formatTime(lastUpdate)));
+            views.setTextColor(R.id.widget_last_update, ContextCompat.getColor(context, R.color.widget_text_color));
+        }
 
         int flags = PendingIntent.FLAG_UPDATE_CURRENT
                 | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
