@@ -1273,6 +1273,7 @@ void dispatchFrame(const uint8_t *data, int len, uint8_t transport) {
 
     g_ackResult = AckResult::OK;
 
+    PROFILE::Arm(PROFILE::REASON_APP_MSG);
     dispatch((Opcode)f.opcode, f.payload, f.payloadLen, wantAck ? f.seq : 0xFF);
 
     updStatus("APP::dispatchFrame");

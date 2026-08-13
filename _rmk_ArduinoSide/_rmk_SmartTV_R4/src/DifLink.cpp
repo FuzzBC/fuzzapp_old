@@ -58,6 +58,7 @@ void TickAsyncSend() {
             return;
         }
         if (millis() - g_asyncPhaseAt >= DIF_UDP_TIMEOUT) {
+            DLOG_DIF("beginPacket() timed out after [%lu] ms - staged frame dropped", (unsigned long)DIF_UDP_TIMEOUT);
             g_asyncPending = false;
             g_asyncPhase   = 0;
         }
@@ -71,6 +72,7 @@ void TickAsyncSend() {
             return;
         }
         if (millis() - g_asyncPhaseAt >= DIF_UDP_TIMEOUT) {
+            DLOG_DIF("endPacket() timed out after [%lu] ms - staged frame dropped", (unsigned long)DIF_UDP_TIMEOUT);
             g_asyncPending = false;
             g_asyncPhase   = 0;
         }

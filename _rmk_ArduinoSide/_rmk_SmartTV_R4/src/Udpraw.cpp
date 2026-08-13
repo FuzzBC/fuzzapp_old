@@ -164,6 +164,7 @@ void T_UDPRAW_SET_COLOR(SCHED::TaskId taskId) {
     if (moving) {
         g_nonTvDirty = true;
     } else {
+        DLOGV_UDPRAW("T_UDPRAW_SET_COLOR settled at rgb=[%d,%d,%d] br=[%d]", r, g, b, targetBr);
         APP::updDeltaColors();
         SCHED::KillAllUnlocked();
     }
@@ -208,6 +209,7 @@ void End(bool handover) {
     Called internally by Loop() only. */
 void Init() {
     DLOG_UDPRAW("stream starting");
+    PROFILE::Arm(PROFILE::REASON_UDPRAW);
     UDPRAW::State.InitTime[_HH] = NET::Date.time[_HH];
     UDPRAW::State.InitTime[_MI] = NET::Date.time[_MI];
     UDPRAW::State.InitTime[_SS] = NET::Date.time[_SS];

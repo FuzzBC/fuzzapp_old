@@ -446,6 +446,7 @@ void shuffleArray(uint8_t *array, int size) {
 /* -- zone colour helpers ---------------------------------------------------- */
 
 void MOTION_SetColor(int r, int g, int b, int br) {
+    DLOGV_LED("MOTION_SetColor rgb=[%d,%d,%d] br=[%d]", r, g, b, br);
     const int  brVal   = getLuxBrightness(br);
     const bool skipCOM = (MOTION::State.Status == motBED);
 
@@ -590,6 +591,7 @@ void T_SMOOTH_CHANGE(SCHED::TaskId taskId) {
     }
 
     SCHED::KillAllUnlocked();
+    DLOG_LED("T_SMOOTH_CHANGE done, mode=[%s] selected=[%d] ambient=[%d]", isBrightnessMode ? "brightness" : "color", APP::State.SelectedCount, (int)APP::Am.Status);
 
     if (APP::Am.Status) {
         // Copy only the LEDs actually in THIS fade - a blanket copy would
@@ -678,6 +680,7 @@ void T_DUAL_COLOR(SCHED::TaskId taskId) {
         if (moving) { Show(); return; }
 
         SCHED::KillAllUnlocked();
+        DLOG_LED("T_DUAL_COLOR done, tvOn=[%d]", (int)TV::State.Status);
         if (!TV::State.Status) {
             SCHED::AddTask("T_DUAL_COLOR", "T_LEDS_TO_OFF", T_LEDS_TO_OFF, SCHED::Unit::MS,
                          EE::Get(EE_OTHER_BR_CL_DEL) * 3, S_TO_MS(EE::Get(EE_OTHER_TO_OFF_TIME)), false);
@@ -767,6 +770,7 @@ void T_SHAKE_DUAL_COLOR(SCHED::TaskId taskId) {
         if (moving) { Show(); return; }
 
         SCHED::KillAllUnlocked();
+        DLOG_LED("T_SHAKE_DUAL_COLOR done, tvOn=[%d]", (int)TV::State.Status);
         if (!TV::State.Status) {
             SCHED::AddTask("T_SHAKE_DUAL_COLOR", "T_LEDS_TO_OFF", T_LEDS_TO_OFF, SCHED::Unit::MS,
                          EE::Get(EE_OTHER_BR_CL_DEL) * 3, S_TO_MS(EE::Get(EE_OTHER_TO_OFF_TIME)), false);
@@ -791,9 +795,11 @@ void T_AMBIENT_MODE_ON(SCHED::TaskId taskId) {
         if (active) { LED::Show(); return; }
 
         if (phase == 1) {
+            DLOG_LED("T_AMBIENT_MODE_ON phase 1->2 (faded to black, now restoring background)");
             S.phase = 2;
             SCHED::SetInterval(taskId, SCHED::Unit::MS, EE::Get(EE_OTHER_BR_CL_DEL));
         } else {
+            DLOG_LED("T_AMBIENT_MODE_ON exiting (timer elapsed)");
             APP::Am.Status = false;
             MOTION::State.Status = motON;
             TV::State.Status = false;
@@ -826,6 +832,7 @@ void T_AMBIENT_MODE_ON(SCHED::TaskId taskId) {
         SCHED::KillAllUnlocked();
         S.phase = 3;
         uint32_t delayMs = (uint32_t)EE::Get(EE_OTHER_AMBIENT_MODE_TIME) * 60000;
+        DLOG_LED("T_AMBIENT_MODE_ON phase 2->3, background restored, holding for [%lu] ms", (unsigned long)delayMs);
         SCHED::AddTask("T_AMBIENT_MODE_ON", "T_AMBIENT_MODE_ON", T_AMBIENT_MODE_ON, SCHED::Unit::MS, EE::Get(EE_OTHER_BR_CL_DEL), delayMs, false);
         APP::updStatus("LED::T_AMBIENT_MODE_ON");
         APP::updDeltaColors();
@@ -837,6 +844,7 @@ void T_LEDS_TO_OFF(SCHED::TaskId taskId) {
     if (FadeAllToZero(EE::Get(EE_TV_ON_BR_CL_INC))) {
         Show();
     } else {
+        DLOG_LED("T_LEDS_TO_OFF done - all LEDs at 0");
         MOTION::State.Status = motON;
         APP::updStatus("LED::T_LEDS_TO_OFF");
         APP::updColors_Force();

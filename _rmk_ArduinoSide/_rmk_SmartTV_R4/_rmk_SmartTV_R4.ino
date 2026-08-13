@@ -59,6 +59,12 @@ void setup() {
     Debug::log("~ LOOP ~");
 }
 
+// Wraps one loop() phase with a micros()-timed PROFILE::Record() sample -
+// see Profile.h. The bracketing micros() calls run unconditionally (cheap:
+// 2 calls + a subtraction), Record() itself only actually stores the
+// sample while a recording window is armed.
+#define PROF(ph, stmt) do { uint32_t __profT0 = micros(); stmt; PROFILE::Record(PROFILE::ph, micros() - __profT0); } while (0)
+
 void loop() {
     TimeNow = millis();
 
@@ -73,7 +79,7 @@ void loop() {
     // and its own false->true edge is what triggers the banner now.
     // SerialLivenessLoop() must run first so SerialLive() reflects this
     // tick's freshest state before anything reads it below.
-    Debug::SerialLivenessLoop();
+    PROF(PH_SERIAL_LIVENESS, Debug::SerialLivenessLoop());
     static bool wasSerialLive = false;
     bool isSerialLive = Debug::SerialLive();
     if (isSerialLive && !wasSerialLive) {
@@ -81,15 +87,15 @@ void loop() {
     }
     wasSerialLive = isSerialLive;
 
-    APP::Loop();
-    DIF::Loop();
-    DIF::TickAsyncSend();   // advance any staged diffuser send one non-blocking step
-    MQTT::Loop();
-    SCHED::RunTasks(TimeNow);
+    PROF(PH_APP_LOOP, APP::Loop());
+    PROF(PH_DIF_LOOP, DIF::Loop());
+    PROF(PH_DIF_TICK_ASYNC, DIF::TickAsyncSend());   // advance any staged diffuser send one non-blocking step
+    PROF(PH_MQTT_LOOP, MQTT::Loop());
+    PROF(PH_SCHED_RUN, SCHED::RunTasks(TimeNow));
 
     if (LED::State.Enabled) {
-        UDPRAW::Loop();
-        TV::Status();
+        PROF(PH_UDPRAW_LOOP, UDPRAW::Loop());
+        PROF(PH_TV_STATUS, TV::Status());
 
         if (!UDPRAW::State.Status) {
             // TELNET::Loop() (and MOTION/LED refresh below) deliberately
@@ -120,17 +126,19 @@ void loop() {
             // on this hardware. Left un-gated, same as before this
             // investigation - see UDPRAW::Loop()'s "ambilight fps" log for
             // ongoing visibility into this.
-            TELNET::Loop();
-            MOTION::Status();
+            PROF(PH_TELNET_LOOP, TELNET::Loop());
+            PROF(PH_MOTION_STATUS, MOTION::Status());
             if (LED::ShouldRefresh(TimeNow)) {
-                LED::Refresh(TimeNow);
+                PROF(PH_LED_REFRESH, LED::Refresh(TimeNow));
             }
         }
     } else {
-        TELNET::Loop();
+        PROF(PH_TELNET_LOOP, TELNET::Loop());
     }
 
     // Coalesced app colour sync: flush at most one TELEM_COLOR_SYNC frame
     // per FPS period, draining every LED marked dirty since the last flush.
-    APP::TickColorSync(TimeNow);
+    PROF(PH_APP_COLORSYNC, APP::TickColorSync(TimeNow));
+
+    PROFILE::Tick();
 }

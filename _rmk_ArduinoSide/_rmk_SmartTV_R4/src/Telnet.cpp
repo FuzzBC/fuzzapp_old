@@ -45,11 +45,15 @@ static void livenessTick() {
 
     uint32_t now = millis();
     if ((uint32_t)(now - s_lastPingMs) >= LIVENESS_PING_MS) {
+        DLOGV_TELNET("liveness ping sent");
         TELNET_Cli.write((uint8_t)LIVENESS_PING_BYTE);
         s_lastPingMs = now;
     }
     while (TELNET_Cli.available() > 0) {
-        if (TELNET_Cli.read() == LIVENESS_PONG_BYTE) s_lastPongMs = now;
+        if (TELNET_Cli.read() == LIVENESS_PONG_BYTE) {
+            DLOGV_TELNET("liveness pong received");
+            s_lastPongMs = now;
+        }
     }
 }
 

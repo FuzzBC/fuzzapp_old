@@ -100,6 +100,7 @@ void Status() {
             } else {
                 MOTION::State.Status = (simulatedCom ? motCOM : motBED);
                 APP::termMsgLog(APP_LOG_INF, APP_SRC_MOTION, "MOTION", "Status", "ON via [%s]", simulatedCom ? "COM" : "BED");
+                PROFILE::Arm(PROFILE::REASON_MOTION);
 
                 MOTION::State.LastChangeColor = TimeNow;
                 LED::shuffleArray(LED::State.PixelOrder, LED_NUM - LED_HB_NUM_FAKE);
@@ -204,6 +205,7 @@ void T_EFFECT_MOTION_ON(SCHED::TaskId taskId) {
     LISENS::ResetTime();
 
     if (S.phase == SCHED::TASK_DONE) {
+        DLOG_MOTION("on-effect [%d] complete, arming auto-off in [%d] s", EE::Get(EE_MOTION_ON_EFF), EE::Get(EE_MOTION_ON_TIME));
         APP::updColors_Force();
         S.phase = 0; S.paramA = 0; S.paramB = 0;
         MOTION::State.Transitioning = false;

@@ -106,6 +106,7 @@ void T_EFFECT_TV_ON(SCHED::TaskId taskId) {
     LISENS::ResetTime();
 
     if (S.phase == SCHED::TASK_DONE && HB::State.Phase == SCHED::TASK_DONE) {
+        DLOG_TV("T_EFFECT_TV_ON done (tv effect [%d], hb effect [%d])", EE::Get(EE_TV_ON_EFF), EE::Get(EE_TV_ON_HB_EFF));
         APP::updDeltaColors();
         SCHED::KillAllUnlocked();
         TV::State.Transitioning = false;
@@ -950,6 +951,7 @@ void T_EFFECT_TV_OFF(SCHED::TaskId taskId) {
     }
 
     if (S.phase == SCHED::TASK_DONE) {
+        DLOG_TV("T_EFFECT_TV_OFF done (effect [%d])", EE::Get(EE_TV_OFF_EFF));
         MOTION::State.Status = motON;
         APP::updStatus("LED::T_EFFECT_TV_OFF");
         APP::updDeltaColors();
@@ -1521,6 +1523,7 @@ void On() {
     LogPush(true, TV::State.PrevPinValue, TV::State.PinValue);
     APP::termMsgLog(APP_LOG_INF, APP_SRC_TV, "TV", "On", "with effect [%d], delay [%lu] ms",
         EE::Get(EE_TV_ON_EFF), (unsigned long)LED::getLuxAdaptDelay(EE::Get(EE_TV_ON_BR_CL_DEL)));
+    PROFILE::Arm(PROFILE::REASON_TV_ON);
 
     LED::shuffleArray(LED::State.PixelOrder, LED_NUM - LED_HB_NUM_FAKE);
 

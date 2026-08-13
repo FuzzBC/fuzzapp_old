@@ -273,6 +273,7 @@ void RTC_Resync(SCHED::TaskId taskId) {
     (void)taskId;
     if (!IsConnected()) return;
 
+    DLOGV_NET("forcing periodic NTP resync (anti-drift)");
     RTC_TimeClient.forceUpdate();
     setConnectTime(false);
 }
@@ -280,6 +281,7 @@ void RTC_Resync(SCHED::TaskId taskId) {
 /** One-shot retry task that re-attempts NTP sync. */
 void RTC_RetryTask(SCHED::TaskId taskId) {
     SCHED::KillId(taskId);
+    DLOG_NET("NTP retry firing");
     RTC_Status = rtcOK;
     RTC_Begin();
 }
@@ -292,6 +294,8 @@ void RTC_RetryTask(SCHED::TaskId taskId) {
 void setConnectTime(bool reset) {
     const bool synced = (NET::Date.time[_YY] > 0);
     const bool set    = (!reset && synced);
+
+    DLOGV_NET("reset=[%d] synced=[%d] -> ConnectTime[_YY]=[%d] (0 = Check() will treat as fresh reconnect)", (int)reset, (int)synced, set ? NET::Date.time[_YY] : 0);
 
     NET::Wifi.ConnectTime[_HH] = set ? NET::Date.time[_HH] : 0;
     NET::Wifi.ConnectTime[_MI] = set ? NET::Date.time[_MI] : 0;

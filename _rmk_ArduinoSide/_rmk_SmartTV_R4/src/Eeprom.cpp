@@ -240,6 +240,7 @@ void Write(SCHED::TaskId taskId) {
     }
 
     // --- DONE ---
+    DLOG_EE("chunked write cycle done, hadError=[%d]", (int)g_writeHadError);
     SCHED::KillId(EE::State.tID);
 
     // Clear all change flags - always, even on a partial failure, so a bad
@@ -440,7 +441,10 @@ void Read() {
     uint16_t storedCrc; EEPROM.get(EE_ADDR_CRC16, storedCrc);
     bool crcOk = (computeEepromCrc() == storedCrc);
 
+    DLOG_EE("schema stored=[%d] expected=[%d] crcOk=[%d]", (int)schemaVer, (int)EE_SCHEMA_VERSION, (int)crcOk);
+
     if (schemaVer != EE_SCHEMA_VERSION || !crcOk) {
+        DLOG_EE("schema/CRC mismatch - resetting all RAM-side structs to zero, not loading from flash");
         memset(EE_SET, 0, sizeof(EE_SET));
         memset(LED::State.StoredColor, 0, LED_NUM * sizeof(CRGB));
         memset(LED::State.StoredBrightness, 0, LED_NUM * sizeof(LED::State.StoredBrightness[0]));
