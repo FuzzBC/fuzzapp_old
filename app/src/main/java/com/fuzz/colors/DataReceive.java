@@ -459,8 +459,18 @@ public class DataReceive {
     }
 
     /**
-     * Stop the background receive thread.
+     * Stop the background receive thread AND close the socket, freeing
+     * ARDUINO_PORT while backgrounded.
      * Call from Main.onPause() and Main.onDestroy().
+     *
+     * Previously this only stopped the thread and left the socket bound
+     * indefinitely - since onResume() already re-opens it via
+     * isSocketOpen()/reconnect() (see MainActivity._connectTransport()),
+     * that binding served no purpose while paused except to squat on the
+     * port. A backgrounded app's dangling socket could silently steal
+     * the widget's own WidgetStatusFetcher UDP replies instead of letting
+     * them reach the widget's fresh socket bind - see WidgetStatusFetcher's
+     * own port-collision comment, same race in the other direction.
      *
      * Called by: MainActivity (onPause) and internally by destroy().
      */
@@ -471,6 +481,9 @@ public class DataReceive {
         }
         isReceiving = false;
         sReceivingActively = false;
+        if (socket != null && !socket.isClosed()) {
+            socket.close();
+        }
     }
 
     /**
