@@ -513,24 +513,21 @@ static void T_WatchdogCheck(SCHED::TaskId tID) {
     }
 }
 
-/** true while at least one of the app link (UDP/MQTT) or a Telnet client
-    actually looks like it could receive a debug line - used by
+/** true while at least one of the app link (UDP/MQTT), a Telnet client, or
+    Serial actually looks like it could receive a debug line - used by
     T_DebugFlagsWatchdog to decide whether generating them is worth the
     cost at all. State.Suspended already reflects APP_ALIVE_TIMEOUT_MS of
-    silence on the app link (see T_KeepAlive above); Telnet doesn't have an
-    equivalent "peer went quiet" signal (push-only, no request/reply to
-    time against), so a live connection check is the best available proxy.
-    Serial deliberately NOT checked here - live-tested (bool)Serial on this
-    board's native USB CDC reads true just from the cable being enumerated,
-    not from a terminal actually having the port open (same finding as the
-    welcome-banner edge-detection issue - see .ino's loop() comment), so it
-    can't tell "nobody's watching" from "cable's plugged in" and would
-    defeat this check entirely if trusted. This is exactly why
-    DEBUG_FLAGS_MAX_ON_MS exists as a separate, unconditional ceiling below
-    - Serial-only sessions rely on that instead. */
+    silence on the app link (see T_KeepAlive above); Telnet/Serial now have
+    their own real liveness signal too (TELNET::IsClientResponsive(),
+    Debug::SerialLive() - a silent ping/pong, see Globals.h's LIVENESS_*
+    comment) instead of the raw connected()/(bool)Serial checks this used
+    before, both of which were live-tested to give false positives ("cable
+    plugged in" or "socket hasn't noticed the peer left yet" rather than
+    "someone's actually there"). */
 static bool anyDebugConsumerLive() {
     if (!State.Suspended) return true;
-    if (TELNET::IsClientConnected()) return true;
+    if (TELNET::IsClientResponsive()) return true;
+    if (Debug::SerialLive()) return true;
     return false;
 }
 
@@ -539,11 +536,12 @@ static bool anyDebugConsumerLive() {
     errs toward turning itself off rather than leaving DLOG_x()/DLOGV_x()
     call sites live indefinitely with nobody able to see the result, or
     forever if whoever turned them on forgot. Two independent triggers:
-    a hard DEBUG_FLAGS_MAX_ON_MS ceiling (fires even with Serial connected
-    - it's a ceiling, not a liveness check) and, separately, no app/Telnet/
-    Serial consumer connected at all (anyDebugConsumerLive()). Either one
-    clears everything and pushes a fresh TELEM_DEBUG_FLAGS so the app/
-    TestMode UI don't show stale "on" toggles. */
+    a hard DEBUG_FLAGS_MAX_ON_MS ceiling (fires even with a live Serial
+    session - it's an unconditional ceiling, not a liveness check, by
+    design) and, separately, no app/Telnet/Serial consumer connected at
+    all (anyDebugConsumerLive()). Either one clears everything and pushes
+    a fresh TELEM_DEBUG_FLAGS so the app/TestMode UI don't show stale "on"
+    toggles. */
 static void T_DebugFlagsWatchdog(SCHED::TaskId tID) {
     (void)tID;
     if (!DBG::AnyOn()) return;

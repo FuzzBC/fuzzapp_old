@@ -115,7 +115,7 @@ extern const uint8_t LED_FPS_TABLE[LED_FPS_OPTIONS_TOTAL] PROGMEM;
 #define APP_TRANSPORT_MQTT       1
 #define APP_ACK_DEDUP_MS      3000   /* re-ack (don't re-run) a repeated seq within this window */
 #define KeepAlive_MS      10000
-#define APP_ALIVE_TIMEOUT_MS  25000
+#define APP_ALIVE_TIMEOUT_MS  30000   /* aligned with LIVENESS_TIMEOUT_MS below - same 30s ceiling across app/Telnet/Serial */
 #define APP_FAULT_WIFI        0x0001
 #define APP_FAULT_NTP         0x0002
 #define APP_FAULT_EEPROM      0x0004
@@ -125,6 +125,23 @@ extern const uint8_t LED_FPS_TABLE[LED_FPS_OPTIONS_TOTAL] PROGMEM;
 #define APP_WATCHDOG_MS       1500
 #define DEBUG_FLAGS_CHECK_MS       5000        /* how often T_DebugFlagsWatchdog re-checks the runtime debug flags (DebugConfig.h) */
 #define DEBUG_FLAGS_MAX_ON_MS      (10UL*60UL*1000UL)  /* hard ceiling - any flag left on this long auto-clears regardless of who's connected */
+
+/* --- Serial/Telnet liveness ping-pong (Debug.cpp / Telnet.cpp) ---
+   (bool)Serial and WiFiClient::connected() alone can't tell "someone's
+   actually reading" from "cable's plugged in" / "socket hasn't noticed
+   the peer is gone yet" (both live-tested false positives this session).
+   A silent 1-byte ping, replied to by whatever's on the other end (the
+   FuZzAPP_FlashConsole Compiler app auto-replies - see its network.py),
+   gives a real signal: no reply within LIVENESS_TIMEOUT_MS and the
+   channel is treated as not actually there, same "don't send data at
+   nowhere" reasoning as APP_ALIVE_TIMEOUT_MS below. A raw terminal
+   (Serial Monitor, plain PuTTY) won't auto-reply and will time out even
+   while a human's actively watching - accepted tradeoff, matches what
+   was asked for. */
+#define LIVENESS_PING_MS      10000
+#define LIVENESS_TIMEOUT_MS   (30UL*1000UL)
+#define LIVENESS_PING_BYTE     0x05   /* ASCII ENQ */
+#define LIVENESS_PONG_BYTE     0x06   /* ASCII ACK */
 #define ARD_TIMEOUT        240000
 #define ARD_RAM_TOTAL       32768
 #define RTC_EPOCH_SANE   1600000000L

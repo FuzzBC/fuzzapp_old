@@ -62,24 +62,24 @@ void setup() {
 void loop() {
     TimeNow = millis();
 
-    // USB-CDC Serial has no connect callback, but `(bool)Serial` reflects
-    // the host's DTR line - true only once an actual terminal (Serial
-    // Monitor, the FuZzAPP FlashConsole tool, etc.) has opened the port,
-    // same signal Debug::printSerial() already gates every other Serial
-    // write on. Watching it for a false->true edge here is the closest
-    // equivalent to Telnet's real accept() event (see TELNET::Loop()) -
-    // fires the welcome banner exactly once per fresh connection, not on
-    // every loop() tick. Same "may miss the exact moment" caveat as
-    // Telnet's own accept() - not papered over with a periodic resend
-    // (tried, reverted - see git history): a channel nobody's listening on
-    // shouldn't get spammed on a timer just to compensate for a missed
-    // edge, same reasoning as APP's own CONN_LOST_TIMEOUT-gated sends.
-    static bool wasSerialUp = false;
-    bool isSerialUp = (bool)Serial;
-    if (isSerialUp && !wasSerialUp) {
+    // USB-CDC Serial has no connect callback and plain (bool)Serial turned
+    // out not to be a trustworthy one either - live-tested this session:
+    // it reads true just from the cable being enumerated, not from a
+    // terminal actually having the port open, so a (bool)Serial edge could
+    // fire once at boot and never again for the rest of the session
+    // (exactly the "banner never shows up" symptom that was reported).
+    // Debug::SerialLive() (Debug.cpp) is the real signal instead - a
+    // silent ping/pong the FlashConsole Compiler app auto-replies to -
+    // and its own false->true edge is what triggers the banner now.
+    // SerialLivenessLoop() must run first so SerialLive() reflects this
+    // tick's freshest state before anything reads it below.
+    Debug::SerialLivenessLoop();
+    static bool wasSerialLive = false;
+    bool isSerialLive = Debug::SerialLive();
+    if (isSerialLive && !wasSerialLive) {
         APP::sendWelcomeBanner("SERIAL");
     }
-    wasSerialUp = isSerialUp;
+    wasSerialLive = isSerialLive;
 
     APP::Loop();
     DIF::Loop();

@@ -19,4 +19,7 @@ void print(const char *line);                          // raw line, no formattin
 void printSerial(const char *line);                    // Serial only (guarded), no Telnet - for callers with their own Telnet gating (e.g. AppLink::termMsgLog())
 void log(const char *format, ...);                      // formatMSG-style, newline-terminated
 
+void SerialLivenessLoop();   // call once per .ino loop() iteration - sends the ping, reads any pong
+bool SerialLive();            // (bool)Serial AND a pong within LIVENESS_TIMEOUT_MS - see Globals.h
+
 } // namespace Debug

@@ -18,12 +18,39 @@
 
 namespace TELNET {
 
+static uint32_t s_lastPingMs = 0;
+static uint32_t s_lastPongMs = 0;
+static bool s_wasClientUp = false;
+
 /** Starts the WiFiServer listening on TELNET_PORT. Mirroring stays off
     (TELNETx::Enabled defaults false, never persisted) until SetEnabled(true)
     is called - see AppLink.cpp's SET_TELNET_ENABLE handler. Call once in
     setup(), after WiFi connects. */
 void Setup() {
     TELNET_Srv.begin();
+}
+
+/** Sends the liveness ping on LIVENESS_PING_MS while a client looks
+    connected, and drains incoming bytes looking for the pong. A fresh
+    connection gets the same optimistic grace period as Debug.cpp's Serial
+    version - see its comment. */
+static void livenessTick() {
+    bool isUp = IsClientConnected();
+    if (isUp && !s_wasClientUp) {
+        s_lastPongMs = millis();
+        s_lastPingMs = 0;
+    }
+    s_wasClientUp = isUp;
+    if (!isUp) return;
+
+    uint32_t now = millis();
+    if ((uint32_t)(now - s_lastPingMs) >= LIVENESS_PING_MS) {
+        TELNET_Cli.write((uint8_t)LIVENESS_PING_BYTE);
+        s_lastPingMs = now;
+    }
+    while (TELNET_Cli.available() > 0) {
+        if (TELNET_Cli.read() == LIVENESS_PONG_BYTE) s_lastPongMs = now;
+    }
 }
 
 /** Accepts a new client (evicting whatever was connected before - single
@@ -45,6 +72,8 @@ void Loop() {
         APP::termMsgLog(APP_LOG_WRN, APP_SRC_SYS, "APP", "Telnet::Loop", "client accepted, connected=[%d]", (int)TELNET_Cli.connected());
         APP::sendWelcomeBanner("TELNET");
     }
+
+    livenessTick();
 }
 
 void SetEnabled(bool on) {
@@ -59,6 +88,11 @@ bool IsEnabled() {
 
 bool IsClientConnected() {
     return TELNET::State.Enabled && TELNET_Cli && TELNET_Cli.connected();
+}
+
+bool IsClientResponsive() {
+    if (!IsClientConnected()) return false;
+    return (uint32_t)(millis() - s_lastPongMs) < LIVENESS_TIMEOUT_MS;
 }
 
 void SetVerbosity(uint8_t level) {
@@ -77,8 +111,7 @@ void Mirror(const char *line) {
     // so any DLOG*_TELNET() call here would feed straight back into
     // termMsgLog() -> Mirror() again the instant DBG_TELNET(_V) is on and
     // SET_TELNET_VERBOSITY is raised to match - infinite recursion.
-    if (!TELNET::State.Enabled) return;
-    if (!TELNET_Cli || !TELNET_Cli.connected()) return;
+    if (!IsClientResponsive()) return;
     TELNET_Cli.print(line);
 }
 

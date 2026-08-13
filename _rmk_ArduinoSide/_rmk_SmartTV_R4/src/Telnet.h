@@ -27,7 +27,8 @@ void Setup();     // starts the WiFiServer listening, does NOT enable mirroring
 void Loop();      // accepts/evicts clients, call every loop() iteration
 void SetEnabled(bool on);
 bool IsEnabled();
-bool IsClientConnected();   // true only while enabled AND a client is actually attached - see AppLink.cpp's T_DebugFlagsWatchdog
+bool IsClientConnected();    // true only while enabled AND the socket reports a live client (WiFiClient::connected() - can lag on a dead peer, see this file's Loop() comment)
+bool IsClientResponsive();   // IsClientConnected() AND a liveness pong within LIVENESS_TIMEOUT_MS - the trustworthy one, used by AppLink.cpp's T_DebugFlagsWatchdog and Mirror()
 void SetVerbosity(uint8_t level);   // 0 normal, 1 debug, 2 verbose - see Globals.h TELNETx
 uint8_t Verbosity();
 void Mirror(const char *line);   // called by Debug::print() - no-op while disabled/no client

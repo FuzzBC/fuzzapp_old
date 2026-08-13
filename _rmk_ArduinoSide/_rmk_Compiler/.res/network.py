@@ -27,9 +27,22 @@ else:
     _ping_si = None
 
 
+# Liveness ping/pong (see the SmartTV firmware's Globals.h LIVENESS_*
+# constants and Debug.cpp/Telnet.cpp) - the board can no longer tell "cable
+# plugged in" from "someone's actually reading" via DTR alone (both read
+# true either way on this board's native USB CDC), so it pings on this
+# byte periodically and stops sending after 30s without a reply. Auto-
+# replying here, silently and immediately, keeps a live FlashConsole
+# session from ever looking idle to the board. isprintable() in
+# _receive_loop() already strips this control byte before it reaches the
+# console text, so nothing needs to change there.
+_LIVENESS_PING_BYTE = 0x05
+_LIVENESS_PONG_BYTE = 0x06
+
+
 class SerialConnection:
     """Serial port connection for device communication"""
-    
+
     def __init__(self, port, baudrate=115200, timeout=1):
         self.port = port
         self.baudrate = baudrate
@@ -87,6 +100,13 @@ class SerialConnection:
             try:
                 if self.connection.in_waiting > 0:
                     data = self.connection.read(self.connection.in_waiting)
+
+                    if _LIVENESS_PING_BYTE in data:
+                        try:
+                            self.connection.write(bytes([_LIVENESS_PONG_BYTE]))
+                        except Exception:
+                            pass
+
                     text = self._decoder.decode(data)
 
                     # Clean up control characters and line endings
@@ -189,6 +209,13 @@ class TelnetConnection:
                 self.connection.settimeout(0.1)
                 data = self.connection.recv(4096)
                 if data:
+                    if _LIVENESS_PING_BYTE in data:
+                        try:
+                            self.connection.sendall(bytes([_LIVENESS_PONG_BYTE]))
+                        except Exception:
+                            pass
+                        data = data.replace(bytes([_LIVENESS_PING_BYTE]), b'')
+
                     text = self._decoder.decode(data)
 
                     # Normalize line endings

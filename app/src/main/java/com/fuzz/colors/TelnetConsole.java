@@ -39,7 +39,11 @@ import android.widget.TextView;
 import androidx.recyclerview.widget.RecyclerView;
 
 import java.io.BufferedReader;
+import java.io.FilterInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
@@ -69,6 +73,59 @@ public class TelnetConsole {
 
     /** Grace period after QUIT_CMD before the hard close, ms. */
     private static final int QUIT_GRACE_MS = 120;
+
+    /**
+     * SmartTV-only liveness ping/pong (LIVENESS_PING_BYTE/LIVENESS_PONG_BYTE
+     * in Globals.h) - the firmware's Telnet::Mirror() now stops sending
+     * after LIVENESS_TIMEOUT_MS without a reply, since a WiFiClient
+     * reporting "connected" doesn't reliably mean anyone's actually there
+     * (see Telnet.cpp's own comment on WiFiS3's accept()/connected() quirks).
+     * This pane replies automatically and transparently - see
+     * PingReplyInputStream below - so a live SmartTV connection here never
+     * looks idle to the firmware. The Diffuser's ESP8266 telnet has no such
+     * protocol, so this only applies to the "SMARTTV" session.
+     */
+    private static final int PING_BYTE = 0x05;
+    private static final int PONG_BYTE = 0x06;
+
+    /**
+     * Strips PING_BYTE out of the stream before it ever reaches the
+     * UTF-8/line reader (so it never shows up as a stray glyph in the
+     * console) and writes PONG_BYTE straight back on the same socket the
+     * instant one is seen. Everything else passes through untouched.
+     */
+    private static final class PingReplyInputStream extends FilterInputStream {
+        private final OutputStream out;
+
+        PingReplyInputStream(InputStream in, OutputStream out) {
+            super(in);
+            this.out = out;
+        }
+
+        private void replyPong() {
+            try { out.write(PONG_BYTE); out.flush(); } catch (IOException ignored) { }
+        }
+
+        @Override public int read() throws IOException {
+            int b;
+            while ((b = super.read()) == PING_BYTE) replyPong();
+            return b;
+        }
+
+        @Override public int read(byte[] b, int off, int len) throws IOException {
+            while (true) {
+                int n = super.read(b, off, len);
+                if (n <= 0) return n;
+                int w = 0;
+                for (int i = 0; i < n; i++) {
+                    if ((b[off + i] & 0xFF) == PING_BYTE) { replyPong(); continue; }
+                    b[off + w++] = b[off + i];
+                }
+                if (w > 0) return w;
+                // whole chunk was ping byte(s) - block for more instead of returning 0
+            }
+        }
+    }
 
     /** Static diffuser IP address (its own DHCP reservation - unlike the
      * SmartTV, this one doesn't already have a shared constant elsewhere). */
@@ -205,8 +262,10 @@ public class TelnetConsole {
                         postStatus(myGen, ip, ThemeManager.getColor(Main, R.color.telnet_status_connected));
 
                         // Both firmwares print UTF-8 - decoding as Latin-1 mangles it.
+                        InputStream rawIn = s.getInputStream();
+                        if ("SMARTTV".equals(tag)) rawIn = new PingReplyInputStream(rawIn, s.getOutputStream());
                         BufferedReader in = new BufferedReader(new InputStreamReader(
-                                s.getInputStream(), StandardCharsets.UTF_8));
+                                rawIn, StandardCharsets.UTF_8));
 
                         String line;
                         while (enabled && myGen == generation
