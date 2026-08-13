@@ -123,6 +123,8 @@ extern const uint8_t LED_FPS_TABLE[LED_FPS_OPTIONS_TOTAL] PROGMEM;
 #define APP_FAULT_DIF_NORESP  0x0010
 #define APP_FAULT_DIF_NOWATER 0x0020
 #define APP_WATCHDOG_MS       1500
+#define DEBUG_FLAGS_CHECK_MS       5000        /* how often T_DebugFlagsWatchdog re-checks the runtime debug flags (DebugConfig.h) */
+#define DEBUG_FLAGS_MAX_ON_MS      (10UL*60UL*1000UL)  /* hard ceiling - any flag left on this long auto-clears regardless of who's connected */
 #define ARD_TIMEOUT        240000
 #define ARD_RAM_TOTAL       32768
 #define RTC_EPOCH_SANE   1600000000L

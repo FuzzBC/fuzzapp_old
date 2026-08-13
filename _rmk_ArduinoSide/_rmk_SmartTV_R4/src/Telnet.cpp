@@ -57,6 +57,10 @@ bool IsEnabled() {
     return TELNET::State.Enabled;
 }
 
+bool IsClientConnected() {
+    return TELNET::State.Enabled && TELNET_Cli && TELNET_Cli.connected();
+}
+
 void SetVerbosity(uint8_t level) {
     TELNET::State.Verbosity = level;
 }

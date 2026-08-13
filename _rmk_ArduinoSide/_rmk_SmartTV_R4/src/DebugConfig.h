@@ -40,15 +40,25 @@ enum Module {
 
 extern uint16_t NormalMask;    // bit i = Module i's normal tier is live
 extern uint16_t VerboseMask;   // bit i = Module i's verbose tier is live
+extern uint32_t EnabledSinceMs; // millis() timestamp of the transition from "all off" to "something on" - meaningless while AnyOn() is false
 
 inline bool Normal(Module m)  { return (NormalMask  >> m) & 1; }
 inline bool Verbose(Module m) { return (VerboseMask >> m) & 1; }
+inline bool AnyOn()           { return NormalMask || VerboseMask; }
 
-/** Sets one module's flags. Out-of-range module ids are ignored. Does NOT
-    itself send TELEM_DEBUG_FLAGS - see AppLink.cpp's SET_DEBUG_FLAGS
-    handler, which calls this then pushes the fresh mask back so the UI
-    stays in sync. */
+/** Sets one module's flags. Out-of-range module ids are ignored. Stamps
+    EnabledSinceMs on the all-off -> something-on transition, for
+    AppLink.cpp's T_DebugFlagsWatchdog (10-minute hard ceiling, see
+    DEBUG_FLAGS_MAX_ON_MS). Does NOT itself send TELEM_DEBUG_FLAGS - see
+    AppLink.cpp's SET_DEBUG_FLAGS handler, which calls this then pushes the
+    fresh mask back so the UI stays in sync. */
 void Set(Module m, bool normal, bool verbose);
+
+/** Clears every module's flags at once - used by T_DebugFlagsWatchdog when
+    the 10-minute ceiling is hit or no channel (app/Telnet/Serial) is
+    actually connected to see the output anymore. Same "does not send
+    TELEM_DEBUG_FLAGS" contract as Set(). */
+void ClearAll();
 
 } // namespace DBG
 

@@ -119,7 +119,14 @@ void termMsgLog(uint8_t level, uint8_t source, const char *ns, const char *func,
     char line[176];
     snprintf(line, sizeof(line), "[%s] %s\n", (level <= APP_LOG_GAP) ? LEVEL_TAG[level] : "?", text);
 
-    if (level <= APP_LOG_INF) {
+    // ERR/WRN/INF always eligible; DBG (the runtime per-module debug tier -
+    // see DebugConfig.h) too, since a DLOG_x()/DLOGV_x() call already only
+    // reaches here when its module's flag is on - printSerial() itself
+    // still no-ops silently when nothing's actually attached (if(Serial)),
+    // so this is free when no terminal is connected. SEC/GAP stay
+    // Serial-silent (Telnet verbose-only) - noisier tiers not meant for a
+    // plain monitor session.
+    if (level <= APP_LOG_DBG) {
         Debug::printSerial(line);
     }
 
@@ -503,6 +510,55 @@ static void T_WatchdogCheck(SCHED::TaskId tID) {
         if ((Ard.LastUdpReceive + ARD_TIMEOUT) <= TimeNow) {
             APP_RECV_IP = INADDR_NONE;
         }
+    }
+}
+
+/** true while at least one of the app link (UDP/MQTT) or a Telnet client
+    actually looks like it could receive a debug line - used by
+    T_DebugFlagsWatchdog to decide whether generating them is worth the
+    cost at all. State.Suspended already reflects APP_ALIVE_TIMEOUT_MS of
+    silence on the app link (see T_KeepAlive above); Telnet doesn't have an
+    equivalent "peer went quiet" signal (push-only, no request/reply to
+    time against), so a live connection check is the best available proxy.
+    Serial deliberately NOT checked here - live-tested (bool)Serial on this
+    board's native USB CDC reads true just from the cable being enumerated,
+    not from a terminal actually having the port open (same finding as the
+    welcome-banner edge-detection issue - see .ino's loop() comment), so it
+    can't tell "nobody's watching" from "cable's plugged in" and would
+    defeat this check entirely if trusted. This is exactly why
+    DEBUG_FLAGS_MAX_ON_MS exists as a separate, unconditional ceiling below
+    - Serial-only sessions rely on that instead. */
+static bool anyDebugConsumerLive() {
+    if (!State.Suspended) return true;
+    if (TELNET::IsClientConnected()) return true;
+    return false;
+}
+
+/** Auto-off safety net for the runtime debug flags (DebugConfig.h): clears
+    every module's flags - no reflash needed to turn them back on, so this
+    errs toward turning itself off rather than leaving DLOG_x()/DLOGV_x()
+    call sites live indefinitely with nobody able to see the result, or
+    forever if whoever turned them on forgot. Two independent triggers:
+    a hard DEBUG_FLAGS_MAX_ON_MS ceiling (fires even with Serial connected
+    - it's a ceiling, not a liveness check) and, separately, no app/Telnet/
+    Serial consumer connected at all (anyDebugConsumerLive()). Either one
+    clears everything and pushes a fresh TELEM_DEBUG_FLAGS so the app/
+    TestMode UI don't show stale "on" toggles. */
+static void T_DebugFlagsWatchdog(SCHED::TaskId tID) {
+    (void)tID;
+    if (!DBG::AnyOn()) return;
+
+    if ((uint32_t)(TimeNow - DBG::EnabledSinceMs) >= DEBUG_FLAGS_MAX_ON_MS) {
+        DBG::ClearAll();
+        termMsgLog(APP_LOG_WRN, APP_SRC_SYS, "APP", "DebugFlagsWatchdog", "auto-off: 10 minute ceiling reached");
+        sendTelemDebugFlags();
+        return;
+    }
+
+    if (!anyDebugConsumerLive()) {
+        DBG::ClearAll();
+        termMsgLog(APP_LOG_WRN, APP_SRC_SYS, "APP", "DebugFlagsWatchdog", "auto-off: no app/telnet/serial consumer connected");
+        sendTelemDebugFlags();
     }
 }
 
@@ -1242,6 +1298,7 @@ void Setup() {
     }
 
     SCHED::AddTask("APP_Setup", "T_WatchdogCheck", T_WatchdogCheck, SCHED::Unit::MS, APP_WATCHDOG_MS, 0, true);
+    SCHED::AddTask("APP_Setup", "T_DebugFlagsWatchdog", T_DebugFlagsWatchdog, SCHED::Unit::MS, DEBUG_FLAGS_CHECK_MS, 0, true);
 }
 
 /** Receives and dispatches one incoming UDP frame per loop() iteration.
