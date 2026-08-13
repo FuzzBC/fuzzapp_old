@@ -89,6 +89,11 @@ void Loop() {
                            : (g_fpsFrameCount * 1000.0f) / (float)(TimeNow - g_fpsWindowStart);
         g_fpsFrameCount  = 0;
         g_fpsWindowStart = TimeNow;
+        // WRN tier (not gated behind a debug flag) since this is cheap - at
+        // most 1 line/second, only while a stream is actually active - and
+        // genuinely useful for diagnosing throughput complaints without
+        // needing to enable DBG_UDPRAW first.
+        APP::termMsgLog(APP_LOG_WRN, APP_SRC_UDPRAW, "APP", "Loop", "ambilight fps [%d]", (int)UDPRAW::State.Fps);
     }
 
     static uint32_t packetCount = 0;
