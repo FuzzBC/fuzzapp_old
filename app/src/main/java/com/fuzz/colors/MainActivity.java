@@ -131,7 +131,6 @@ import android.view.animation.DecelerateInterpolator;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.FrameLayout;
 import android.widget.GridView;
 import android.widget.LinearLayout;
@@ -292,8 +291,8 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     private int debugNormalMask = 0;
     private int debugVerboseMask = 0;
     /** Row checkbox pairs of the currently-open LOG FLAGS popup, index-parallel to SET.SET_DebugFlagModule - null while the popup is closed. Let applyDebugFlags() live-refresh it without re-querying. */
-    private CheckBox[] debugFlagsNormalBoxes;
-    private CheckBox[] debugFlagsVerboseBoxes;
+    /** Row index-parallel to SET.SET_DebugFlagModule - each entry is {offSegment, normSegment, verbSegment} for that module's popup row, or null while the popup is closed. See _showDebugFlagsPopup(). */
+    private TextView[][] debugFlagsSegments;
 
     /** Clear the debug console */
     Button BTN_ClearConsole;
@@ -2166,15 +2165,16 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     /** Group id -> section header label, same order as DEBUG_FLAG_GROUP_COLOR. */
     private static final String[] DEBUG_FLAG_GROUP_NAME = { "NETWORK", "VISUAL", "SENSOR", "SYSTEM" };
 
-    /** True while applyDebugFlags() is programmatically syncing checkboxes - suppresses the checkbox listeners' own sendDebugFlags() so a reply doesn't get echoed back as a fresh command. */
-    private boolean suppressDebugFlagsUi = false;
+    /** Segment labels/state indices for the LOG FLAGS popup's per-module control - OFF=0 (normal=false,verbose=false), NORMAL=1 (normal=true,verbose=false), VERBOSE=2 (normal=true,verbose=true). Only 3 states are reachable by construction, unlike the old two-independent-checkboxes design which could show "verbose on, normal off". */
+    private static final String[] DEBUG_FLAG_SEGMENT_LABEL = { "off", "norm", "verb" };
 
     /**
      * Builds and shows the "LOG FLAGS" popup: one row per SmartTV
-     * DebugConfig.h module, each with independent Normal/Verbose
-     * checkboxes, clustered into 4 colorized groups (NETWORK/VISUAL/
-     * SENSOR/SYSTEM - see SET.SET_DebugFlagGroup) so the 15-module list
-     * reads as clusters instead of one flat wall of rows.
+     * DebugConfig.h module, each with a 3-way OFF/NORM/VERB segmented
+     * control (one tap target, not two independent checkboxes - see
+     * DEBUG_FLAG_SEGMENT_LABEL), clustered into 4 colorized groups
+     * (NETWORK/VISUAL/SENSOR/SYSTEM - see SET.SET_DebugFlagGroup) so the
+     * 15-module list reads as clusters instead of one flat wall of rows.
      *
      * Built programmatically (no XML layout) since the row count/grouping
      * is data-driven off SET.SET_DebugFlagModule. Queries the board for
@@ -2186,8 +2186,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      */
     private void _showDebugFlagsPopup() {
         int n = SET.SET_DebugFlagModule.length;
-        debugFlagsNormalBoxes = new CheckBox[n];
-        debugFlagsVerboseBoxes = new CheckBox[n];
+        debugFlagsSegments = new TextView[n][];
 
         int padH = (int) (16 * getResources().getDisplayMetrics().density);
         int padV = (int) (8  * getResources().getDisplayMetrics().density);
@@ -2199,13 +2198,12 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         root.setBackgroundColor(ThemeManager.getColor(this, R.color.dbgflag_row_bg));
 
         TextView title = new TextView(this);
-        title.setText("LOG FLAGS  (N = normal, V = verbose)");
+        title.setText("LOG FLAGS");
         title.setTextColor(ThemeManager.getColor(this, R.color.text_muted_grey));
         title.setTextSize(12);
         title.setPadding(0, 0, 0, padV);
         root.addView(title);
 
-        int lastGroup = -1;
         for (int g = 0; g < DEBUG_FLAG_GROUP_NAME.length; g++) {
             TextView header = new TextView(this);
             header.setText(DEBUG_FLAG_GROUP_NAME[g]);
@@ -2243,43 +2241,21 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                         0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
                 row.addView(label, labelLp);
 
-                CheckBox normalBox = new CheckBox(this);
-                normalBox.setText("N");
-                normalBox.setTextColor(ThemeManager.getColor(this, R.color.text_muted_grey));
-                normalBox.setChecked(((debugNormalMask >> moduleIndex) & 1) != 0);
-                row.addView(normalBox);
-
-                CheckBox verboseBox = new CheckBox(this);
-                verboseBox.setText("V");
-                verboseBox.setTextColor(ThemeManager.getColor(this, R.color.text_muted_grey));
-                verboseBox.setChecked(((debugVerboseMask >> moduleIndex) & 1) != 0);
-                row.addView(verboseBox);
-
-                android.widget.CompoundButton.OnCheckedChangeListener sendOnToggle = (btn, checked) -> {
-                    if (suppressDebugFlagsUi) return;
-                    // Verbose is Normal PLUS the extra DBG/SEC/GAP tiers (see
-                    // termMsgLog()'s VERBOSITY_CEILING on the firmware side) -
-                    // not an independent tier - so the two boxes shouldn't be
-                    // able to show "verbose on, normal off", which doesn't
-                    // correspond to anything real. Each branch re-enters this
-                    // same listener (setChecked only fires it on an actual
-                    // state change) and that inner call sends the already-
-                    // combined state, so returning here avoids sending twice.
-                    if (btn == verboseBox && checked && !normalBox.isChecked()) {
-                        normalBox.setChecked(true);
-                        return;
-                    }
-                    if (btn == normalBox && !checked && verboseBox.isChecked()) {
-                        verboseBox.setChecked(false);
-                        return;
-                    }
-                    DATAs.sendDebugFlags(moduleIndex, normalBox.isChecked(), verboseBox.isChecked());
-                };
-                normalBox.setOnCheckedChangeListener(sendOnToggle);
-                verboseBox.setOnCheckedChangeListener(sendOnToggle);
-
-                debugFlagsNormalBoxes[moduleIndex] = normalBox;
-                debugFlagsVerboseBoxes[moduleIndex] = verboseBox;
+                final TextView[] segs = _buildSegmentedControl(groupColor);
+                for (int s = 0; s < segs.length; s++) {
+                    final int state = s;
+                    segs[s].setOnClickListener(v -> {
+                        boolean normal  = state >= 1;
+                        boolean verbose = state >= 2;
+                        _renderSegmentState(segs, state, groupColor);   // optimistic - confirmed/corrected by the next TELEM_DEBUG_FLAGS reply
+                        DATAs.sendDebugFlags(moduleIndex, normal, verbose);
+                    });
+                    row.addView(segs[s]);
+                }
+                int initialState = ((debugVerboseMask >> moduleIndex) & 1) != 0 ? 2
+                        : (((debugNormalMask >> moduleIndex) & 1) != 0 ? 1 : 0);
+                _renderSegmentState(segs, initialState, groupColor);
+                debugFlagsSegments[moduleIndex] = segs;
 
                 root.addView(row);
             }
@@ -2292,10 +2268,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         builder.setView(scroll);
         AlertDialog alert = builder.create();
         alert.setCanceledOnTouchOutside(true);
-        alert.setOnDismissListener(d -> {
-            debugFlagsNormalBoxes = null;
-            debugFlagsVerboseBoxes = null;
-        });
+        alert.setOnDismissListener(d -> debugFlagsSegments = null);
         alert.show();
 
         int w = (int) (getResources().getDisplayMetrics().widthPixels * 0.86);
@@ -2305,29 +2278,74 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         DATAs.sendDebugFlagsQuery();
     }
 
+    /** One module row's {off, norm, verb} tap targets, styling applied by _renderSegmentState(). */
+    private TextView[] _buildSegmentedControl(int groupColor) {
+        int padH = (int) (10 * getResources().getDisplayMetrics().density);
+        int padV = (int) (4  * getResources().getDisplayMetrics().density);
+        TextView[] segs = new TextView[DEBUG_FLAG_SEGMENT_LABEL.length];
+        for (int s = 0; s < segs.length; s++) {
+            TextView t = new TextView(this);
+            t.setText(DEBUG_FLAG_SEGMENT_LABEL[s]);
+            t.setTextSize(10);
+            t.setPadding(padH, padV, padH, padV);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            if (s > 0) lp.leftMargin = (int) (2 * getResources().getDisplayMetrics().density);
+            t.setLayoutParams(lp);
+            segs[s] = t;
+        }
+        return segs;
+    }
+
+    /**
+     * Highlights segs[state], dims the other two. state 0=off (neutral grey
+     * fill), 1=normal (group color at low alpha, group-colored text),
+     * 2=verbose (group color at higher alpha, near-white text) - a visible
+     * intensity ramp instead of an arbitrary color per state.
+     */
+    private void _renderSegmentState(TextView[] segs, int state, int groupColor) {
+        int radius = (int) (5 * getResources().getDisplayMetrics().density);
+        int mutedText = ThemeManager.getColor(this, R.color.text_muted_grey);
+        for (int s = 0; s < segs.length; s++) {
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setCornerRadius(radius);
+            if (s != state) {
+                bg.setColor(android.graphics.Color.TRANSPARENT);
+                segs[s].setTextColor(mutedText);
+            } else if (state == 0) {
+                bg.setColor(0xFF33312C);
+                segs[s].setTextColor(mutedText);
+            } else if (state == 1) {
+                bg.setColor(android.graphics.Color.argb(70,
+                        android.graphics.Color.red(groupColor), android.graphics.Color.green(groupColor), android.graphics.Color.blue(groupColor)));
+                segs[s].setTextColor(groupColor);
+            } else {
+                bg.setColor(android.graphics.Color.argb(190,
+                        android.graphics.Color.red(groupColor), android.graphics.Color.green(groupColor), android.graphics.Color.blue(groupColor)));
+                segs[s].setTextColor(0xFFF2F2EE);
+            }
+            segs[s].setBackground(bg);
+        }
+    }
+
     /**
      * Applies a fresh TELEM_DEBUG_FLAGS reply: caches the masks (used to
-     * seed the popup's checkboxes next time it opens, and the "LOG FLAGS"
-     * grid cell's subtitle) and, if the popup is currently open, live-
-     * refreshes its checkboxes without re-sending SET_DEBUG_FLAGS for the
-     * change (see suppressDebugFlagsUi).
+     * seed the popup's segmented controls next time it opens, and the
+     * "LOG FLAGS" grid cell's subtitle) and, if the popup is currently
+     * open, live-refreshes each row's highlighted segment to match.
      *
      * Called by: DataReceive._recvDebugFlags() (TELEM_DEBUG_FLAGS).
      */
     public void applyDebugFlags(int normalMask, int verboseMask) {
         debugNormalMask = normalMask;
         debugVerboseMask = verboseMask;
-        if (debugFlagsNormalBoxes == null) return;
-        suppressDebugFlagsUi = true;
-        for (int i = 0; i < debugFlagsNormalBoxes.length; i++) {
-            if (debugFlagsNormalBoxes[i] != null) {
-                debugFlagsNormalBoxes[i].setChecked(((normalMask >> i) & 1) != 0);
-            }
-            if (debugFlagsVerboseBoxes[i] != null) {
-                debugFlagsVerboseBoxes[i].setChecked(((verboseMask >> i) & 1) != 0);
-            }
+        if (debugFlagsSegments == null) return;
+        for (int i = 0; i < debugFlagsSegments.length; i++) {
+            if (debugFlagsSegments[i] == null) continue;
+            int state = ((verboseMask >> i) & 1) != 0 ? 2 : (((normalMask >> i) & 1) != 0 ? 1 : 0);
+            int groupColor = ThemeManager.getColor(this, DEBUG_FLAG_GROUP_COLOR[SET.SET_DebugFlagGroup[i]]);
+            _renderSegmentState(debugFlagsSegments[i], state, groupColor);
         }
-        suppressDebugFlagsUi = false;
     }
 
     /* ====================================================== */

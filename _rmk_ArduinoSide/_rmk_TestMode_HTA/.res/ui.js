@@ -25,12 +25,19 @@
   var state = { activeDevice: 'diffuser', keepAliveOn: false, unread: 0 };
   var activityLines = [];
 
+  /* Set while the Log flags sheet is open (openDebugFlagsSheet()) - re-renders
+   * every row's segmented control from the latest lastKnown.smarttv masks.
+   * Called by absorbEntries() whenever a fresh TELEM_DEBUG_FLAGS lands,
+   * same "optimistic tap, then correct on the real reply" pattern as the
+   * Android app's applyDebugFlags(). Null while the sheet is closed. */
+  var debugFlagsRefresh = null;
+
   // What we actually know about each device right now, filled in only by
   // decoded TELEM_* frames as they arrive (nothing here is invented) - null
   // fields render as "—" until something tells us otherwise.
   var lastKnown = {
     diffuser: { mode: null, strip: null, parfumMin: null, usageMin: null, avgMin: null, refillCount: null, totalRefills: null },
-    smarttv: { tvOn: null, motion: null, ledsOn: null, udpraw: null, ambient: null, dif: null }
+    smarttv: { tvOn: null, motion: null, ledsOn: null, udpraw: null, ambient: null, dif: null, debugNormalMask: null, debugVerboseMask: null }
   };
 
   function boot() {
@@ -121,6 +128,10 @@
       } else if (deviceKey === 'smarttv' && name === 'TELEM_ENABLE') {
         var en = Proto.unpackTelemEnable(p.payload);
         k.ledsOn = !!en.value;
+      } else if (deviceKey === 'smarttv' && name === 'TELEM_DEBUG_FLAGS') {
+        var df = Proto.unpackTelemDebugFlags(p.payload);
+        k.debugNormalMask = df.normal_mask; k.debugVerboseMask = df.verbose_mask;
+        if (debugFlagsRefresh) debugFlagsRefresh();
       }
     }
   }
@@ -207,6 +218,7 @@
     var bySection = {}, order = [];
     list.forEach(function (spec) {
       if (spec.section.toLowerCase().indexOf('test mode') !== -1) return;
+      if (spec.id === 'DebugFlagsQuery') return;   // internal-only - fired directly by openDebugFlagsSheet(), not its own tile
       if (!bySection[spec.section]) { bySection[spec.section] = []; order.push(spec.section); }
       bySection[spec.section].push(spec);
     });
@@ -215,17 +227,19 @@
       var hex = categoryColorHex(meta.color);
       var tile = el('button', 'tile');
       tile.type = 'button';
-      tile.style.borderLeft = '4px solid ' + hex;
+      var badgeEl = el('div', 'tile-badge', meta.badge);
+      badgeEl.style.color = hex;
+      badgeEl.style.background = hexToRgba(hex, 0.18);
+      tile.appendChild(badgeEl);
       var iconEl = el('div', 'icon', meta.icon);
       iconEl.style.color = hex;
       tile.appendChild(iconEl);
       tile.appendChild(el('div', 'name', meta.title));
-      tile.appendChild(el('div', 'count', bySection[sec].length + ' command' + (bySection[sec].length === 1 ? '' : 's')));
-      var badgeEl = el('div', 'tile-badge', meta.badge);
-      badgeEl.style.color = hex;
-      badgeEl.style.borderColor = hex;
-      tile.appendChild(badgeEl);
-      tile.addEventListener('click', function () { openSheet(meta.title, bySection[sec], hex, meta.icon); });
+      var isDebugFlags = sec === 'UDP :8472 - debug flags';
+      tile.addEventListener('click', function () {
+        if (isDebugFlags) openDebugFlagsSheet(bySection[sec]);
+        else openSheet(meta.title, bySection[sec], hex, meta.icon);
+      });
       host.appendChild(tile);
     });
   }
@@ -265,7 +279,126 @@
     addClass($('sheet'), 'open');
     removeClass($('sheet-scrim'), 'hidden');
   }
-  function closeSheet() { removeClass($('sheet'), 'open'); addClass($('sheet-scrim'), 'hidden'); }
+  function closeSheet() { removeClass($('sheet'), 'open'); addClass($('sheet-scrim'), 'hidden'); debugFlagsRefresh = null; }
+
+  /* ------------------------------------------------------ log flags sheet */
+  // Mirrors the Android app's single "LOG FLAGS" popup: one row per module,
+  // grouped under NETWORK/VISUAL/SENSOR/SYSTEM headers, each with a 3-way
+  // Off/Normal/Verbose segmented control instead of the generic collapsible
+  // command-list openSheet() uses for every other category - a module's
+  // state is one tap, not "expand this row, then pick a button".
+  function openDebugFlagsSheet(specs) {
+    $('sheet-title').textContent = 'Log flags';
+    $('sheet-title').style.borderLeft = '';
+    $('sheet-title').style.paddingLeft = '';
+    var body = $('sheet-body'); clear(body);
+
+    // Banner pinned above the rows - shows what's in flight / what just
+    // happened. locked disables every segment (pointer-events + JS guard,
+    // belt-and-suspenders since this engine's pointer-events support is
+    // one of the less battle-tested bits here) from the moment the sheet
+    // opens (loading current state) and from the moment any single tap
+    // fires a command, until that specific request's outcome is known -
+    // one change confirmed before the next one can start, same as asked.
+    var banner = el('div', 'dbgflag-banner');
+    body.appendChild(banner);
+    var locked = false;
+    function setLocked(v) {
+      locked = v;
+      rows.forEach(function (r) {
+        r.segs.forEach(function (s) { s.style.pointerEvents = v ? 'none' : ''; s.style.opacity = v ? '0.4' : ''; });
+      });
+    }
+    function showBanner(kind, text) { banner.className = 'dbgflag-banner ' + kind; banner.textContent = text; }
+
+    var byGroup = {}, order = ['network', 'visual', 'sensor', 'system'];
+    specs.forEach(function (spec) {
+      if (!byGroup[spec.module_group]) byGroup[spec.module_group] = [];
+      byGroup[spec.module_group].push(spec);
+    });
+
+    var rows = [];   // {spec, segs: [offEl, normEl, verbEl], hex}
+    var SEG_LABEL = ['Off', 'Normal', 'Verbose'];
+    order.forEach(function (g) {
+      if (!byGroup[g]) return;
+      var meta = DBG_FLAG_GROUP_META[g];
+      var hex = categoryColorHex(meta.color);
+      var header = el('div', 'dbgflag-group-header', meta.label);
+      header.style.color = hex;
+      body.appendChild(header);
+
+      byGroup[g].forEach(function (spec) {
+        var row = el('div', 'dbgflag-row');
+        row.appendChild(el('span', 'dbgflag-name', spec.module_name));
+        var segWrap = el('span', 'dbgflag-segs');
+        var segs = ['off', 'norm', 'verb'].map(function (label) { return el('span', 'dbgflag-seg', label); });
+        segs.forEach(function (segEl, segState) {
+          segEl.addEventListener('click', function () {
+            if (locked) return;
+            var normal = segState >= 1 ? 1 : 0, verbose = segState >= 2 ? 1 : 0;
+            var what = spec.module_name + ' -> ' + SEG_LABEL[segState];
+            renderSegState(segs, segState, hex);   // optimistic - confirmed/corrected below
+            setLocked(true);
+            showBanner('wait', what + '...');
+            var payload = Proto.packSetDebugFlags(spec.module_idx, normal, verbose);
+            Engine.send('smarttv', spec, payload, {}, function (result) {
+              absorbEntries('smarttv', result.entries || []);
+              renderHero();
+              if (result.ackKind === 'ok') showBanner('ok', what + ' - accepted');
+              else showBanner('fail', what + ' - ' + (result.ackKind || 'no reply').toUpperCase());
+              setLocked(false);
+            });
+          });
+          segWrap.appendChild(segEl);
+        });
+        row.appendChild(segWrap);
+        body.appendChild(row);
+        rows.push({ spec: spec, segs: segs, hex: hex });
+      });
+    });
+
+    function refreshAll() {
+      var nMask = lastKnown.smarttv.debugNormalMask, vMask = lastKnown.smarttv.debugVerboseMask;
+      if (nMask == null || vMask == null) return;
+      rows.forEach(function (r) {
+        var bit = r.spec.module_idx;
+        var st = ((vMask >> bit) & 1) ? 2 : (((nMask >> bit) & 1) ? 1 : 0);
+        renderSegState(r.segs, st, r.hex);
+      });
+    }
+    debugFlagsRefresh = refreshAll;
+
+    addClass($('sheet'), 'open');
+    removeClass($('sheet-scrim'), 'hidden');
+
+    // Initial load is locked exactly like a per-row change - DEBUG_FLAGS_QUERY
+    // is ack=NONE (see protocol_table.json), so success here means "a
+    // TELEM_DEBUG_FLAGS reply actually came back", not a formal ACK -
+    // same entries.length check buildDiffuserHistory() uses for its own
+    // no-formal-ack query.
+    setLocked(true);
+    showBanner('wait', 'Loading current flags...');
+    Engine.send('smarttv', findSpec('DebugFlagsQuery'), '', {}, function (result) {
+      absorbEntries('smarttv', result.entries || []);
+      renderHero();
+      if ((result.entries || []).length) showBanner('ok', 'Flags loaded');
+      else showBanner('fail', 'Could not load flags - ' + (result.ackKind || 'no reply').toUpperCase());
+      setLocked(false);
+    });
+  }
+
+  /* Highlights segs[state] (0=off, 1=normal, 2=verbose), dims the other two -
+   * same intensity ramp as the app's _renderSegmentState() (MainActivity.java):
+   * off = neutral grey, normal = group color at low alpha, verbose = group
+   * color at higher alpha with near-white text. */
+  function renderSegState(segs, segState, hex) {
+    segs.forEach(function (segEl, i) {
+      if (i !== segState) { segEl.style.background = 'transparent'; segEl.style.color = '#8a8880'; return; }
+      if (segState === 0) { segEl.style.background = '#33312c'; segEl.style.color = '#b7b4ac'; return; }
+      if (segState === 1) { segEl.style.background = hexToRgba(hex, 0.27); segEl.style.color = hex; return; }
+      segEl.style.background = hexToRgba(hex, 0.75); segEl.style.color = '#f2f2ee';
+    });
+  }
 
   function openQuickCommands() { addClass($('quicktest-panel'), 'open'); }
   function closeQuickCommands() { removeClass($('quicktest-panel'), 'open'); }

@@ -4,13 +4,20 @@
  * this correctly - IE11 has no support for:
  *   - CSS custom properties (var(--x))      -> every colour is now a
  *     literal value instead of a variable reference
- *   - CSS Grid                              -> .tile-grid uses flexbox
+ *   - CSS Grid                              -> confirmed live (not just
+ *     theoretical): .tile-grid briefly used display:grid and rendered as
+ *     a single stacked column instead of a wrapping row - .tile is a
+ *     <button>, and its default inline-block display was what had
+ *     actually been producing the side-by-side layout all along, not the
+ *     grid declaration. Reverted to an explicit display:flex; flex-wrap:
+ *     wrap on .tile-grid instead, which works regardless.
  *   - the min()/max() CSS functions          -> .activity-panel's width
  *     uses a plain vw+max-width pair instead
  *   - flexbox `gap`                          -> replaced with explicit
  *     margins on the affected rows (gap is harmless to leave out - it
  *     would just silently do nothing - but a few rows genuinely needed
- *     the spacing to stay readable, so those got real margins)
+ *     the spacing to stay readable, so those got real margins) - .tile's
+ *     own margin is this same workaround, not decorative choice
  * Layout/look is otherwise unchanged from the mockup.
  */
 body {
@@ -29,7 +36,7 @@ input, select, textarea { cursor: text; }
 a { color: inherit; }
 .hidden { display: none !important; }
 
-.topbar { display: flex; align-items: center; padding: 16px 24px 4px; }
+.topbar { display: flex; align-items: center; max-width: 900px; margin: 0 auto; padding: 16px 24px 4px; }
 .brand { font-weight: 800; font-size: 15px; }
 .devswitch { display: flex; background: #1b1c20; border: 1px solid #2c2d33; border-radius: 999px; padding: 3px; margin-left: auto; }
 .devswitch button { border: none; background: none; color: #b7b4ac; padding: 6px 16px; border-radius: 999px; font-size: 12.5px; font-weight: 600; }
@@ -66,13 +73,12 @@ a { color: inherit; }
 .quicktest-list button:hover { border-color: #4a5568; }
 
 .section-title { font-size: 11px; font-weight: 700; letter-spacing: .06em; color: #7c7972; text-transform: uppercase; margin: 18px 2px 10px; }
-.tile-grid { display: grid; grid-template-columns: repeat(auto-fill, 160px); gap: 12px; }
-.tile { background: #1b1c20; border: 1px solid #2c2d33; border-radius: 12px; padding: 16px 14px; text-align: left; color: #f0eee9; }
+.tile-grid { display: flex; flex-wrap: wrap; justify-content: center; }
+.tile { position: relative; width: 108px; height: 96px; margin: 0 5px 10px; box-sizing: border-box; background: #1b1c20; border: 1px solid #2c2d33; border-radius: 12px; padding: 14px 6px 10px; text-align: center; color: #f0eee9; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .tile:hover { border-color: #4a5568; }
-.tile .icon { font-size: 20px; }
-.tile .name { font-weight: 700; font-size: 13px; margin-top: 8px; }
-.tile .count { color: #7c7972; font-size: 11px; margin-top: 2px; }
-.tile .tile-badge { display: inline-block; font-size: 9px; font-weight: 700; letter-spacing: .05em; border: 1px solid; border-radius: 8px; padding: 1px 6px; margin-top: 8px; }
+.tile .icon { font-size: 26px; line-height: 1; }
+.tile .name { width: 100%; font-weight: 700; font-size: 11px; margin-top: 8px; line-height: 1.25; max-height: 2.5em; overflow: hidden; }
+.tile .tile-badge { position: absolute; top: 6px; right: 6px; font-size: 8px; font-weight: 700; letter-spacing: .04em; border-radius: 6px; padding: 1px 5px; }
 
 .fab-wrap { position: fixed; right: 22px; bottom: 22px; width: 52px; height: 52px; z-index: 90; }
 .fab { position: absolute; left: 0; top: 0; width: 52px; height: 52px; border-radius: 50%; background: #4a5568; color: #fff; border: none; font-size: 18px; }
@@ -104,6 +110,17 @@ a { color: inherit; }
 .cmd-item-body { padding: 14px; display: none; }
 .cmd-item.open .cmd-item-body { display: block; }
 .cmd-item-desc { color: #b7b4ac; font-size: 12px; line-height: 1.5; margin-bottom: 10px; }
+
+.dbgflag-group-header { font-size: 11px; font-weight: 700; letter-spacing: .05em; margin: 16px 2px 6px; }
+.dbgflag-row { display: flex; align-items: center; justify-content: space-between; padding: 7px 8px; border-bottom: 1px solid #212226; }
+.dbgflag-name { font-size: 13px; color: #f0eee9; }
+.dbgflag-segs { display: flex; background: #1b1c20; border: 1px solid #2c2d33; border-radius: 8px; padding: 2px; }
+.dbgflag-seg { font-size: 10px; padding: 4px 9px; border-radius: 6px; color: #8a8880; cursor: pointer; }
+
+.dbgflag-banner { padding: 8px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; margin-bottom: 12px; }
+.dbgflag-banner.wait { background: #262722; color: #d9b35f; }
+.dbgflag-banner.ok { background: rgba(78,207,138,.14); color: #4ecf8a; }
+.dbgflag-banner.fail { background: rgba(229,72,77,.14); color: #e5484d; }
 
 .activity-panel { display: none; position: fixed; top: 0; right: 0; bottom: 0; width: 400px; background: #1b1c20; border-left: 1px solid #2c2d33; z-index: 120; flex-direction: column; }
 .activity-panel.open { display: flex; }

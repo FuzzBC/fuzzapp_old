@@ -54,14 +54,23 @@ var CATEGORY_META = {
   'UDP :8472 - ambient/telnet':    { title: 'Ambient / remote telnet',  color: 'purple', badge: 'AMB',  icon: '◐' },
   'UDP :8472 - mqtt':              { title: 'MQTT cloud credentials',   color: 'muted',  badge: 'MQTT', icon: '☁' },
   'UDP :8472 - diffuser relay':    { title: 'Diffuser relay',           color: 'amber',  badge: 'REL',  icon: '◆' },
-  // Runtime debug/verbose flags (DebugConfig.h) - 4 tiles, same group
-  // colors as the Android app's "LOG FLAGS" popup groups (teal/purple/
-  // green/amber for network/visual/sensor/system) so the two UIs read
-  // consistently if someone's used both.
-  'UDP :8472 - debug flags (network)': { title: 'Log flags - Network',  color: 'teal',   badge: 'DBG',  icon: '◉' },
-  'UDP :8472 - debug flags (visual)':  { title: 'Log flags - Visual',   color: 'purple', badge: 'DBG',  icon: '◉' },
-  'UDP :8472 - debug flags (sensor)':  { title: 'Log flags - Sensor',   color: 'green',  badge: 'DBG',  icon: '◉' },
-  'UDP :8472 - debug flags (system)':  { title: 'Log flags - System',   color: 'amber',  badge: 'DBG',  icon: '◉' }
+  // Runtime debug/verbose flags (DebugConfig.h) - ONE tile like the Android
+  // app's single "LOG FLAGS" popup (was 4 separate tiles, one per group -
+  // see git history). openDebugFlagsSheet() in ui.js renders the NETWORK/
+  // VISUAL/SENSOR/SYSTEM grouping and per-group colors (teal/purple/green/
+  // amber, matching the app's SET_DebugFlagGroup colors) inside the one
+  // sheet instead, same as the app does inside its one popup.
+  'UDP :8472 - debug flags': { title: 'Log flags', color: 'teal', badge: 'DBG', icon: '◉' }
+};
+
+/* Group id -> {label, color} for the Log flags sheet's section headers and
+ * per-row segmented-control accent - same 4 groups/colors as the Android
+ * app's DEBUG_FLAG_GROUP_NAME/DEBUG_FLAG_GROUP_COLOR (MainActivity.java). */
+var DBG_FLAG_GROUP_META = {
+  network: { label: 'NETWORK', color: 'teal' },
+  visual:  { label: 'VISUAL',  color: 'purple' },
+  sensor:  { label: 'SENSOR',  color: 'green' },
+  system:  { label: 'SYSTEM',  color: 'amber' }
 };
 function categoryMeta(section) {
   return CATEGORY_META[section] || { title: section, color: 'muted', badge: section.slice(0, 3).toUpperCase(), icon: '▪' };
@@ -336,9 +345,19 @@ var SMARTTV_COMMANDS = [
    * tile grid colorizes/separates them exactly like the Android app's
    * "LOG FLAGS" popup groups them (NETWORK/VISUAL/SENSOR/SYSTEM - same
    * module->group mapping as SettingsManager.SET_DebugFlagGroup). Each
-   * row is a 4-way direct_buttons cell (Off/Normal/Verbose/Both) instead
-   * of a single on/off, since a module has two independent tiers. */
-  { id: 'DebugFlagsQuery', opcode: 'DEBUG_FLAGS_QUERY', transport: 'udp', section: 'UDP :8472 - debug flags (network)', name: 'Query current debug flags', label: 'DEBUG_FLAGS_QUERY',
+   * row is a 3-way direct_buttons cell (Off/Normal/Verbose), same
+   * structure as the app's segmented Off/Normal/Verbose control - verbose
+   * is normal PLUS the extra DBG/SEC/GAP tiers (see termMsgLog()'s
+   * VERBOSITY_CEILING on the firmware side), not an independent tier, so
+   * there's no separate "Verbose without Normal" state to expose. */
+  // section left as its own unique string (not 'UDP :8472 - debug flags',
+  // the merged tile's section, and not in CATEGORY_META either) so
+  // renderTileGrid()'s id-based skip (see the 'DebugFlagsQuery' check
+  // there) is what keeps this off the tile grid, not a section-name
+  // collision - openDebugFlagsSheet() fires it directly via findSpec()
+  // every time the Log flags sheet opens, same as the app auto-queries
+  // on popup open, so it no longer needs to be its own clickable tile.
+  { id: 'DebugFlagsQuery', opcode: 'DEBUG_FLAGS_QUERY', transport: 'udp', section: 'UDP :8472 - debug flags query (internal)', name: 'Query current debug flags', label: 'DEBUG_FLAGS_QUERY',
     desc: 'Requests a fresh TELEM_DEBUG_FLAGS push - use to see which modules/tiers are currently live',
     params: [], build: buildNoPayload },
 
@@ -389,11 +408,11 @@ var SMARTTV_COMMANDS = [
  * (DebugConfig.h) and the Android app's SettingsManager.SET_DebugFlagModule/
  * SET_DebugFlagGroup exactly - idx is the wire index (SET_DEBUG_FLAGS'
  * `module` field / TELEM_DEBUG_FLAGS' bit position), group is purely a
- * display grouping so the 15-module list splits into 4 colorized tiles
- * (NETWORK/VISUAL/SENSOR/SYSTEM) instead of one flat wall of rows -
- * same 4 groups/colors as the app's "LOG FLAGS" popup (see
- * CATEGORY_META's 'debug flags (…)' entries below for the color/icon
- * each group gets). */
+ * display grouping so the ONE Log flags tile's sheet splits into 4
+ * colorized sections (NETWORK/VISUAL/SENSOR/SYSTEM) instead of one flat
+ * wall of rows - same 4 groups/colors as the app's "LOG FLAGS" popup (see
+ * DBG_FLAG_GROUP_META above for the color/label each group gets, consumed
+ * by ui.js's openDebugFlagsSheet()). */
 var DBG_FLAG_MODULES = [
   { idx: 0,  name: 'NET',      group: 'network' },
   { idx: 1,  name: 'LED',      group: 'visual' },
@@ -413,13 +432,18 @@ var DBG_FLAG_MODULES = [
 ];
 var DEBUG_FLAG_ENTRIES = DBG_FLAG_MODULES.map(function (m) {
   return { id: 'SetDebugFlags_' + m.name, opcode: 'SET_DEBUG_FLAGS', transport: 'udp',
-    section: 'UDP :8472 - debug flags (' + m.group + ')', name: 'Debug flags - ' + m.name, label: 'SET_DEBUG_FLAGS',
+    section: 'UDP :8472 - debug flags', name: 'Debug flags - ' + m.name, label: 'SET_DEBUG_FLAGS',
     desc: 'module=' + m.idx + ' (' + m.name + '). Not persisted - resets to Off on reboot, same as SET_TELNET_ENABLE.',
+    // module_idx/module_name/module_group: read directly by
+    // ui.js's openDebugFlagsSheet() to build its grouped rows -
+    // direct_buttons below is unused by that custom renderer, kept only
+    // so this spec still behaves like any other command if ever sent
+    // through the generic sheet/search path.
+    module_idx: m.idx, module_name: m.name, module_group: m.group,
     direct_buttons: [
       [Proto.packSetDebugFlags(m.idx, 0, 0), 'Off'],
       [Proto.packSetDebugFlags(m.idx, 1, 0), 'Normal'],
-      [Proto.packSetDebugFlags(m.idx, 0, 1), 'Verbose'],
-      [Proto.packSetDebugFlags(m.idx, 1, 1), 'Both']
+      [Proto.packSetDebugFlags(m.idx, 1, 1), 'Verbose']
     ] };
 });
 SMARTTV_COMMANDS = SMARTTV_COMMANDS.concat(DEBUG_FLAG_ENTRIES);
