@@ -3,7 +3,7 @@
  * GENERATED FILE - DO NOT EDIT.
  * Source of truth: _rmk_ArduinoSide/_rmk_Shared/protocol_table.json
  * Regenerate with: python _rmk_ArduinoSide/_rmk_Shared/tools/gen_protocol.py
- * See _rmk_docs/01_PROTOCOL.md for the full protocol specification.
+ * See _rmk_ArduinoSide/_rmk_Shared/01_PROTOCOL.md for the full protocol specification.
  */
 #include <stdint.h>
 #include <stddef.h>

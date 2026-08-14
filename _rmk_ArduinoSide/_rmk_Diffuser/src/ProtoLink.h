@@ -2,7 +2,7 @@
 // ProtoLink.h - Link A binary protocol (port 8439), built on
 // _rmk_Shared's generated codec (protocol_opcodes.h) + Frame.h. Replaces
 // _FuZzAPP_Diffuser.ino's PROTO namespace (ASCII "Ds"/"Dn"/"#SS..." scheme)
-// - see _rmk_docs/01_PROTOCOL.md for the wire format this now speaks.
+// - see _rmk_Shared/01_PROTOCOL.md for the wire format this now speaks.
 #include <Arduino.h>
 #include <protocol_opcodes.h>
 // Must come before the #ifdef DIF_TEST_MODE below - see Test.h's comment on

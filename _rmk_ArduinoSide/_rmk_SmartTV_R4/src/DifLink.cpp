@@ -173,9 +173,11 @@ static void handleAck(const ParsedFrame &f) {
     DIF::State.CmdResult = p.result;
 
     uint8_t appSeq;
-    if (popPendingByCmdSeq(f.seq, appSeq)) {
+    bool relayed = popPendingByCmdSeq(f.seq, appSeq);
+    if (relayed) {
         APP::RelayDiffuserAck(appSeq, (Proto::AckResult)p.result);
     }
+    DLOGV_DIF("ack seq=[%d] result=[%d] relayed=[%d]", (int)f.seq, (int)p.result, (int)relayed);
 }
 
 /** Handles an unsolicited/polled TELEM_DIFFUSER_STATUS frame - updates the
@@ -194,6 +196,9 @@ static void handleStatus(const ParsedFrame &f) {
     DIF::State.UsageTotalRefills = s.lifetime_refills;
     DIF::State.LastStatusTime    = TimeNow;
 
+    DLOGV_DIF("status mode=[%d] strip=[%d] parfumMin=[%d] usageAccumMin=[%d] refillCount=[%d]",
+        (int)s.mode, (int)s.strip, (int)s.parfum_min, (int)s.usage_min, (int)s.refill_count);
+
     APP::updStatus("DIF::handleStatus");
 }
 
@@ -202,6 +207,7 @@ static void handleStatus(const ParsedFrame &f) {
     (bulkier and rarely needed, no reason to keep a stale copy between
     requests, same reasoning as the original). */
 static void handleHistory(const ParsedFrame &f) {
+    DLOGV_DIF("history [%d] bytes, relaying to app", (int)f.payloadLen);
     APP::RelayDiffuserHistory(f.payload, f.payloadLen);
 }
 
@@ -223,6 +229,8 @@ void Loop() {
 
     ParsedFrame f = ParseFrame(recvBuff, (size_t)len);
     if (!f.ok) return;
+
+    DLOGV_DIF("recv opcode=[%d] len=[%d] seq=[%d] isAck=[%d]", (int)f.opcode, len, (int)f.seq, (int)(f.flags & (uint8_t)Flag::IS_ACK));
 
     if (f.flags & (uint8_t)Flag::IS_ACK) { handleAck(f); return; }
 

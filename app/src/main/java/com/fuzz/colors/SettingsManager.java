@@ -132,8 +132,6 @@ public class SettingsManager {
     public final int SET_HB_Effect        = 32;  /* idle HB effect, 0=static 1-14=animated (HB_EFFECT_HANDLERS) */
     public final int SET_HB_EffectSpeed   = 33;  /* idle HB effect frame period, ms */
     public final int SET_TvOnHBEffect     = 34;  /* HB effect played while TV is turning on (HB_ON_HANDLERS) */
-    public final int SET_TvOnBrClInc      = 24;  /* brightness step used by TV-on & several idle HB effects */
-    public final int SET_TvOnBrClDelay    = 23;  /* tick delay (ms) driving the TV-on HB helpers */
 
     /** Maximum brightness the app allows on the SeekBar */
     private final int LED_MAX_BAR_BRIGHTNESS    = 120;
@@ -141,11 +139,13 @@ public class SettingsManager {
     /** Maximum time (seconds) for the off-effect timer */
     private final int LED_MAX_BAR_MAX_TIME      = 180;
 
-    /** Maximum brightness/clear delay (ms) for the SeekBar */
+    /** Maximum brightness/clear delay (ms) for the SeekBar - still used by
+        HB/DIFFUSER "EFFECT SPEED" (ids 33/44), which control actual pattern
+        animation rate, unlike the TV/MOTION/AMBILIGHT/OTHER BR/CL DELAY
+        settings this constant used to also bound (all removed - the
+        firmware no longer reads any of them, see SettingsManager's TV
+        category comment). */
     private final int LED_MAX_BAR_BRCL_DELAY    = 150;
-
-    /** Maximum brightness/clear incremental step */
-    private final int LED_MAX_BAR_BRCL_INCREMENTAL = 10;
 
     /**
      * Bar-row value ranges at or below this get per-value snap-stepping
@@ -180,7 +180,7 @@ public class SettingsManager {
      * firmware actually has distinct data for.
      */
     public final String[] SET_Debug = {
-        "HEALTH", "NETWORK", "LED", "MOTION", "TV", "TASK"
+        "HEALTH", "NETWORK", "LED", "MOTION", "TV", "TASK", "EEPROM"
     };
 
     /**
@@ -191,12 +191,12 @@ public class SettingsManager {
      */
     public final String[] SET_DebugSub = {
         "WiFi / RAM / all", "IP / RSSI / MQTT / RTC", "strips / ambilight",
-        "sensor / lux", "pin / status", "scheduler"
+        "sensor / lux", "pin / status", "scheduler", "every setting"
     };
 
     /** Emoji icons parallel to SET_Debug (grid UI only). */
     public final String[] SET_DebugIcon = {
-        "\uD83D\uDCCB", "\uD83D\uDCF6", "\uD83C\uDFA8", "\uD83C\uDFC3", "\uD83D\uDCFA", "\u2699\uFE0F"
+        "\uD83D\uDCCB", "\uD83D\uDCF6", "\uD83C\uDFA8", "\uD83C\uDFC3", "\uD83D\uDCFA", "\u2699\uFE0F", "\uD83D\uDCBE"
     };
 
     /**
@@ -580,10 +580,12 @@ public class SettingsManager {
         _addSetting(new SettingInfo(5, SettingInfo.CAT_TV, SettingInfo.TYPE_BRIGHTNESS, 40, 0, LED_MAX_BAR_BRIGHTNESS, "BRIGHTNESS BED"));
         _addSetting(new SettingInfo(6, SettingInfo.CAT_TV, SettingInfo.TYPE_BRIGHTNESS, 5, 0, LED_MAX_BAR_BRIGHTNESS, "BRIGHTNESS LAMP"));
         _addSetting(new SettingInfo(15, SettingInfo.CAT_TV, SettingInfo.TYPE_SELECTABLE, 2, 0, 0, "RANDOM COLOR START", "off","random colors","random dual"));
-        _addSetting(new SettingInfo(23, SettingInfo.CAT_TV, SettingInfo.TYPE_TIME_MS, 15, 1, LED_MAX_BAR_BRCL_DELAY, "TV ON # BR/CL DELAY"));
-        _addSetting(new SettingInfo(24, SettingInfo.CAT_TV, SettingInfo.TYPE_INCREMENTAL, 4, 1, LED_MAX_BAR_BRCL_INCREMENTAL, "TV ON # BR/CL INCREMENTAL"));
-        _addSetting(new SettingInfo(25, SettingInfo.CAT_TV, SettingInfo.TYPE_TIME_MS, 8, 1, LED_MAX_BAR_BRCL_DELAY, "TV OFF # BR/CL DELAY"));
-        _addSetting(new SettingInfo(26, SettingInfo.CAT_TV, SettingInfo.TYPE_INCREMENTAL, 3, 1, LED_MAX_BAR_BRCL_INCREMENTAL, "TV OFF # BR/CL INCREMENTAL"));
+        // ids 23-26 (TV ON/OFF # BR/CL DELAY + INCREMENTAL) removed - the
+        // firmware no longer reads any of them. Led.cpp's dynamicInc()
+        // + the shared SMOOTH_CHANGE_TICK_MS constant now drive both the
+        // per-tick step size AND the animation tick rate for manual colour/
+        // brightness changes and the automatic TV-on/off ambient effects
+        // alike, so there's nothing left here to tune.
 
         // CAT_MOTION
         _addSetting(new SettingInfo(20, SettingInfo.CAT_MOTION, SettingInfo.TYPE_SELECTABLE, 3, 0, 0, "ON EFFECT", "default","from middle","line moving","random", "cascade","the collision", "right slide"));
@@ -593,8 +595,8 @@ public class SettingsManager {
         _addSetting(new SettingInfo(16, SettingInfo.CAT_MOTION, SettingInfo.TYPE_SWITCH, 1, 0, 1, "DIVIDE BRIGHTNESS","off","on"));
         _addSetting(new SettingInfo(18, SettingInfo.CAT_MOTION, SettingInfo.TYPE_TIME_S, 60, 1, LED_MAX_BAR_MAX_TIME, "RENEW COLOR TIME"));
         _addSetting(new SettingInfo(19, SettingInfo.CAT_MOTION, SettingInfo.TYPE_TIME_M, 30, 1, LED_MAX_BAR_MAX_TIME, "AUTO OFF TIME"));
-        _addSetting(new SettingInfo(27, SettingInfo.CAT_MOTION, SettingInfo.TYPE_TIME_MS, 2, 1, LED_MAX_BAR_BRCL_DELAY, "BR/CL DELAY"));
-        _addSetting(new SettingInfo(28, SettingInfo.CAT_MOTION, SettingInfo.TYPE_INCREMENTAL, 4, 1, LED_MAX_BAR_BRCL_INCREMENTAL, "BR/CL INCREMENTAL"));
+        // ids 27/28 (BR/CL DELAY + INCREMENTAL) removed - same reasoning as
+        // the TV category's ids 23-26 (see comment there).
 
         // CAT_HB
         _addSetting(new SettingInfo(31, SettingInfo.CAT_HB, SettingInfo.TYPE_SWITCH, 0, 0, 1, "DUAL COLOR","off","on"));
@@ -604,8 +606,8 @@ public class SettingsManager {
 
         // CAT_AMBILIGHT
         _addSetting(new SettingInfo(9, SettingInfo.CAT_AMBILIGHT, SettingInfo.TYPE_BRIGHTNESS, 60, 0, LED_MAX_BAR_BRIGHTNESS, "BRIGHTNESS"));
-        _addSetting(new SettingInfo(29, SettingInfo.CAT_AMBILIGHT, SettingInfo.TYPE_TIME_MS, 60, 1, LED_MAX_BAR_BRCL_DELAY, "BR/CL DELAY"));
-        _addSetting(new SettingInfo(30, SettingInfo.CAT_AMBILIGHT, SettingInfo.TYPE_INCREMENTAL, 1, 1, LED_MAX_BAR_BRCL_INCREMENTAL, "BR/CL INCREMENTAL"));
+        // ids 29/30 (BR/CL DELAY + INCREMENTAL) removed - same reasoning as
+        // the TV category's ids 23-26.
 
         // CAT_DIFFUSER
         _addSetting(new SettingInfo(35, SettingInfo.CAT_DIFFUSER, SettingInfo.TYPE_SELECTABLE, 0, 0, 0, "EFFECT", "Static", "Fade", "Pulse", "Random", "Rainbow", "Sparkle", "Fire", "Bounce", "Confetti"));
@@ -620,8 +622,8 @@ public class SettingsManager {
         _addSetting(new SettingInfo(42, SettingInfo.CAT_DIFFUSER, SettingInfo.TYPE_SELECTABLE, 0, 0, 0, "MODE IDLE", "off", "continuous", "10 sec", "2h after sleep", "4h after sleep"));
 
         // CAT_OTHER
-        _addSetting(new SettingInfo(11, SettingInfo.CAT_OTHER, SettingInfo.TYPE_TIME_MS, 3, 1, LED_MAX_BAR_BRCL_DELAY, "BR/CL DELAY"));
-        _addSetting(new SettingInfo(12, SettingInfo.CAT_OTHER, SettingInfo.TYPE_INCREMENTAL, 3, 1, LED_MAX_BAR_BRCL_INCREMENTAL, "BR/CL INCREMENTAL"));
+        // ids 11/12 (BR/CL DELAY + INCREMENTAL, drove T_AMBIENT_MODE_ON's
+        // fade) removed - same reasoning as the TV category's ids 23-26.
         _addSetting(new SettingInfo(13, SettingInfo.CAT_OTHER, SettingInfo.TYPE_INCREMENTAL, 150, 1, 150, "BRIGHTNESS LUX INCREASE"));
         _addSetting(new SettingInfo(14, SettingInfo.CAT_OTHER, SettingInfo.TYPE_TIME_S, 30, 0, LED_MAX_BAR_MAX_TIME, "TO OFF TIME"));
         _addSetting(new SettingInfo(21, SettingInfo.CAT_OTHER, SettingInfo.TYPE_TIME_M, 30, 1, LED_MAX_BAR_MAX_TIME, "AMBIENT MODE TIME"));
@@ -1874,16 +1876,6 @@ public class SettingsManager {
     /** HB effect id (0-3) played while the TV is turning on. */
     public int getTvOnHBEffectValue() {
         return _byId(SET_TvOnHBEffect).currentValue();
-    }
-
-    /** Brightness step used by the TV-on HB helpers and several idle HB effects. */
-    public int getTvOnBrClIncValue() {
-        return _byId(SET_TvOnBrClInc).currentValue();
-    }
-
-    /** Tick delay (ms) driving the TV-on HB helpers. */
-    public int getTvOnBrClDelayValue() {
-        return _byId(SET_TvOnBrClDelay).currentValue();
     }
 
     /**

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""gen_protocol.py - generates the C++, Java, and Python protocol codecs from
+"""gen_protocol.py - generates the C++, Java, and JavaScript protocol codecs from
 protocol_table.json, the single source of truth for the FuZzAPP _rmk_ wire
-protocol (see _rmk_docs/01_PROTOCOL.md).
+protocol (see 01_PROTOCOL.md, next to this table in _rmk_Shared).
 
 Regenerate after any edit to protocol_table.json:
     python gen_protocol.py
 
 Outputs (all marked GENERATED - do not hand-edit):
-    _rmk_ArduinoSide/_rmk_Shared/protocol_opcodes.h        (C++, shared by both boards)
-    _rmk_app/.../core/transport/ProtocolOpcodes.java       (Java, app side)
+    _rmk_ArduinoSide/_rmk_Shared/protocol_opcodes.h/.cpp   (C++, shared by both boards)
+    app/src/main/java/com/fuzz/colors/protocol/ProtocolOpcodes.java  (Java, app side)
     _rmk_ArduinoSide/_rmk_TestMode_HTA/.res/protocol_opcodes.js  (ES5 JS, HTA test console)
 
 A CI/pre-commit check should re-run this and diff against the committed
@@ -55,7 +55,7 @@ GENERATED_BANNER = (
     "GENERATED FILE - DO NOT EDIT.\n"
     "Source of truth: _rmk_ArduinoSide/_rmk_Shared/protocol_table.json\n"
     "Regenerate with: python _rmk_ArduinoSide/_rmk_Shared/tools/gen_protocol.py\n"
-    "See _rmk_docs/01_PROTOCOL.md for the full protocol specification."
+    "See _rmk_ArduinoSide/_rmk_Shared/01_PROTOCOL.md for the full protocol specification."
 )
 
 

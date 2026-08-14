@@ -57,8 +57,10 @@
 #define LED_HB_NUM_FAKE   1
 #define LED_NUM           (LED_START_I_HB + LED_HB_NUM_FAKE)
 #define LED_NUM_TOTAL     (LED_START_I_HB + LED_HB_NUM)
-#define LED_BRIGHTNESS_MAX  120
-#define HB_BRIGHTNESS_MAX   100
+// Single shared brightness ceiling for both the main TV strip and HB -
+// used to be two separate values (120 / 100); merged into one so the
+// dial, the gamma curve, and every cap in Led.cpp agree on one number.
+#define LED_BRIGHTNESS_MAX  100
 #define LED_REFRESH_TIME   1000
 #define LED_FPS_OPTIONS_TOTAL   9
 #define LED_FPS_DEFAULT_INDEX   5
@@ -218,6 +220,20 @@ extern const char* const DIF_STRIP_STATUS_NAMES[11] PROGMEM;           // indexe
 #define CheckTIME  10
 #define TESTMODE_DURATION  120000
 
+// Requested tick interval for colour/brightness animation tasks (manual
+// LED_SET_COLOR/BRIGHTNESS fades, TV-on/off ambient effects, dual-colour
+// shake, lux-triggered brightness changes). Used to be per-purpose EE
+// settings (EE_TV_ON/OFF_BR_CL_DEL) - fixed here instead since Led.cpp's
+// dynamicInc() already scales the per-tick STEP SIZE to whatever distance
+// each individual change needs to travel, so total animation duration no
+// longer depends on tuning this value - it only needs to be "fast enough
+// to look smooth," same reasoning as SMOOTH_CHANGE_TICKS in Led.cpp. Real
+// achieved tick rate is capped by the rest of loop() regardless of what's
+// requested here (WiFi/MQTT/other module Check() calls share the same
+// single loop) - see Led.cpp's dynamicInc() comment for live-measured
+// numbers.
+#define SMOOTH_CHANGE_TICK_MS  15
+
 /* =========================================================================== */
 /* ENUMS                                                                        */
 /* =========================================================================== */
@@ -249,17 +265,25 @@ enum __testmode {
 enum EE_Settings {
     EE_TV_ON_EFF = 0, EE_TV_OFF_EFF = 1, EE_TV_OFF_TIME = 2, EE_TV_BR_TV = 17,
     EE_TV_BR_COM = 3, EE_TV_BR_UCOM = 4, EE_TV_BR_BED = 5, EE_TV_BR_LAMP = 6,
-    EE_TV_RANDOM_COLOR_START = 15, EE_TV_ON_BR_CL_DEL = 23, EE_TV_ON_BR_CL_INC = 24,
-    EE_TV_OFF_BR_CL_DEL = 25, EE_TV_OFF_BR_CL_INC = 26,
+    EE_TV_RANDOM_COLOR_START = 15,
+    // ids 23-26 (EE_TV_ON/OFF_BR_CL_DEL/INC), 27-28 (EE_MOTION_BR_CL_DEL/INC),
+    // 29-30 (EE_UDPRAW_BR_CL_DEL/INC), and 11-12 (EE_OTHER_BR_CL_DEL/INC) are
+    // intentionally left unused, not reassigned - Led.cpp's dynamicInc() +
+    // the shared SMOOTH_CHANGE_TICK_MS constant replaced the fixed
+    // step-per-tick and per-task interval every one of these used to
+    // configure (TV/Motion/UDPRAW/ambient-mode fades all funnel through
+    // the same TG_COLOR()/TG_BRIGHTNESS() primitives). Ids stay reserved
+    // rather than renumbering everything else and shifting stored EEPROM
+    // offsets on devices already flashed with the old layout.
     EE_MOTION_ON_EFF = 20, EE_MOTION_BRIGHTNESS = 7, EE_MOTION_ON_TIME = 8,
     EE_MOTION_RANDOM_COLOR = 10, EE_MOTION_DIVIDE_BRIGHTNESS = 16, EE_MOTION_RENEW_COLOR_TIME = 18,
-    EE_MOTION_AUTO_OFF_TIME = 19, EE_MOTION_BR_CL_DEL = 27, EE_MOTION_BR_CL_INC = 28,
+    EE_MOTION_AUTO_OFF_TIME = 19,
     EE_HB_DUAL_COLOR = 31, EE_HB_EFFECT = 32, EE_HB_EFFECT_SPEED = 33, EE_TV_ON_HB_EFF = 34,
-    EE_UDPRAW_AMBILIGHT_BRIGHTNESS_MAX = 9, EE_UDPRAW_BR_CL_DEL = 29, EE_UDPRAW_BR_CL_INC = 30,
+    EE_UDPRAW_AMBILIGHT_BRIGHTNESS_MAX = 9,
     EE_DIF_EFFECT = 35, EE_DIF_BRIGHTNESS = 43, EE_DIF_SPEED = 44,
     EE_DIF_MODE_TV = 36, EE_DIF_MODE_MOTION = 37, EE_DIF_MODE_UDPRAW = 38, EE_DIF_MODE_AMBIENT = 39,
     EE_DIF_IDLE_WAIT_MIN = 40, EE_DIF_IDLE_ON_MIN = 41, EE_DIF_IDLE_MODE = 42,
-    EE_OTHER_BR_CL_DEL = 11, EE_OTHER_BR_CL_INC = 12, EE_OTHER_BRIGHTNESS_AUTO = 13,
+    EE_OTHER_BRIGHTNESS_AUTO = 13,
     EE_OTHER_TO_OFF_TIME = 14, EE_OTHER_AMBIENT_MODE_TIME = 21, EE_OTHER_LED_FPS = 22,
 };
 

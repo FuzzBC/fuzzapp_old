@@ -101,7 +101,7 @@ void T_EFFECT_HB_2_Heartbeat(SCHED::TaskId taskId) {
 void T_EFFECT_HB_3_RandomFade(SCHED::TaskId taskId) {
     SCHED::Scratch &S = SCHED::ScratchFor(taskId);
     const int num   = LED_HB_NUM;
-    const int inc   = EE::Get(EE_TV_ON_BR_CL_INC);
+    const int inc   = 1 /* was EE_TV_ON_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS ignore this and compute their own dynamic step */;
     const int maxBr = LED::HB_GetBaseBr();
 
     if (S.paramA == 0) {
@@ -142,7 +142,7 @@ void T_EFFECT_HB_3_RandomFade(SCHED::TaskId taskId) {
 void T_EFFECT_HB_4_TravelingShadow(SCHED::TaskId taskId) {
     SCHED::Scratch &S = SCHED::ScratchFor(taskId);
     const int num   = LED_HB_NUM;
-    const int inc   = EE::Get(EE_TV_ON_BR_CL_INC);
+    const int inc   = 1 /* was EE_TV_ON_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS ignore this and compute their own dynamic step */;
     const int maxBr = LED::HB_GetBaseBr();
     const int minBr = (maxBr * 40) / 100;
 
@@ -177,7 +177,7 @@ void T_EFFECT_HB_4_TravelingShadow(SCHED::TaskId taskId) {
 void T_EFFECT_HB_5_ExpandingRaindrops(SCHED::TaskId taskId) {
     SCHED::Scratch &S = SCHED::ScratchFor(taskId);
     const int num   = LED_HB_NUM;
-    const int inc   = EE::Get(EE_TV_ON_BR_CL_INC);
+    const int inc   = 1 /* was EE_TV_ON_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS ignore this and compute their own dynamic step */;
     const int maxBr = LED::HB_GetBaseBr();
 
     if (S.paramA == 0) {
@@ -299,7 +299,7 @@ void T_EFFECT_HB_7_ShootingStarRandom(SCHED::TaskId taskId) {
 void T_EFFECT_HB_8_RandomSparklingPop(SCHED::TaskId taskId) {
     SCHED::Scratch &S = SCHED::ScratchFor(taskId);
     const int num     = LED_HB_NUM;
-    const int inc     = EE::Get(EE_TV_ON_BR_CL_INC);
+    const int inc     = 1 /* was EE_TV_ON_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS ignore this and compute their own dynamic step */;
     const int baseLux = LED::HB_GetBaseBr();
 
     if (S.paramA == 0) {

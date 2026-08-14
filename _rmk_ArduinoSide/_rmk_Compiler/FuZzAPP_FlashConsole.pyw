@@ -871,6 +871,13 @@ class FlashConsole:
         first), so multi-line dumps like the telnet help banner stay in-column
         instead of trailing off with raw, unprefixed text.
         """
+        # Only keep auto-scrolling while the user is already at (or very near)
+        # the bottom - if they've scrolled up to read something, a fresh line
+        # arriving shouldn't yank the view back down out from under them.
+        # Captured before the insert since inserting new lines shifts the
+        # fraction yview() would report afterward.
+        was_at_bottom = text_widget.yview()[1] >= 0.999
+
         info = self._TAG_INFO.get(tag)
         color_tag = info[1] if info else None
         tag_field = info[0].ljust(self._TAG_COL_WIDTH) + ' ' if info else ''
@@ -912,8 +919,9 @@ class FlashConsole:
                 # Tag coloring failed, but the line was already inserted
                 pass
 
-        text_widget.see(tk.END)
-        
+        if was_at_bottom:
+            text_widget.see(tk.END)
+
     def _make_build_callback(self):
         """Build a callback for ArduinoCompiler ops (compile/flash/flash_ota).
         These run on a worker thread, so every UI touch is marshaled onto the

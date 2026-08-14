@@ -2195,7 +2195,12 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(padH, padV, padH, padV);
-        root.setBackgroundColor(ThemeManager.getColor(this, R.color.dbgflag_row_bg));
+        float rootCornerRadius = 16 * getResources().getDisplayMetrics().density;
+        android.graphics.drawable.GradientDrawable rootBg = new android.graphics.drawable.GradientDrawable();
+        rootBg.setColor(ThemeManager.getColor(this, R.color.dbgflag_row_bg));
+        rootBg.setCornerRadius(rootCornerRadius);
+        root.setBackground(rootBg);
+        root.setClipToOutline(true);
 
         TextView title = new TextView(this);
         title.setText("LOG FLAGS");
@@ -2272,8 +2277,8 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         alert.show();
 
         int w = (int) (getResources().getDisplayMetrics().widthPixels * 0.86);
-        int h = (int) (getResources().getDisplayMetrics().heightPixels * 0.7);
-        alert.getWindow().setLayout(w, h);
+        alert.getWindow().setLayout(w, android.view.WindowManager.LayoutParams.WRAP_CONTENT);
+        alert.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
 
         DATAs.sendDebugFlagsQuery();
     }

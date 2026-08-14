@@ -109,20 +109,23 @@ var ResultView = (function () {
     container.appendChild(wrap);
   }
 
-  // TELEM_COLOR_SYNC's "raw" payload: repeated FILL(0x01,start,count,r,g,b)
-  // or SETN(0x02,count,{idx,r,g,b}xN) records - see 01_PROTOCOL.md SS3.
+  // TELEM_COLOR_SYNC's "raw" payload: repeated FILL(0xF0,start,count,r,g,b)
+  // or SETN(0xF1,count,{idx,r,g,b}xN) records - matches AppLink.cpp's
+  // LK_OP_FILL/LK_OP_SETN (0x01/0x02 was this project's protocol_table.json
+  // documentation, stale relative to what the firmware actually sends -
+  // see its "unknown op 0x01" style failures before this fix).
   function parseColorSync(payload) {
     var pos = 0, fills = 0, pixels = 0, records = [];
     function b(i) { return payload.charCodeAt(i) & 0xFF; }
     while (pos < payload.length) {
       var op = b(pos);
-      if (op === 0x01) {
+      if (op === 0xF0) {
         if (pos + 6 > payload.length) { records.push({ kind: 'error', text: 'truncated FILL' }); break; }
         var start = b(pos + 1), count = b(pos + 2), rr = b(pos + 3), gg = b(pos + 4), bb = b(pos + 5);
         fills++; pixels += count;
         records.push({ kind: 'fill', start: start, end: start + count - 1, count: count, hex: hexb(rr, 2) + hexb(gg, 2) + hexb(bb, 2) });
         pos += 6;
-      } else if (op === 0x02) {
+      } else if (op === 0xF1) {
         if (pos + 2 > payload.length) { records.push({ kind: 'error', text: 'truncated SETN' }); break; }
         var cnt = b(pos + 1), end = pos + 2 + cnt * 4;
         if (end > payload.length) { records.push({ kind: 'error', text: 'truncated SETN (' + cnt + ' LEDs)' }); break; }

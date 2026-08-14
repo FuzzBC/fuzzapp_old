@@ -99,7 +99,7 @@ void setLux(int newLux) {
             // untouched and unthrottled.
             SCHED::KillAllUnlocked();
             SCHED::AddTask("LISENS_Change_UDPRAW", "T_UDPRAW_SET_COLOR", UDPRAW::T_UDPRAW_SET_COLOR,
-                          SCHED::Unit::MS, EE::Get(EE_UDPRAW_BR_CL_DEL), 0, false);
+                          SCHED::Unit::MS, SMOOTH_CHANGE_TICK_MS, 0, false);
         } else if (TV::State.Status) {
             if (TV::State.Transitioning) {
                 // T_EFFECT_TV_ON/_OFF is still running (most commonly right
@@ -114,7 +114,7 @@ void setLux(int newLux) {
             } else {
                 SCHED::KillAllUnlocked();
                 SCHED::AddTask("LISENS_Change_TV", "T_LUX_BR_CHANGE", LED::T_LUX_BR_CHANGE,
-                              SCHED::Unit::MS, EE::Get(EE_TV_ON_BR_CL_DEL), 0, false);
+                              SCHED::Unit::MS, SMOOTH_CHANGE_TICK_MS, 0, false);
             }
         } else if (MOTION::State.Status == motCOM || MOTION::State.Status == motBED || MOTION::State.Status == motAUTOOFF) {
             // Lit-and-holding only. Only fires while MOTION::State.Transitioning
@@ -133,7 +133,7 @@ void setLux(int newLux) {
                 // (confirmed live: motion stuck lit).
             } else {
                 SCHED::AddTask("LISENS_Change_MOTION", "T_MOTION_LUX_BR_CHANGE", MOTION::T_MOTION_LUX_BR_CHANGE,
-                              SCHED::Unit::MS, EE::Get(EE_MOTION_BR_CL_DEL), 0, false);
+                              SCHED::Unit::MS, SMOOTH_CHANGE_TICK_MS, 0, false);
             }
         }
     }

@@ -96,11 +96,34 @@ void RunTasks(uint32_t now) {
 
         bool oneShot = s.oneShot;
         TaskFunc fn = s.fn;
+        uint32_t drift = now - s.dueAt;   // how late this tick fired vs its due time
         if (!oneShot) s.dueAt = now + s.intervalMs;   // re-arm before calling - fn may kill/re-add itself
+
+        // Per-tick trace, off by default (Verbose only) - fires once per
+        // due task per RunTasks() pass, i.e. every scheduler tick for
+        // every active interval task in the system.
+        DLOGV_TASK("run id=[%d] name=[%s] oneShot=[%d] drift=[%lu] ms", (int)i, s.name ? s.name : "?", (int)oneShot, (unsigned long)drift);
 
         if (fn) fn(i);
 
         if (oneShot && g_slots[i].active && g_slots[i].fn == fn) KillId(i);  // still us - fn didn't already self-kill/replace
+    }
+}
+
+/** Full active-task dump for DIAG_HEALTH's TASK category - one line per
+    currently active slot (id, name, locked/oneShot, interval, time until
+    next run). On-demand only (not gated behind DBG_TASK), same as every
+    other diag*() dump in AppLink.cpp. */
+void DumpActive() {
+    uint32_t now = millis();
+    for (TaskId i = 0; i < MAX_TASKS; i++) {
+        TaskSlot &s = g_slots[i];
+        if (!s.active) continue;
+        int32_t dueIn = (int32_t)(s.dueAt - now);
+        APP::termMsgLog(APP_LOG_INF, APP_SRC_TASK, "APP", "DiagTask",
+            "id=[%d] name=[%s] locked=[%d] oneShot=[%d] interval=[%lu]ms dueIn=[%ld]ms",
+            (int)i, s.name ? s.name : "?", (int)s.locked, (int)s.oneShot,
+            (unsigned long)s.intervalMs, (long)dueIn);
     }
 }
 

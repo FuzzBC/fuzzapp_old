@@ -23,6 +23,10 @@ namespace APP {
 
 using namespace Proto;
 
+// SMOOTH_CHANGE_TICK_MS is defined in Globals.h - shared with Tv.cpp/
+// Led.cpp/Lisens.cpp, all of which used to read the same purpose-specific
+// EE_TV_ON/OFF_BR_CL_DEL settings for their own animation tasks.
+
 // -- dirty-gated telemetry caches (mirrors the original's _tx*_ group) ------
 static int      _txS_tv = -1, _txS_mo = -1, _txS_ur = -1, _txS_am = -1, _txS_ds = -1;
 static int      _txH_tp = -1, _txH_hu = -1;
@@ -305,6 +309,8 @@ static void flushColorSync(bool force) {
     }
 
     if (n == 0) { if (!force) State.ColorSyncPending = force; return; }
+
+    DLOGV_APP("color sync flush [%d] bytes, overflow=[%d], force=[%d]", n, (int)overflow, (int)force);
 
     sendTelemetry(Opcode::TELEM_COLOR_SYNC, buf, (size_t)n);
     State.ColorSyncLast = TimeNow;
@@ -802,7 +808,7 @@ static AckResult applyAmbientMode(bool on) {
         MOTION::State.Status = motOFF;
         LED::setRandomColor(false);
 
-        SCHED::Scratch &S = SCHED::ScratchFor(SCHED::AddTask("APP_AmbientMode", "T_AMBIENT_MODE_ON", LED::T_AMBIENT_MODE_ON, SCHED::Unit::MS, EE::Get(EE_OTHER_BR_CL_DEL), 0, false));
+        SCHED::Scratch &S = SCHED::ScratchFor(SCHED::AddTask("APP_AmbientMode", "T_AMBIENT_MODE_ON", LED::T_AMBIENT_MODE_ON, SCHED::Unit::MS, SMOOTH_CHANGE_TICK_MS, 0, false));
         S.phase = 1;
 
         uint16_t sumR = 0, sumG = 0, sumB = 0, litCount = 0;
@@ -877,7 +883,7 @@ static void handleLedSetColor(const uint8_t *payload, size_t len) {
     LED::setRandomColor(false);
     LED::setColorToSelected(p.r, p.g, p.b);
 
-    SCHED::Scratch &S = SCHED::ScratchFor(SCHED::AddTask("ChangeColor", "T_SMOOTH_CHANGE", LED::T_SMOOTH_CHANGE, SCHED::Unit::MS, EE::Get(EE_TV_ON_BR_CL_DEL), 20, false));
+    SCHED::Scratch &S = SCHED::ScratchFor(SCHED::AddTask("ChangeColor", "T_SMOOTH_CHANGE", LED::T_SMOOTH_CHANGE, SCHED::Unit::MS, SMOOTH_CHANGE_TICK_MS, 20, false));
     S.paramA = 0;   // colour mode
 
     if (EE::Get(EE_HB_DUAL_COLOR) != 0) {
@@ -920,10 +926,10 @@ static void handleLedSetDualColor(const uint8_t *payload, size_t len) {
     DIF::PushLiveIfActive(&dualOverride);
 
     if (p.shake) {
-        SCHED::Scratch &S = SCHED::ScratchFor(SCHED::AddTask("ChangeDualColor", "T_SHAKE_DUAL_COLOR", LED::T_SHAKE_DUAL_COLOR, SCHED::Unit::MS, EE::Get(EE_TV_ON_BR_CL_DEL), 0, false));
+        SCHED::Scratch &S = SCHED::ScratchFor(SCHED::AddTask("ChangeDualColor", "T_SHAKE_DUAL_COLOR", LED::T_SHAKE_DUAL_COLOR, SCHED::Unit::MS, SMOOTH_CHANGE_TICK_MS, 0, false));
         S.phase = 1; S.paramA = 0; S.paramB = 0;
     } else {
-        SCHED::Scratch &S = SCHED::ScratchFor(SCHED::AddTask("ChangeDualColor", "T_DUAL_COLOR", LED::T_DUAL_COLOR, SCHED::Unit::MS, EE::Get(EE_TV_ON_BR_CL_DEL), 0, false));
+        SCHED::Scratch &S = SCHED::ScratchFor(SCHED::AddTask("ChangeDualColor", "T_DUAL_COLOR", LED::T_DUAL_COLOR, SCHED::Unit::MS, SMOOTH_CHANGE_TICK_MS, 0, false));
         S.phase = 1;
     }
 }
@@ -970,7 +976,7 @@ static void handleLedSetBrightness(const uint8_t *payload, size_t len) {
 
     LED::setBrightnessToSelected(br);
 
-    SCHED::Scratch &S = SCHED::ScratchFor(SCHED::AddTask("ChangeBrightness", "T_SMOOTH_CHANGE", LED::T_SMOOTH_CHANGE, SCHED::Unit::MS, EE::Get(EE_TV_ON_BR_CL_DEL), 50, false));
+    SCHED::Scratch &S = SCHED::ScratchFor(SCHED::AddTask("ChangeBrightness", "T_SMOOTH_CHANGE", LED::T_SMOOTH_CHANGE, SCHED::Unit::MS, SMOOTH_CHANGE_TICK_MS, 50, false));
     S.paramA = 1;   // brightness mode
 
     MOTION::State.Status = motOFF;
@@ -1030,6 +1036,7 @@ enum DiagCategory {
     DIAG_CAT_MOTION  = 3,
     DIAG_CAT_TV      = 4,
     DIAG_CAT_TASK    = 5,
+    DIAG_CAT_EEPROM  = 6,
 };
 
 static void diagHealth() {
@@ -1066,12 +1073,51 @@ static void diagNetwork() {
     }
 }
 
+static const char* diagLedZoneName(int i) {
+    if (i < LED_START_I_COM)  return "TV";
+    if (i < LED_START_I_UCOM) return "COM";
+    if (i < LED_START_I_BED)  return "UCOM";
+    if (i < LED_START_I_LAMP) return "BED";
+    if (i < LED_START_I_HB)   return "LAMP";
+    return "HB";
+}
+
+/** Full per-pixel colour dump, run-length compressed (consecutive same-zone
+    pixels sharing an exact colour collapse to one line) so a solid-colour
+    strip prints as a handful of lines instead of LED_NUM_TOTAL of them -
+    same compression idea as flushColorSync()'s FILL records, just as
+    human-readable text instead of the wire encoding. */
+static void diagLedColors() {
+    int i = 0;
+    while (i < LED_NUM_TOTAL) {
+        const CRGB c = LED::State.CurrentColor[i];
+        const char *zone = diagLedZoneName(i);
+        int run = 1;
+        while (i + run < LED_NUM_TOTAL
+               && diagLedZoneName(i + run) == zone
+               && LED::State.CurrentColor[i + run].r == c.r
+               && LED::State.CurrentColor[i + run].g == c.g
+               && LED::State.CurrentColor[i + run].b == c.b) {
+            run++;
+        }
+        if (run > 1) {
+            termMsgLog(APP_LOG_INF, APP_SRC_LED, "APP", "DiagLed", "  [%d-%d] %s x%d = (%d,%d,%d) br=[%d]",
+                i, i + run - 1, zone, run, c.r, c.g, c.b, LED::State.CurrentBrightness[i]);
+        } else {
+            termMsgLog(APP_LOG_INF, APP_SRC_LED, "APP", "DiagLed", "  [%d] %s = (%d,%d,%d) br=[%d]",
+                i, zone, c.r, c.g, c.b, LED::State.CurrentBrightness[i]);
+        }
+        i += run;
+    }
+}
+
 static void diagLed() {
     termMsgLog(APP_LOG_INF, APP_SRC_LED, "APP", "DiagLed", "==== LED ====");
     termMsgLog(APP_LOG_INF, APP_SRC_LED, "APP", "DiagLed", "Enabled [%s]", LED::State.Enabled ? "yes" : "no");
     termMsgLog(APP_LOG_INF, APP_SRC_LED, "APP", "DiagLed", "Strips TV:%d COM:%d UCOM:%d BED:%d LAMP:%d HB:%d total:%d",
         LED_TV_NUM, LED_COM_NUM, LED_UCOM_NUM, LED_BED_NUM, LED_LAMP_NUM, LED_HB_NUM, LED_NUM_TOTAL);
     termMsgLog(APP_LOG_INF, APP_SRC_UDPRAW, "APP", "DiagLed", "Ambilight [%s]", UDPRAW::State.Status ? "ON" : "OFF");
+    diagLedColors();
 }
 
 static void diagMotion() {
@@ -1092,6 +1138,23 @@ static void diagTask() {
     termMsgLog(APP_LOG_INF, APP_SRC_TASK, "APP", "DiagTask", "==== SCHEDULER ====");
     termMsgLog(APP_LOG_INF, APP_SRC_TASK, "APP", "DiagTask", "Active [%d] peak [%d] total created [%lu]",
         (int)SCHED::TaskCount(), (int)SCHED::MaxTaskCountEverSeen(), (unsigned long)SCHED::TotalTasksCreated());
+    SCHED::DumpActive();
+}
+
+/** Every EEPROM-backed setting, id/name/current-value - one line per entry,
+    via EE::getDefByIndex() (the same accessor Eeprom.cpp itself uses; the
+    raw EE_SETTINGS_TABLE array is file-scoped to Eeprom.cpp, not directly
+    reachable from here). EE::Get() reads the live in-RAM mirror, not a
+    fresh EEPROM read - same value the rest of the firmware is acting on. */
+static void diagEeprom() {
+    termMsgLog(APP_LOG_INF, APP_SRC_EE, "APP", "DiagEeprom", "==== EEPROM (%d settings) ====", EE_MEM_X);
+    termMsgLog(APP_LOG_INF, APP_SRC_EE, "APP", "DiagEeprom", "Save [%s]", (EE::State.tID != SCHED::TASK_ID_NONE) ? "PENDING" : "up to date");
+    for (int i = 0; i < EE_MEM_X; i++) {
+        const EE_SettingDef *def = EE::getDefByIndex((uint8_t)i);
+        if (!def) continue;
+        termMsgLog(APP_LOG_INF, APP_SRC_EE, "APP", "DiagEeprom", "  id=[%d] %-24s = %d%s",
+            (int)def->id, def->name, (int)EE::Get(def->id), def->type == EE_TYPE_ONOFF ? (EE::Get(def->id) ? " [ON]" : " [OFF]") : "");
+    }
 }
 
 /** Dispatches one fully-parsed frame. Sets g_ackResult (default OK) as its
@@ -1116,6 +1179,7 @@ static void dispatch(Opcode opcode, const uint8_t *payload, size_t len, uint8_t 
                 case DIAG_CAT_MOTION:  diagMotion();  break;
                 case DIAG_CAT_TV:      diagTv();      break;
                 case DIAG_CAT_TASK:    diagTask();    break;
+                case DIAG_CAT_EEPROM:  diagEeprom();  break;
                 default:                diagHealth(); break;
             }
             break;

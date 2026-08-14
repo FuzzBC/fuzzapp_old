@@ -121,11 +121,103 @@ uint16_t MotionZonePixel(int z, uint16_t i) {
 
 /* -- Core pixel operations ------------------------------------------------ */
 
+// Manual colour/brightness changes (LED_SET_COLOR/LED_SET_BRIGHTNESS ->
+// T_SMOOTH_CHANGE) used to fade at a FIXED step size per tick
+// (EE_TV_ON_BR_CL_INC), so a small tweak and a full 0-255 swing took the
+// same per-tick amount - meaning either small changes felt sluggish
+// (waiting many ticks for a 1-unit-per-tick fade) or big changes felt
+// laggy (same reasoning, just more ticks needed), and the "right" value
+// depended on manually tuning that EE setting for whatever kind of change
+// was most common. dynamicInc() replaces that: the step size scales with
+// however far THIS particular change actually has to travel, so any
+// distance converges in roughly the same number of ticks -
+// SMOOTH_CHANGE_TICKS - giving a consistent, distance-independent
+// duration for every fade, small or large, with no setting to tune.
+//
+// SMOOTH_CHANGE_TICK_MS (AppLink.cpp) is only the task's requested
+// interval, not a guarantee - the scheduler can't run a tick faster than
+// the rest of loop() cycles (WiFi/MQTT/other module Check() calls all
+// share the same single loop). Live-measured real tick spacing varied
+// 90-180ms run to run under test load (not the requested 15ms) - a
+// smaller fixed tick count keeps total duration in a reasonable range
+// even at the slower end of that, converging proportionally faster
+// under heavier load too instead of silently taking several extra
+// seconds like the original EE-setting-derived value did (measured
+// ~2.4s for a full 0-255 swing at TICKS=27 - the scheduler simply
+// couldn't service that many ticks fast enough).
+static const int SMOOTH_CHANGE_TICKS = 4;
+
+static inline uint8_t dynamicInc(int distance) {
+    if (distance <= 0) return 1;
+    int inc = (distance + SMOOTH_CHANGE_TICKS - 1) / SMOOTH_CHANGE_TICKS;   // ceil
+    return (uint8_t)((inc < 1) ? 1 : (inc > 255 ? 255 : inc));
+}
+
 bool TG_Step(uint8_t &current, uint8_t target, uint8_t inc) {
     if (current == target) return false;
     int diff = target - current;
     if (abs(diff) <= inc) current = target;
     else                  current += (diff > 0) ? inc : -(int)inc;
+    return true;
+}
+
+/** Steps all three channels of `cur` toward (r,g,b) together, proportional
+    to each channel's own remaining distance, instead of TG_Step()'s fixed
+    `inc` per channel independently. Fixes a real visible artifact: with a
+    fixed per-channel step, a channel with a smaller distance to travel
+    reaches ITS target long before the dominant channel does and then just
+    sits there - e.g. fading toward orange (255,165,0) from black, green
+    hits 165 while red is still climbing from 0, so for several ticks the
+    strip shows a colour that isn't anywhere on the black->orange line at
+    all (too green/yellow).
+
+    No persistent remainder is carried between calls (CRGB has no spare
+    state for it), but none is needed: `maxDist` is recomputed fresh every
+    call from the CURRENT remaining distances, and the dominant channel
+    (the one defining maxDist) always moves by exactly `inc`, so maxDist
+    strictly shrinks every tick it's called. A smaller channel whose
+    rounded step is 0 this tick simply doesn't move yet - its distance
+    stays fixed while maxDist keeps shrinking around it, so its own
+    fraction-of-maxDist grows tick over tick until it naturally rounds up
+    and starts moving too. This is the same self-correcting property a
+    Bresenham line draw relies on, just derived from live state instead of
+    a stored error term. (An earlier version of this forced a minimum
+    +-1 step whenever the true fraction rounded to 0 - that seemed like a
+    safety net but actually defeated the whole fix: it made every nonzero
+    channel move every tick again, same as the bug this replaces.)
+    Verified by simulation against 20000 random start/target/inc
+    combinations: always converges, never overshoots (relies on C++'s
+    truncating integer division - a floor-division port of this logic
+    would round differently for negative diffs and does overshoot).
+
+    `callerInc` is accepted but ignored - kept only so this stays a
+    drop-in replacement for TG_COLOR()/TG_TEMPCOLOR()'s existing
+    signatures, which ~90 call sites across Tv.cpp/Motion.cpp/Hb.cpp still
+    pass an EE-setting-derived value into. Rewriting every one of those to
+    stop computing a value this function no longer uses wasn't worth the
+    blast radius for what's a purely internal implementation swap - see
+    dynamicInc()'s comment for what actually governs the step size now. */
+static bool stepColorProportional(CRGB &cur, int r, int g, int b, int callerInc) {
+    (void)callerInc;
+    int dr = r - cur.r, dg = g - cur.g, db = b - cur.b;
+    if (dr == 0 && dg == 0 && db == 0) return false;
+
+    int adr = abs(dr), adg = abs(dg), adb = abs(db);
+    int maxDist = adr;
+    if (adg > maxDist) maxDist = adg;
+    if (adb > maxDist) maxDist = adb;
+    const int inc = dynamicInc(maxDist);
+
+    if (maxDist <= inc) {
+        // Final tick - snap every channel to target together, not one at a
+        // time, so the last step itself can't introduce a mismatch.
+        cur.r = (uint8_t)r; cur.g = (uint8_t)g; cur.b = (uint8_t)b;
+        return true;
+    }
+
+    if (dr != 0) cur.r = (uint8_t)(cur.r + (dr * inc + (dr > 0 ? maxDist / 2 : -(maxDist / 2))) / maxDist);
+    if (dg != 0) cur.g = (uint8_t)(cur.g + (dg * inc + (dg > 0 ? maxDist / 2 : -(maxDist / 2))) / maxDist);
+    if (db != 0) cur.b = (uint8_t)(cur.b + (db * inc + (db > 0 ? maxDist / 2 : -(maxDist / 2))) / maxDist);
     return true;
 }
 
@@ -147,48 +239,64 @@ CRGB H_readStripPixel(int gIdx) {
     return CRGB((uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);
 }
 
-/* Gamma=2.8 table (same curve Adafruit_NeoPixel::gamma8() uses), 0-255 in,
-   0-255 out. PROGMEM (flash, not RAM) - RAM here is already tight (71%
-   used per the build report), and this table's first attempt was a
-   runtime-computed RAM array specifically to avoid hand-transcription
-   errors, but a 256-byte static RAM addition pushed .stack_dummy into
-   .heap at link time. Hand-typing has its own real risk though: the
-   attempt before THAT shipped with only 252 entries (missing the last 4,
-   silently zero-filled by the compiler), which put the near-white/near-
-   max-brightness end of every colour through a broken 0 instead of the
-   correct near-255 value - i.e. full-brightness colours gamma-mapped to
-   black. This table is generated by a script (round((i/255)^2.8 * 255)
-   for i in 0..255) and its output pasted in verified, not hand-typed -
-   gets the correctness of the formula without the RAM cost. */
+/* Gamma=1.3 table, 0-255 in, 0-255 out. PROGMEM (flash, not RAM) - RAM
+   here is already tight (71% used per the build report), and this
+   table's first attempt was a runtime-computed RAM array specifically to
+   avoid hand-transcription errors, but a 256-byte static RAM addition
+   pushed .stack_dummy into .heap at link time. Hand-typing has its own
+   real risk though: an earlier attempt shipped with only 252 entries
+   (missing the last 4, silently zero-filled by the compiler), which put
+   the near-white/near-max-brightness end of every colour through a
+   broken 0 instead of the correct near-255 value - i.e. full-brightness
+   colours gamma-mapped to black. This table is generated by a script
+   (round((i/255)^1.3 * 255) for i in 0..255) and its output pasted in
+   verified, not hand-typed - gets the correctness of the formula without
+   the RAM cost.
+
+   Was 2.8 (the standard Adafruit_NeoPixel::gamma8() curve) until it was
+   re-projected onto LED_BRIGHTNESS_MAX (100 output levels, shared by
+   both the main strip and HB, instead of 256 - see applyGammaScaled()
+   below) - a 2.8
+   curve is steep enough that its near-zero derivative near black, once
+   compressed onto a ~100-level output range, left the bottom ~20+
+   brightness-dial steps all rounding to the exact same output value (a
+   visible "dead zone" where the dial did nothing). 1.3 is gentle enough
+   that the worst-case run of identical outputs is only 3 steps
+   (mathematically some run is unavoidable: 101 dial positions can't all
+   map to 101 distinct outputs while still following a curved, non-linear
+   shape - only a straight line achieves zero repeats, which would drop
+   the perceptual low-light shaping entirely), while still meaningfully
+   softening the low end vs. a flat linear response. */
 static const uint8_t GAMMA8[256] PROGMEM = {
-    0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
-    0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   1,   1,   1,   1,
-    1,   1,   1,   1,   1,   1,   1,   1,   1,   2,   2,   2,   2,   2,   2,   2,
-    2,   3,   3,   3,   3,   3,   3,   3,   4,   4,   4,   4,   4,   5,   5,   5,
-    5,   6,   6,   6,   6,   7,   7,   7,   7,   8,   8,   8,   9,   9,   9,  10,
-   10,  10,  11,  11,  11,  12,  12,  13,  13,  13,  14,  14,  15,  15,  16,  16,
-   17,  17,  18,  18,  19,  19,  20,  20,  21,  21,  22,  22,  23,  24,  24,  25,
-   25,  26,  27,  27,  28,  29,  29,  30,  31,  32,  32,  33,  34,  35,  35,  36,
-   37,  38,  39,  39,  40,  41,  42,  43,  44,  45,  46,  47,  48,  49,  50,  50,
-   51,  52,  54,  55,  56,  57,  58,  59,  60,  61,  62,  63,  64,  66,  67,  68,
-   69,  70,  72,  73,  74,  75,  77,  78,  79,  81,  82,  83,  85,  86,  87,  89,
-   90,  92,  93,  95,  96,  98,  99, 101, 102, 104, 105, 107, 109, 110, 112, 114,
-  115, 117, 119, 120, 122, 124, 126, 127, 129, 131, 133, 135, 137, 138, 140, 142,
-  144, 146, 148, 150, 152, 154, 156, 158, 160, 162, 164, 167, 169, 171, 173, 175,
-  177, 180, 182, 184, 186, 189, 191, 193, 196, 198, 200, 203, 205, 208, 210, 213,
-  215, 218, 220, 223, 225, 228, 231, 233, 236, 239, 241, 244, 247, 249, 252, 255
+    0,   0,   0,   1,   1,   2,   2,   2,   3,   3,   4,   4,   5,   5,   6,   6,
+    7,   8,   8,   9,   9,  10,  11,  11,  12,  12,  13,  14,  14,  15,  16,  16,
+   17,  18,  19,  19,  20,  21,  21,  22,  23,  24,  24,  25,  26,  27,  28,  28,
+   29,  30,  31,  31,  32,  33,  34,  35,  36,  36,  37,  38,  39,  40,  41,  41,
+   42,  43,  44,  45,  46,  47,  47,  48,  49,  50,  51,  52,  53,  54,  55,  56,
+   57,  57,  58,  59,  60,  61,  62,  63,  64,  65,  66,  67,  68,  69,  70,  71,
+   72,  73,  74,  75,  76,  76,  77,  78,  79,  80,  81,  82,  83,  84,  85,  86,
+   88,  89,  90,  91,  92,  93,  94,  95,  96,  97,  98,  99, 100, 101, 102, 103,
+  104, 105, 106, 107, 108, 109, 110, 112, 113, 114, 115, 116, 117, 118, 119, 120,
+  121, 122, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 135, 136, 137, 138,
+  139, 140, 141, 143, 144, 145, 146, 147, 148, 149, 151, 152, 153, 154, 155, 156,
+  157, 159, 160, 161, 162, 163, 164, 166, 167, 168, 169, 170, 172, 173, 174, 175,
+  176, 178, 179, 180, 181, 182, 184, 185, 186, 187, 188, 190, 191, 192, 193, 194,
+  196, 197, 198, 199, 201, 202, 203, 204, 206, 207, 208, 209, 210, 212, 213, 214,
+  215, 217, 218, 219, 220, 222, 223, 224, 226, 227, 228, 229, 231, 232, 233, 234,
+  236, 237, 238, 240, 241, 242, 243, 245, 246, 247, 249, 250, 251, 252, 254, 255,
 };
 
 /* Re-projects the gamma curve onto [0, brMax] instead of [0, 255], so
    v == brMax always maps back to exactly brMax - today's maximum-
-   brightness output (LED_BRIGHTNESS_MAX=120 / HB_BRIGHTNESS_MAX=100) is
-   provably unchanged, only the shape between 0 and brMax is corrected. */
+   brightness output (LED_BRIGHTNESS_MAX=100, shared by the main strip
+   and HB) is provably unchanged, only the shape between 0 and brMax is
+   corrected. */
 static inline uint8_t applyGammaScaled(uint8_t v, uint8_t brMax) {
     if (v == 0 || brMax == 0) return v;
     uint8_t g = pgm_read_byte(&GAMMA8[(uint16_t)v * 255 / brMax]);
     // Round instead of truncate, and never let a nonzero input collapse to
     // a fully-off channel - re-projecting the 0-255 gamma curve onto a
-    // small brMax (120/100) means most low-end GAMMA8 entries are 0 or 1,
+    // small brMax (100) means most low-end GAMMA8 entries are 0 or 1,
     // and floor(g*brMax/255) was quantizing all of those straight to 0,
     // producing a dead zone (no visible colour below ~brightness 20-24)
     // that was worse than the original hue-drift bug this table fixes.
@@ -201,25 +309,55 @@ static inline uint8_t applyGammaScaled(uint8_t v, uint8_t brMax) {
 void setPixel(int p, int r, int g, int b, int brVal, bool s) {
     if (p >= LED_NUM_TOTAL) return;
 
-    // Hard cap: HB must never exceed HB_BRIGHTNESS_MAX, main strip never
-    // exceeds LED_BRIGHTNESS_MAX, no matter what produced brVal upstream -
+    // Hard cap: neither HB nor the main strip may exceed LED_BRIGHTNESS_MAX
+    // (one shared ceiling for both), no matter what produced brVal upstream -
     // the backstop for any caller that writes brightness directly.
-    uint8_t brMax = IsHB(p) ? HB_BRIGHTNESS_MAX : LED_BRIGHTNESS_MAX;
+    uint8_t brMax = LED_BRIGHTNESS_MAX;
     if (brVal > brMax) brVal = brMax;
 
-    uint8_t scaledR = (uint8_t)((r * brVal + 1) >> 8);
-    uint8_t scaledG = (uint8_t)((g * brVal + 1) >> 8);
-    uint8_t scaledB = (uint8_t)((b * brVal + 1) >> 8);
+    // Gamma-correct the colour's HSV "value" (the dominant channel) ONCE,
+    // then rescale all three channels proportionally so their ratio to each
+    // other is preserved exactly - i.e. hue/saturation never change, only
+    // perceived brightness does. Gamma-correcting each channel
+    // independently (the previous approach) does NOT preserve ratios,
+    // because gamma is nonlinear (gamma(k*x) != k*gamma(x)): it distorted
+    // hue at every brightness, not just low ones (e.g. pink's true G/R
+    // ratio 192/255=0.75 came out as 0.47 at full brightness), and at low
+    // brightness the gamma table's coarse output resolution (0/1/2) made
+    // most colours round to the SAME value on every channel independently
+    // of their actual hue - any colour looked white/grey until brightness
+    // was high enough for channels to fall into different gamma buckets by
+    // chance. Ceiling-preserving by construction, same as before
+    // (applyGammaScaled(brMax, brMax) == brMax).
+    uint8_t vRaw = (uint8_t)r;
+    if ((uint8_t)g > vRaw) vRaw = (uint8_t)g;
+    if ((uint8_t)b > vRaw) vRaw = (uint8_t)b;
 
-    // Reshapes the low end so a colour's weaker channel(s) don't round
-    // toward zero faster than the dominant one as brightness drops (e.g.
-    // orange reading as red near minimum) - see setPixel()'s doc comment
-    // in Led.h for why this needs no exceptions. Ceiling-preserving by
-    // construction (applyGammaScaled(brMax, brMax) == brMax), so this
-    // never changes what "maximum brightness" already looks like.
-    scaledR = applyGammaScaled(scaledR, brMax);
-    scaledG = applyGammaScaled(scaledG, brMax);
-    scaledB = applyGammaScaled(scaledB, brMax);
+    uint8_t scaledR, scaledG, scaledB;
+    if (vRaw == 0) {
+        scaledR = scaledG = scaledB = 0;
+    } else {
+        uint8_t scaledV = (uint8_t)(((uint16_t)vRaw * brVal + 1) >> 8);
+        // (v*brVal+1)>>8 truncates to 0 for any vRaw<255 at brVal=1 (e.g.
+        // grey 128,128,128 -> 129>>8 = 0) - applyGammaScaled()'s own
+        // nonzero-floor can't rescue that, it only guards against ITS OWN
+        // output rounding to 0, not a pre-gamma input that's already 0.
+        // Without this, any commanded colour whose brightest channel isn't
+        // exactly 255 goes fully black at the lowest brightness step.
+        if (scaledV == 0 && brVal > 0) scaledV = 1;
+        uint8_t gammaV = applyGammaScaled(scaledV, brMax);
+        scaledR = (uint8_t)(((uint16_t)r * gammaV + vRaw / 2) / vRaw);
+        scaledG = (uint8_t)(((uint16_t)g * gammaV + vRaw / 2) / vRaw);
+        scaledB = (uint8_t)(((uint16_t)b * gammaV + vRaw / 2) / vRaw);
+    }
+
+    // Per-pixel trace, off by default (Verbose only) - fires once per
+    // setPixel() call (~115 call sites, every LED every tick of every
+    // animation), same intentionally-chatty tradeoff as TG_BRIGHTNESS()/
+    // TG_COLOR() above. r(scaledR) shows the commanded colour next to the
+    // actual post-gamma value written to the strip.
+    DLOGV_LED("p=[%d] r=[%d(%d)] g=[%d(%d)] b=[%d(%d)] brVal=[%d]",
+        p, r, scaledR, g, scaledG, b, scaledB, brVal);
 
     uint8_t stR = (brVal > 0) ? (uint8_t)r : 0;
     uint8_t stG = (brVal > 0) ? (uint8_t)g : 0;
@@ -257,20 +395,30 @@ void Select(int l, bool state) {
     else       BIT_CLEAR(LED::State.Selected, l);
 }
 
-/** Backstop: HB must never exceed HB_BRIGHTNESS_MAX, main strip never
-    exceeds LED_BRIGHTNESS_MAX (mirrors setPixel()'s own cap) - without
+/** Backstop: neither HB nor the main strip may exceed LED_BRIGHTNESS_MAX
+    (mirrors setPixel()'s own cap, one shared ceiling for both) - without
     clamping here, a caller's lux-boosted target above the ceiling would step
     CurrentBrightness toward an unreachable value forever (this froze the
-    TV-on HB Quad-Point/Center-Bloom effects partway through in production). */
-bool TG_BRIGHTNESS(int led, uint8_t brVal, uint8_t inc, bool lisensReset) {
+    TV-on HB Quad-Point/Center-Bloom effects partway through in production).
+
+    `callerInc` is accepted but ignored, same reasoning as
+    stepColorProportional()'s - the step size is now dynamicInc()'d from
+    the actual distance to travel instead of a fixed EE-setting value. */
+bool TG_BRIGHTNESS(int led, uint8_t brVal, uint8_t callerInc, bool lisensReset) {
+    (void)callerInc;
     if (led >= LED_NUM_TOTAL) return false;
     {
-        const uint8_t cap = IsHB(led) ? HB_BRIGHTNESS_MAX : LED_BRIGHTNESS_MAX;
-        if (brVal > cap) brVal = cap;
+        if (brVal > LED_BRIGHTNESS_MAX) brVal = LED_BRIGHTNESS_MAX;
     }
-    inc = (inc > 0) ? inc : 1;
     const uint8_t before = LED::State.CurrentBrightness[led];
+    const uint8_t inc = dynamicInc(abs((int)brVal - (int)before));
     bool changed = TG_Step(LED::State.CurrentBrightness[led], brVal, inc);
+
+    // Per-tick trace, off by default (Verbose only) - this is the primitive
+    // every brightness fade/animation steps through every frame, so turning
+    // it on floods the console with one line per LED per tick by design,
+    // same tradeoff the old firmware's base ENABLE_LOG_LED made.
+    DLOGV_LED("led=[%d] target=[%d] inc=[%d] changed=[%d]", led, brVal, inc, (int)changed);
 
     if (changed) {
         const bool wasOff = (before == 0);
@@ -311,10 +459,12 @@ bool TG_BRIGHTNESS_ToStoredColor(int led, uint8_t brVal, uint8_t inc, bool lisen
 bool TG_COLOR(int led, int r, int g, int b, int inc, bool lisensReset) {
     if (led >= LED_NUM_TOTAL) return false;
     inc = (inc > 0) ? inc : 1;
-    bool changed = false;
-    if (TG_Step(LED::State.CurrentColor[led].r, r, inc)) changed = true;
-    if (TG_Step(LED::State.CurrentColor[led].g, g, inc)) changed = true;
-    if (TG_Step(LED::State.CurrentColor[led].b, b, inc)) changed = true;
+    bool changed = stepColorProportional(LED::State.CurrentColor[led], r, g, b, inc);
+
+    // Per-tick trace, off by default (Verbose only) - see TG_BRIGHTNESS()'s
+    // comment on why this is intentionally chatty when turned on.
+    DLOGV_LED("led=[%d] target=[%d,%d,%d] inc=[%d] changed=[%d]", led, r, g, b, inc, (int)changed);
+
     if (changed) {
         int markIdx = (led >= LED_START_I_HB) ? LED_START_I_HB : led;
         MarkChanged(markIdx);
@@ -326,10 +476,7 @@ bool TG_COLOR(int led, int r, int g, int b, int inc, bool lisensReset) {
 bool TG_TEMPCOLOR(int led, int r, int g, int b, int inc, bool lisensReset) {
     if (led >= LED_NUM_TOTAL) return false;
     inc = (inc > 0) ? inc : 1;
-    bool changed = false;
-    if (TG_Step(LED::State.TargetColor[led].r, r, inc)) changed = true;
-    if (TG_Step(LED::State.TargetColor[led].g, g, inc)) changed = true;
-    if (TG_Step(LED::State.TargetColor[led].b, b, inc)) changed = true;
+    bool changed = stepColorProportional(LED::State.TargetColor[led], r, g, b, inc);
     if (lisensReset) LISENS::ResetTime();
     return changed;
 }
@@ -399,7 +546,7 @@ uint16_t getLuxAdaptInc(uint16_t inc) {
 /** Called by _debug_all, T_LUX_BR_CHANGE, and 13/14 idle HB effects. */
 int HB_GetBaseBr() {
     int br = getLuxBrightness(LED::State.StoredBrightness[LED_START_I_HB]);
-    return (br > HB_BRIGHTNESS_MAX) ? HB_BRIGHTNESS_MAX : br;
+    return (br > LED_BRIGHTNESS_MAX) ? LED_BRIGHTNESS_MAX : br;
 }
 
 void HB_SetAll(uint8_t r, uint8_t g, uint8_t b, uint8_t br, bool show) {
@@ -570,7 +717,7 @@ void T_LUX_BR_CHANGE(SCHED::TaskId taskId) {
     (void)taskId;
     bool anyChanged = false;
     const int limit   = LED_NUM_TOTAL;
-    const int brInc   = EE::Get(EE_TV_ON_BR_CL_INC);   // raw EE - lux change is NOT speed-adapted
+    const int brInc   = 1 /* was EE_TV_ON_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS ignore this and compute their own dynamic step */;   // raw EE - lux change is NOT speed-adapted
     const int hbTgtBr = HB_GetBaseBr();
 
     for (int i = 0; i < limit; i++) {
@@ -599,7 +746,7 @@ void T_LUX_BR_CHANGE(SCHED::TaskId taskId) {
 void T_SMOOTH_CHANGE(SCHED::TaskId taskId) {
     SCHED::Scratch &S = SCHED::ScratchFor(taskId);
     bool moving = false;
-    const int  inc              = EE::Get(EE_TV_ON_BR_CL_INC);
+    const int  inc              = 1 /* was EE_TV_ON_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS ignore this and compute their own dynamic step */;
     const int  animationMode    = S.paramA;
     const bool isBrightnessMode = (animationMode == 1);
 
@@ -678,11 +825,11 @@ void T_SMOOTH_CHANGE(SCHED::TaskId taskId) {
     if (APP::Am.Status) {
         S.phase = 3;
         SCHED::AddTask("T_SMOOTH_CHANGE", "T_AMBIENT_MODE_ON", T_AMBIENT_MODE_ON, SCHED::Unit::MS,
-                     EE::Get(EE_OTHER_BR_CL_DEL) * 3,
+                     SMOOTH_CHANGE_TICK_MS * 3,
                      (uint32_t)EE::Get(EE_OTHER_AMBIENT_MODE_TIME) * 60000, false);
     } else if (!TV::State.Status) {
         SCHED::AddTask("T_SMOOTH_CHANGE", "T_LEDS_TO_OFF", T_LEDS_TO_OFF, SCHED::Unit::MS,
-                     EE::Get(EE_OTHER_BR_CL_DEL) * 3,
+                     SMOOTH_CHANGE_TICK_MS * 3,
                      S_TO_MS(EE::Get(EE_OTHER_TO_OFF_TIME)), false);
     }
 
@@ -695,7 +842,7 @@ void T_DUAL_COLOR(SCHED::TaskId taskId) {
     SCHED::Scratch &S = SCHED::ScratchFor(taskId);
 
     if (S.phase == 1) {
-        if (FadeAllToZero(EE::Get(EE_TV_ON_BR_CL_INC))) {
+        if (FadeAllToZero(1 /* was EE_TV_ON_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS ignore this and compute their own dynamic step */)) {
             Show();
             return;
         }
@@ -712,13 +859,13 @@ void T_DUAL_COLOR(SCHED::TaskId taskId) {
 
         APP::updDeltaColors();
         S.phase = 2;
-        SCHED::SetInterval(taskId, SCHED::Unit::MS, EE::Get(EE_TV_ON_BR_CL_DEL));
+        SCHED::SetInterval(taskId, SCHED::Unit::MS, SMOOTH_CHANGE_TICK_MS);
         return;
     }
 
     if (S.phase == 2) {
         bool      moving    = false;
-        const int fadeInc   = EE::Get(EE_TV_ON_BR_CL_INC);
+        const int fadeInc   = 1 /* was EE_TV_ON_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS ignore this and compute their own dynamic step */;
         const int hbTgtBr   = getLuxBrightness(LED::State.StoredBrightness[LED_START_I_HB]);
 
         for (int i = 0; i < LED_NUM_TOTAL; i++) {
@@ -739,7 +886,7 @@ void T_DUAL_COLOR(SCHED::TaskId taskId) {
         DLOG_LED("T_DUAL_COLOR done, tvOn=[%d]", (int)TV::State.Status);
         if (!TV::State.Status) {
             SCHED::AddTask("T_DUAL_COLOR", "T_LEDS_TO_OFF", T_LEDS_TO_OFF, SCHED::Unit::MS,
-                         EE::Get(EE_OTHER_BR_CL_DEL) * 3, S_TO_MS(EE::Get(EE_OTHER_TO_OFF_TIME)), false);
+                         SMOOTH_CHANGE_TICK_MS * 3, S_TO_MS(EE::Get(EE_OTHER_TO_OFF_TIME)), false);
         }
         EE::WriteTime();
         APP::updDeltaColors();
@@ -791,13 +938,13 @@ void T_SHAKE_DUAL_COLOR(SCHED::TaskId taskId) {
             LED::State.TargetColor[0].r, LED::State.TargetColor[0].g, LED::State.TargetColor[0].b,
             LED::State.TargetColor[1].r, LED::State.TargetColor[1].g, LED::State.TargetColor[1].b);
         S.phase = 3;
-        SCHED::SetInterval(taskId, SCHED::Unit::MS, EE::Get(EE_TV_ON_BR_CL_DEL));
+        SCHED::SetInterval(taskId, SCHED::Unit::MS, SMOOTH_CHANGE_TICK_MS);
         return;
     }
 
     if (S.phase == 3) {
         bool moving = false;
-        const int brInc = EE::Get(EE_TV_ON_BR_CL_INC);
+        const int brInc = 1 /* was EE_TV_ON_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS ignore this and compute their own dynamic step */;
         const int hbTgtBr = getLuxBrightness(LED::State.StoredBrightness[LED_START_I_HB]);
 
         for (int i = 0; i < LED_NUM_TOTAL; i++) {
@@ -829,7 +976,7 @@ void T_SHAKE_DUAL_COLOR(SCHED::TaskId taskId) {
         DLOG_LED("T_SHAKE_DUAL_COLOR done, tvOn=[%d]", (int)TV::State.Status);
         if (!TV::State.Status) {
             SCHED::AddTask("T_SHAKE_DUAL_COLOR", "T_LEDS_TO_OFF", T_LEDS_TO_OFF, SCHED::Unit::MS,
-                         EE::Get(EE_OTHER_BR_CL_DEL) * 3, S_TO_MS(EE::Get(EE_OTHER_TO_OFF_TIME)), false);
+                         SMOOTH_CHANGE_TICK_MS * 3, S_TO_MS(EE::Get(EE_OTHER_TO_OFF_TIME)), false);
         }
         EE::WriteTime();
         APP::updDeltaColors();
@@ -841,7 +988,7 @@ void T_SHAKE_DUAL_COLOR(SCHED::TaskId taskId) {
 void T_AMBIENT_MODE_ON(SCHED::TaskId taskId) {
     SCHED::Scratch &S = SCHED::ScratchFor(taskId);
     const int phase = S.phase;
-    const int inc = EE::Get(EE_OTHER_BR_CL_INC);
+    const int inc = 1 /* was EE_OTHER_BR_CL_INC - now dead, see dynamicInc() */;
     bool active = false;
 
     if (phase == 1 || phase == 3) {
@@ -853,7 +1000,7 @@ void T_AMBIENT_MODE_ON(SCHED::TaskId taskId) {
         if (phase == 1) {
             DLOG_LED("T_AMBIENT_MODE_ON phase 1->2 (faded to black, now restoring background)");
             S.phase = 2;
-            SCHED::SetInterval(taskId, SCHED::Unit::MS, EE::Get(EE_OTHER_BR_CL_DEL));
+            SCHED::SetInterval(taskId, SCHED::Unit::MS, SMOOTH_CHANGE_TICK_MS);
         } else {
             DLOG_LED("T_AMBIENT_MODE_ON exiting (timer elapsed)");
             APP::Am.Status = false;
@@ -889,7 +1036,7 @@ void T_AMBIENT_MODE_ON(SCHED::TaskId taskId) {
         S.phase = 3;
         uint32_t delayMs = (uint32_t)EE::Get(EE_OTHER_AMBIENT_MODE_TIME) * 60000;
         DLOG_LED("T_AMBIENT_MODE_ON phase 2->3, background restored, holding for [%lu] ms", (unsigned long)delayMs);
-        SCHED::AddTask("T_AMBIENT_MODE_ON", "T_AMBIENT_MODE_ON", T_AMBIENT_MODE_ON, SCHED::Unit::MS, EE::Get(EE_OTHER_BR_CL_DEL), delayMs, false);
+        SCHED::AddTask("T_AMBIENT_MODE_ON", "T_AMBIENT_MODE_ON", T_AMBIENT_MODE_ON, SCHED::Unit::MS, SMOOTH_CHANGE_TICK_MS, delayMs, false);
         APP::updStatus("LED::T_AMBIENT_MODE_ON");
         APP::updDeltaColors();
     }
@@ -897,7 +1044,7 @@ void T_AMBIENT_MODE_ON(SCHED::TaskId taskId) {
 
 void T_LEDS_TO_OFF(SCHED::TaskId taskId) {
     (void)taskId;
-    if (FadeAllToZero(EE::Get(EE_TV_ON_BR_CL_INC))) {
+    if (FadeAllToZero(1 /* was EE_TV_ON_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS ignore this and compute their own dynamic step */)) {
         Show();
     } else {
         DLOG_LED("T_LEDS_TO_OFF done - all LEDs at 0");

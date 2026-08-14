@@ -117,6 +117,7 @@ void Write(SCHED::TaskId taskId) {
 
         if (!hasChanges) {
             SCHED::KillId(EE::State.tID);
+            EE::State.tID = SCHED::TASK_ID_NONE;   // else "save pending" reads true forever - KillId() deactivates the slot, doesn't clear our own copy of its id
             return;
         }
     }
@@ -242,6 +243,7 @@ void Write(SCHED::TaskId taskId) {
     // --- DONE ---
     DLOG_EE("chunked write cycle done, hadError=[%d]", (int)g_writeHadError);
     SCHED::KillId(EE::State.tID);
+    EE::State.tID = SCHED::TASK_ID_NONE;   // else "save pending" reads true forever
 
     // Clear all change flags - always, even on a partial failure, so a bad
     // byte doesn't get retried forever and starve the rest of the settings.
@@ -266,8 +268,8 @@ const EE_SettingDef EE_SETTINGS_TABLE[EE_MEM_X] PROGMEM = {
     { EE_MOTION_ON_TIME, "MOTION_ON_TIME", EE_TYPE_NUMERIC, 8 },
     { EE_UDPRAW_AMBILIGHT_BRIGHTNESS_MAX, "UDPRAW_AMBILIGHT_BR_MAX", EE_TYPE_NUMERIC, 9 },
     { EE_MOTION_RANDOM_COLOR, "MOTION_RANDOM_COLOR", EE_TYPE_ONOFF, 10 },
-    { EE_OTHER_BR_CL_DEL, "OTHER_BR_CL_DEL", EE_TYPE_NUMERIC, 11 },
-    { EE_OTHER_BR_CL_INC, "OTHER_BR_CL_INC", EE_TYPE_NUMERIC, 12 },
+    { 11, "(unused)", EE_TYPE_NUMERIC, 11 },   // was OTHER_BR_CL_DEL - see id 23's comment below
+    { 12, "(unused)", EE_TYPE_NUMERIC, 12 },   // was OTHER_BR_CL_INC
     { EE_OTHER_BRIGHTNESS_AUTO, "OTHER_BRIGHTNESS_AUTO", EE_TYPE_ONOFF, 13 },
     { EE_OTHER_TO_OFF_TIME, "OTHER_TO_OFF_TIME", EE_TYPE_NUMERIC, 14 },
     { EE_TV_RANDOM_COLOR_START, "TV_RANDOM_COLOR_START", EE_TYPE_NUMERIC, 15 },
@@ -278,14 +280,21 @@ const EE_SettingDef EE_SETTINGS_TABLE[EE_MEM_X] PROGMEM = {
     { EE_MOTION_ON_EFF, "MOTION_ON_EFFECT", EE_TYPE_NUMERIC, 20 },
     { EE_OTHER_AMBIENT_MODE_TIME, "OTHER_AMBIENT_MODE_TIME", EE_TYPE_NUMERIC, 21 },
     { EE_OTHER_LED_FPS, "OTHER_LED_FPS", EE_TYPE_NUMERIC, 22 },
-    { EE_TV_ON_BR_CL_DEL, "TV_ON_BR_CL_DEL", EE_TYPE_NUMERIC, 23 },
-    { EE_TV_ON_BR_CL_INC, "TV_ON_BR_CL_INC", EE_TYPE_NUMERIC, 24 },
-    { EE_TV_OFF_BR_CL_DEL, "TV_OFF_BR_CL_DEL", EE_TYPE_NUMERIC, 25 },
-    { EE_TV_OFF_BR_CL_INC, "TV_OFF_BR_CL_INC", EE_TYPE_NUMERIC, 26 },
-    { EE_MOTION_BR_CL_DEL, "MOTION_BR_CL_DEL", EE_TYPE_NUMERIC, 27 },
-    { EE_MOTION_BR_CL_INC, "MOTION_BR_CL_INC", EE_TYPE_NUMERIC, 28 },
-    { EE_UDPRAW_BR_CL_DEL, "UDPRAW_BR_CL_DEL", EE_TYPE_NUMERIC, 29 },
-    { EE_UDPRAW_BR_CL_INC, "UDPRAW_BR_CL_INC", EE_TYPE_NUMERIC, 30 },
+    // ids 23-26 (was TV_ON/OFF_BR_CL_DEL/INC), 27-28 (was MOTION_BR_CL_DEL/
+    // INC), 29-30 (was UDPRAW_BR_CL_DEL/INC) - kept as positional
+    // placeholders, not removed: this table is dense and index-aligned
+    // (getDefByIndex() returns EE_SETTINGS_TABLE[index] directly), so
+    // deleting an entry would shift every later id out of alignment with
+    // its own byte in EE_SET[]/EEPROM. Led.cpp's dynamicInc() + the shared
+    // SMOOTH_CHANGE_TICK_MS constant replaced what all of these drove.
+    { 23, "(unused)", EE_TYPE_NUMERIC, 23 },
+    { 24, "(unused)", EE_TYPE_NUMERIC, 24 },
+    { 25, "(unused)", EE_TYPE_NUMERIC, 25 },
+    { 26, "(unused)", EE_TYPE_NUMERIC, 26 },
+    { 27, "(unused)", EE_TYPE_NUMERIC, 27 },
+    { 28, "(unused)", EE_TYPE_NUMERIC, 28 },
+    { 29, "(unused)", EE_TYPE_NUMERIC, 29 },
+    { 30, "(unused)", EE_TYPE_NUMERIC, 30 },
     { EE_HB_DUAL_COLOR, "HB_DUAL_COLOR", EE_TYPE_ONOFF, 31 },
     { EE_HB_EFFECT, "HB_EFFECT", EE_TYPE_NUMERIC, 32 },
     { EE_HB_EFFECT_SPEED, "HB_EFFECT_SPEED", EE_TYPE_NUMERIC, 33 },

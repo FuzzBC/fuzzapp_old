@@ -5,7 +5,7 @@
 // GENERATED banner and gen_protocol.py). Mirrors rmk_testmode.py's
 // build_frame()/parse_frame() byte for byte - keep the two in lockstep by
 // hand if either changes; there's no single generator for this piece yet
-// (see _rmk_docs/01_PROTOCOL.md SS8 for the long-term plan).
+// (see 01_PROTOCOL.md SS8 for the long-term plan, in this same folder).
 #include "protocol_opcodes.h"
 
 namespace Proto {

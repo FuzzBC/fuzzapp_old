@@ -69,5 +69,6 @@ uint8_t MaxTaskCountEverSeen();
 uint32_t TotalTasksCreated();
 TaskId TaskIdAt(uint8_t slot);
 const char* TaskName(TaskId id);
+void DumpActive();   // one termMsgLog line per active task - see AppLink.cpp's diagTask()
 
 } // namespace SCHED

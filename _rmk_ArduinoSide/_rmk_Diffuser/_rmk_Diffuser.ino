@@ -1,5 +1,5 @@
 // _rmk_Diffuser.ino
-// WeMos D1 Mini - WiFi + OTA + UDP (binary, see _rmk_docs/01_PROTOCOL.md) +
+// WeMos D1 Mini - WiFi + OTA + UDP (binary, see _rmk_Shared/01_PROTOCOL.md) +
 // Telnet + diffuser virtual buttons. Clean-room rewrite of
 // _ArduinoSide/_FuZzAPP_Diffuser - see _rmk_docs/00_PLAN.md for the target
 // architecture and _rmk_docs/02_REGRESSION.md SS B for the behaviour this

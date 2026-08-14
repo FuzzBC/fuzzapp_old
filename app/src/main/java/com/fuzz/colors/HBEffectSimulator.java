@@ -72,6 +72,16 @@ public class HBEffectSimulator {
     private static final int REDRAW_EVERY_N_TICKS = 5;
     private static final long REDRAW_EVERY_MS = 300;
 
+    /** Fixed stand-in for the firmware's SMOOTH_CHANGE_TICK_MS/dynamicInc()
+        (Led.cpp) - this simulator is a local, self-contained preview that
+        never talks to real hardware, so it never needed the settings
+        (ids 23/24, TV ON # BR/CL DELAY/INCREMENTAL) it used to read; those
+        are gone now that the firmware computes both dynamically instead of
+        reading a fixed EE value. Kept at their old default values (15ms /
+        4) so the preview's look/feel is unchanged. */
+    private static final int TV_ON_STEP_DELAY_MS = 15;
+    private static final int TV_ON_STEP_INC = 4;
+
     /** effectKind sentinel for the motion+random local pattern (see class-level note). */
     private static final int EFFECT_KIND_MOTION_RANDOM = -2;
 
@@ -369,7 +379,7 @@ public class HBEffectSimulator {
             startIdleLoop(); // firmware hands off to HB::StartEffect() once the TV-on sequence completes
             return;
         }
-        int delay = SET.getTvOnBrClDelayValue();
+        int delay = TV_ON_STEP_DELAY_MS;
         handler.postDelayed(() -> tvOnStep(hbEff), Math.max(1, delay));
     }
 
@@ -419,7 +429,7 @@ public class HBEffectSimulator {
     }
 
     private int stepRandomFade() {
-        int inc = SET.getTvOnBrClIncValue();
+        int inc = TV_ON_STEP_INC;
         if (taskParamA == 0) {
             taskParamA = 1; taskParamB = 0;
             int wide = rndBetween(3, 26);
@@ -446,7 +456,7 @@ public class HBEffectSimulator {
     }
 
     private int stepTravelingShadow() {
-        int inc = SET.getTvOnBrClIncValue();
+        int inc = TV_ON_STEP_INC;
         int minBr = (BASE_BR * 40) / 100;
         if (taskParamA == 0) {
             taskParamA = 1;
@@ -468,7 +478,7 @@ public class HBEffectSimulator {
     }
 
     private int stepExpandingRaindrops() {
-        int inc = SET.getTvOnBrClIncValue();
+        int inc = TV_ON_STEP_INC;
         if (taskParamA == 0) {
             taskPhase = rndBetween(0, NUM);
             taskParamB = 0;
@@ -528,7 +538,7 @@ public class HBEffectSimulator {
     }
 
     private int stepSparklingPop() {
-        int inc = SET.getTvOnBrClIncValue();
+        int inc = TV_ON_STEP_INC;
         if (taskParamA == 0) {
             taskPhase = rndBetween(0, NUM);
             taskParamB = rndBetween(0, 7);
@@ -624,14 +634,14 @@ public class HBEffectSimulator {
     // ==================================================================
 
     private boolean stepFadeOn() {
-        int inc = SET.getTvOnBrClIncValue();
+        int inc = TV_ON_STEP_INC;
         boolean busy = false;
         for (int i = 0; i < NUM; i++) if (stepBr(i, BASE_BR, inc)) busy = true;
         return !busy;
     }
 
     private boolean stepCenterBloom() {
-        int inc = SET.getTvOnBrClIncValue();
+        int inc = TV_ON_STEP_INC;
         if (hbPhase == 1) {
             if (hbParamA < HALF) {
                 int idxL = HALF - 1 - (int) hbParamA;
@@ -652,7 +662,7 @@ public class HBEffectSimulator {
     }
 
     private boolean stepLinearSweep() {
-        int inc = SET.getTvOnBrClIncValue();
+        int inc = TV_ON_STEP_INC;
         if (hbPhase == 1) {
             if (hbParamA < NUM) hbParamA++;
             boolean active = false;
@@ -666,7 +676,7 @@ public class HBEffectSimulator {
     }
 
     private boolean stepQuadPoint() {
-        int inc = SET.getTvOnBrClIncValue();
+        int inc = TV_ON_STEP_INC;
         int segment = NUM >> 2;
         int reach = segment >> 1;
         int p1 = segment * 0 + segment / 2, p2 = segment + segment / 2,

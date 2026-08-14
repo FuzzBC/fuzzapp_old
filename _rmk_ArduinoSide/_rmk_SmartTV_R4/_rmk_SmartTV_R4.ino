@@ -4,7 +4,7 @@
 /* ------------------------------------------------------------------------ */
 /*
  * Clean-room rewrite of _ArduinoSide/_FuZzAPP_SmartTV_R4 -- see
- * _rmk_docs/00_PLAN.md for the full rebuild plan and _rmk_docs/01_PROTOCOL.md
+ * _rmk_docs/00_PLAN.md for the full rebuild plan and _rmk_Shared/01_PROTOCOL.md
  * for the binary wire protocol this firmware now speaks on both links.
  * setup()/loop() just wire together each module's own Setup()/Loop() -
  * all real behaviour lives in src/*.

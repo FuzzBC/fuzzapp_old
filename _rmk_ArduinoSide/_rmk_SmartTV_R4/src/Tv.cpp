@@ -70,7 +70,7 @@ void T_EFFECT_TV_ON(SCHED::TaskId taskId) {
     SCHED::Scratch &S = SCHED::ScratchFor(taskId);
 
     if (S.phase == 0) {
-        const int increment = LED::getLuxAdaptInc(EE::Get(EE_TV_ON_BR_CL_INC));
+        const int increment = LED::getLuxAdaptInc(1 /* was EE_TV_ON_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS ignore this and compute their own dynamic step */);
         bool anyChanged = LED::FadeAllToZero(increment);
 
         if (anyChanged) {
@@ -79,7 +79,7 @@ void T_EFFECT_TV_ON(SCHED::TaskId taskId) {
             S.phase = 1; S.paramA = 0; S.paramB = 0;
             HB::State.Phase = 1; HB::State.ParamA = 0;
 
-            SCHED::SetInterval(taskId, SCHED::Unit::MS, LED::getLuxAdaptDelay(EE::Get(EE_TV_ON_BR_CL_DEL)));
+            SCHED::SetInterval(taskId, SCHED::Unit::MS, LED::getLuxAdaptDelay(SMOOTH_CHANGE_TICK_MS));
             APP::updDeltaColors();
         }
         return;
@@ -92,6 +92,14 @@ void T_EFFECT_TV_ON(SCHED::TaskId taskId) {
         if (tvEffIdx == 6) S.paramB = 0;
         else if (tvEffIdx == 7) S.paramB = 1;
         else if (tvEffIdx == 8) S.paramB = 220;
+
+        // Per-tick trace, off by default (Verbose only) - the 18 individual
+        // TV_ON/TV_OFF sub-effect handlers have no logging of their own
+        // (would mean instrumenting each one nearly identically), so this
+        // dispatcher-level line is what actually shows an effect stepping
+        // tick by tick - phase/paramA/paramB is enough to see it progress,
+        // and LED::setPixel()'s own DLOGV_LED shows what each tick wrote.
+        DLOGV_TV("tick tvEff=[%d] phase=[%d] paramA=[%d] paramB=[%d]", tvEffIdx, S.phase, S.paramA, S.paramB);
 
         TV_ON_HANDLERS[tvEffIdx](taskId);
     }
@@ -120,7 +128,7 @@ void T_EFFECT_TV_ON(SCHED::TaskId taskId) {
 void T_EFFECT_TV_ON_Default(SCHED::TaskId tID) {
     SCHED::Scratch &S = SCHED::ScratchFor(tID);
     bool LedChanged = false;
-    const uint8_t inc = LED::getLuxAdaptInc(EE::Get(EE_TV_ON_BR_CL_INC));
+    const uint8_t inc = LED::getLuxAdaptInc(1 /* was EE_TV_ON_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS ignore this and compute their own dynamic step */);
 
     for (int i = 0; i < LED_NUM - LED_HB_NUM_FAKE; i++) {
         uint8_t targetLux = LED::getLuxBrightness(LED::State.StoredBrightness[i]);
@@ -145,7 +153,7 @@ void T_EFFECT_TV_ON_1_RandomStatic(SCHED::TaskId tID) {
 
     if (S.phase == 1) {
         if (S.paramA < maxLeds) {
-            const int inc      = LED::getLuxAdaptInc(EE::Get(EE_TV_ON_BR_CL_INC));
+            const int inc      = LED::getLuxAdaptInc(1 /* was EE_TV_ON_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS ignore this and compute their own dynamic step */);
             const int l        = LED::State.PixelOrder[S.paramA];
             const int targetBr = LED::getLuxBrightness(LED::State.StoredBrightness[l]);
             bool stillFading = false;
@@ -167,7 +175,7 @@ void T_EFFECT_TV_ON_1_RandomStatic(SCHED::TaskId tID) {
 
     if (S.phase == 2) {
         bool changed = false;
-        const int inc = LED::getLuxAdaptInc(EE::Get(EE_TV_ON_BR_CL_INC));
+        const int inc = LED::getLuxAdaptInc(1 /* was EE_TV_ON_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS ignore this and compute their own dynamic step */);
 
         for (int i = 0; i < maxLeds; i++) {
             if (LED::TG_TEMPCOLOR(i, LED::State.StoredColor[i].r, LED::State.StoredColor[i].g, LED::State.StoredColor[i].b, inc)) {
@@ -192,7 +200,7 @@ void T_EFFECT_TV_ON_2_MidToOutSep(SCHED::TaskId tID) {
     SCHED::Scratch &S = SCHED::ScratchFor(tID);
     const int phase = S.phase;
     const int ta    = S.paramA;
-    const int brInc = LED::getLuxAdaptInc(EE::Get(EE_TV_ON_BR_CL_INC));
+    const int brInc = LED::getLuxAdaptInc(1 /* was EE_TV_ON_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS ignore this and compute their own dynamic step */);
 
     if (phase >= 1 && phase <= 10) {
         int halfLeds, sMin, sMax;
@@ -260,7 +268,7 @@ void T_EFFECT_TV_ON_3_MidToOutAll(SCHED::TaskId tID) {
     SCHED::Scratch &S = SCHED::ScratchFor(tID);
     const int phase = S.phase;
     const int ta    = S.paramA;
-    const int brInc = LED::getLuxAdaptInc(EE::Get(EE_TV_ON_BR_CL_INC));
+    const int brInc = LED::getLuxAdaptInc(1 /* was EE_TV_ON_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS ignore this and compute their own dynamic step */);
 
     if (phase == 1) {
         struct Zone { int sMin, sMax, half; };
@@ -328,7 +336,7 @@ void T_EFFECT_TV_ON_4_5_HalfRun(SCHED::TaskId tID) {
     const int phase   = S.phase;
     const int ta      = S.paramA;
     const int offset  = S.paramB;
-    const int brInc   = LED::getLuxAdaptInc(EE::Get(EE_TV_ON_BR_CL_INC));
+    const int brInc   = LED::getLuxAdaptInc(1 /* was EE_TV_ON_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS ignore this and compute their own dynamic step */);
     const int tvCount = LED_TV_NUM;
     const int halfTv  = tvCount >> 1;
 
@@ -384,7 +392,7 @@ void T_EFFECT_TV_ON_6_7_MidToExt(SCHED::TaskId tID) {
     SCHED::Scratch &S = SCHED::ScratchFor(tID);
     const int phase = S.phase;
     const int ta    = S.paramA;
-    const int brInc = LED::getLuxAdaptInc(EE::Get(EE_TV_ON_BR_CL_INC));
+    const int brInc = LED::getLuxAdaptInc(1 /* was EE_TV_ON_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS ignore this and compute their own dynamic step */);
 
     if (phase == 1) {
         int anchors[4];
@@ -444,7 +452,7 @@ void T_EFFECT_TV_ON_8_ComEffect(SCHED::TaskId tID) {
     SCHED::Scratch &S = SCHED::ScratchFor(tID);
     const int phase     = S.phase;
     const int ta        = S.paramA;
-    const int brInc     = LED::getLuxAdaptInc(EE::Get(EE_TV_ON_BR_CL_INC));
+    const int brInc     = LED::getLuxAdaptInc(1 /* was EE_TV_ON_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS ignore this and compute their own dynamic step */);
     const int targetBr  = LED::getLuxBrightness(S.paramB);
     const int halfCom    = LED_COM_NUM >> 1;
     const int lL         = halfCom - 1;
@@ -520,8 +528,8 @@ void T_EFFECT_TV_ON_8_ComEffect(SCHED::TaskId tID) {
 void T_EFFECT_TV_ON_9_QuadPointHB(SCHED::TaskId tID) {
     SCHED::Scratch &S = SCHED::ScratchFor(tID);
     const int phase      = S.phase;
-    const int brInc      = LED::getLuxAdaptInc(EE::Get(EE_TV_ON_BR_CL_INC));
-    const int animDelay  = LED::getLuxAdaptDelay(EE::Get(EE_TV_ON_BR_CL_DEL));
+    const int brInc      = LED::getLuxAdaptInc(1 /* was EE_TV_ON_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS ignore this and compute their own dynamic step */);
+    const int animDelay  = LED::getLuxAdaptDelay(SMOOTH_CHANGE_TICK_MS);
     const int tvCount    = LED_START_I_COM;
 
     if (phase == 1) {
@@ -596,7 +604,7 @@ void T_EFFECT_TV_ON_9_QuadPointHB(SCHED::TaskId tID) {
       04 03 02 01 00  29 28 27 26 25   <- bottom row */
 void T_EFFECT_TV_ON_10_LiquidFill(SCHED::TaskId tID) {
     SCHED::Scratch &S = SCHED::ScratchFor(tID);
-    const int inc = LED::getLuxAdaptInc(EE::Get(EE_TV_ON_BR_CL_INC));
+    const int inc = LED::getLuxAdaptInc(1 /* was EE_TV_ON_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS ignore this and compute their own dynamic step */);
 
     #define FADE_LEDS(idxArr, cnt, busyFlag) \
         for (int _i = 0; _i < (cnt); _i++) { \
@@ -715,7 +723,7 @@ void T_EFFECT_TV_ON_10_LiquidFill(SCHED::TaskId tID) {
 void T_EFFECT_TV_ON_11_PixelBoot(SCHED::TaskId tID) {
     SCHED::Scratch &S = SCHED::ScratchFor(tID);
     const int maxLeds = LED_NUM - LED_HB_NUM_FAKE;
-    const int inc     = LED::getLuxAdaptInc(EE::Get(EE_TV_ON_BR_CL_INC));
+    const int inc     = LED::getLuxAdaptInc(1 /* was EE_TV_ON_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS ignore this and compute their own dynamic step */);
 
     if (S.phase == 1) {
         if (S.paramA < maxLeds) {
@@ -762,7 +770,7 @@ void T_EFFECT_TV_ON_11_PixelBoot(SCHED::TaskId tID) {
     Respects EE_HB_DUAL_COLOR. Used by EE_TV_ON_HB_EFF = 0 (default). */
 void T_EFFECT_H_FadeOn(SCHED::TaskId tID) {
     (void)tID;
-    const uint8_t inc      = LED::getLuxAdaptInc(EE::Get(EE_TV_ON_BR_CL_INC));
+    const uint8_t inc      = LED::getLuxAdaptInc(1 /* was EE_TV_ON_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS ignore this and compute their own dynamic step */);
     const bool    dual     = EE::Get(EE_HB_DUAL_COLOR);
     const int     targetBr = LED::getLuxBrightness(LED::State.StoredBrightness[LED_START_I_HB]);
     const int     halfPt   = LED_HB_NUM >> 1;
@@ -795,7 +803,7 @@ void T_EFFECT_H_FadeOn(SCHED::TaskId tID) {
     100% EEPROM target. Used by effects 2, 3, 4/5, 6/7. */
 void T_EFFECT_H_CenterBloom(SCHED::TaskId tID) {
     (void)tID;
-    const uint8_t inc    = LED::getLuxAdaptInc(EE::Get(EE_TV_ON_BR_CL_INC));
+    const uint8_t inc    = LED::getLuxAdaptInc(1 /* was EE_TV_ON_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS ignore this and compute their own dynamic step */);
     const int     hbHalf = LED_HB_NUM >> 1;
 
     if (HB::State.Phase == 1) {
@@ -841,7 +849,7 @@ void T_EFFECT_H_CenterBloom(SCHED::TaskId tID) {
     then settle. Used by effect 8 (ComEffect). */
 void T_EFFECT_H_LinearSweep(SCHED::TaskId tID) {
     (void)tID;
-    const uint8_t inc    = LED::getLuxAdaptInc(EE::Get(EE_TV_ON_BR_CL_INC));
+    const uint8_t inc    = LED::getLuxAdaptInc(1 /* was EE_TV_ON_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS ignore this and compute their own dynamic step */);
     const int     target = LED::getLuxBrightness(LED::State.StoredBrightness[LED_START_I_HB]);
 
     if (HB::State.Phase == 1) {
@@ -880,7 +888,7 @@ void T_EFFECT_H_LinearSweep(SCHED::TaskId tID) {
     strip points, then settle. Used by effect 9 (QuadPointHB). */
 void T_EFFECT_H_QuadPoint(SCHED::TaskId tID) {
     (void)tID;
-    const uint8_t inc     = LED::getLuxAdaptInc(EE::Get(EE_TV_ON_BR_CL_INC));
+    const uint8_t inc     = LED::getLuxAdaptInc(1 /* was EE_TV_ON_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS ignore this and compute their own dynamic step */);
     const int     hbTotal = LED_HB_NUM;
     const int     segment = hbTotal >> 2;
     const int     reach   = segment >> 1;
@@ -947,6 +955,8 @@ void T_EFFECT_TV_OFF(SCHED::TaskId taskId) {
         if (tvEffIdx == 4) S.paramB = 0;
         else if (tvEffIdx == 5) S.paramB = 1;
 
+        DLOGV_TV("tick tvOffEff=[%d] phase=[%d] paramA=[%d] paramB=[%d]", tvEffIdx, S.phase, S.paramA, S.paramB);
+
         TV_OFF_HANDLERS[tvEffIdx](taskId);
     }
 
@@ -968,7 +978,7 @@ void T_EFFECT_TV_OFF_Default(SCHED::TaskId tID) {
     SCHED::Scratch &S = SCHED::ScratchFor(tID);
     bool moving = false;
 
-    const int inc = LED::getLuxAdaptInc(EE::Get(EE_TV_ON_BR_CL_INC));
+    const int inc = LED::getLuxAdaptInc(1 /* was EE_TV_ON_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS ignore this and compute their own dynamic step */);
     const int mainLimit = LED_NUM - LED_HB_NUM_FAKE;
 
     for (int i = 0; i < mainLimit; i++) {
@@ -999,8 +1009,8 @@ void T_EFFECT_TV_OFF_Default(SCHED::TaskId tID) {
 void T_EFFECT_TV_OFF_1_DelayWTvOff(SCHED::TaskId tID) {
     SCHED::Scratch &S = SCHED::ScratchFor(tID);
     const int phase = S.phase;
-    const int brInc = LED::getLuxAdaptInc(EE::Get(EE_TV_OFF_BR_CL_INC));
-    const int animDelay = LED::getLuxAdaptDelay(EE::Get(EE_TV_OFF_BR_CL_DEL));
+    const int brInc = LED::getLuxAdaptInc(1 /* was EE_TV_OFF_BR_CL_INC - now dead, see Led.cpp dynamicInc() */);
+    const int animDelay = LED::getLuxAdaptDelay(SMOOTH_CHANGE_TICK_MS);
     const uint32_t stepDelay = S_TO_MS(EE::Get(EE_TV_OFF_TIME));
     const int maxLeds = LED_NUM - LED_HB_NUM_FAKE;
     const int maxHbLeds = LED_HB_NUM;
@@ -1083,8 +1093,8 @@ void T_EFFECT_TV_OFF_2_DelayAll(SCHED::TaskId tID) {
     SCHED::Scratch &S = SCHED::ScratchFor(tID);
     const int totalLeds = LED_NUM - LED_HB_NUM_FAKE;
     const int maxHbLeds = LED_HB_NUM;
-    const int brInc = LED::getLuxAdaptInc(EE::Get(EE_TV_OFF_BR_CL_INC));
-    const int animDelay = LED::getLuxAdaptDelay(EE::Get(EE_TV_OFF_BR_CL_DEL));
+    const int brInc = LED::getLuxAdaptInc(1 /* was EE_TV_OFF_BR_CL_INC - now dead, see Led.cpp dynamicInc() */);
+    const int animDelay = LED::getLuxAdaptDelay(SMOOTH_CHANGE_TICK_MS);
     const uint32_t nextLedDelay = S_TO_MS(EE::Get(EE_TV_OFF_TIME));
 
     if (S.phase == 1) {
@@ -1130,8 +1140,8 @@ void T_EFFECT_TV_OFF_2_DelayAll(SCHED::TaskId tID) {
 void T_EFFECT_TV_OFF_3_SlowTvSequential(SCHED::TaskId tID) {
     SCHED::Scratch &S = SCHED::ScratchFor(tID);
     const int phase = S.phase;
-    const int brInc = LED::getLuxAdaptInc(EE::Get(EE_TV_OFF_BR_CL_INC));
-    const int animDelay = LED::getLuxAdaptDelay(EE::Get(EE_TV_OFF_BR_CL_DEL));
+    const int brInc = LED::getLuxAdaptInc(1 /* was EE_TV_OFF_BR_CL_INC - now dead, see Led.cpp dynamicInc() */);
+    const int animDelay = LED::getLuxAdaptDelay(SMOOTH_CHANGE_TICK_MS);
     const uint32_t stepDelay = S_TO_MS(EE::Get(EE_TV_OFF_TIME));
 
     if (phase >= 1 && phase <= 5) {
@@ -1200,14 +1210,14 @@ void T_EFFECT_TV_OFF_3_SlowTvSequential(SCHED::TaskId tID) {
     phase 3 fades all remaining zones globally to 0. */
 void T_EFFECT_TV_OFF_4_5_Countdown(SCHED::TaskId tID) {
     SCHED::Scratch &S = SCHED::ScratchFor(tID);
-    const int brInc = LED::getLuxAdaptInc(EE::Get(EE_TV_OFF_BR_CL_INC));
+    const int brInc = LED::getLuxAdaptInc(1 /* was EE_TV_OFF_BR_CL_INC - now dead, see Led.cpp dynamicInc() */);
     const int maxLeds = LED_NUM - LED_HB_NUM_FAKE;
     const int maxHbLeds = LED_HB_NUM;
 
     if (S.phase == 1) {
         S.paramA = LED::TV(LED_TV_NUM - 1);
         TV::State.CountdownTimer = TimeNow + S_TO_MS(EE::Get(EE_TV_OFF_TIME));
-        SCHED::SetInterval(tID, SCHED::Unit::MS, LED::getLuxAdaptDelay(EE::Get(EE_TV_OFF_BR_CL_DEL)));
+        SCHED::SetInterval(tID, SCHED::Unit::MS, LED::getLuxAdaptDelay(SMOOTH_CHANGE_TICK_MS));
         S.phase = 2;
         return;
     }
@@ -1250,7 +1260,7 @@ void T_EFFECT_TV_OFF_4_5_Countdown(SCHED::TaskId tID) {
 
             if (S.paramA == LED::TV(0)) {
                 S.phase = 3;
-                SCHED::SetInterval(tID, SCHED::Unit::MS, LED::getLuxAdaptDelay(EE::Get(EE_TV_OFF_BR_CL_DEL)));
+                SCHED::SetInterval(tID, SCHED::Unit::MS, LED::getLuxAdaptDelay(SMOOTH_CHANGE_TICK_MS));
             } else {
                 S.paramA--;
             }
@@ -1269,7 +1279,7 @@ void T_EFFECT_TV_OFF_4_5_Countdown(SCHED::TaskId tID) {
         }
 
         if (moving) {
-            SCHED::SetInterval(tID, SCHED::Unit::MS, LED::getLuxAdaptDelay(EE::Get(EE_TV_OFF_BR_CL_DEL)));
+            SCHED::SetInterval(tID, SCHED::Unit::MS, LED::getLuxAdaptDelay(SMOOTH_CHANGE_TICK_MS));
         } else {
             S.phase = SCHED::TASK_DONE;
             APP::updDeltaColors();
@@ -1284,7 +1294,7 @@ void T_EFFECT_TV_OFF_4_5_Countdown(SCHED::TaskId tID) {
 void T_EFFECT_TV_OFF_6_RandomHalf(SCHED::TaskId tID) {
     SCHED::Scratch &S = SCHED::ScratchFor(tID);
     const int phase = S.phase;
-    const int brInc = LED::getLuxAdaptInc(EE::Get(EE_TV_OFF_BR_CL_INC));
+    const int brInc = LED::getLuxAdaptInc(1 /* was EE_TV_OFF_BR_CL_INC - now dead, see Led.cpp dynamicInc() */);
     const int tvCount = LED_TV_NUM;
     const int halfTv = tvCount >> 1;
     const int maxHbLeds = LED_HB_NUM;
@@ -1300,7 +1310,7 @@ void T_EFFECT_TV_OFF_6_RandomHalf(SCHED::TaskId tID) {
         const int ta = S.paramA;
         const int offset = S.paramB;
 
-        SCHED::SetInterval(tID, SCHED::Unit::MS, LED::getLuxAdaptDelay(EE::Get(EE_TV_OFF_BR_CL_DEL)) * 2);
+        SCHED::SetInterval(tID, SCHED::Unit::MS, LED::getLuxAdaptDelay(SMOOTH_CHANGE_TICK_MS) * 2);
 
         if (ta < halfTv) {
             bool moving = false;
@@ -1357,7 +1367,7 @@ void T_EFFECT_TV_OFF_6_RandomHalf(SCHED::TaskId tID) {
         }
 
         if (moving) {
-            SCHED::SetInterval(tID, SCHED::Unit::MS, LED::getLuxAdaptDelay(EE::Get(EE_TV_OFF_BR_CL_DEL)));
+            SCHED::SetInterval(tID, SCHED::Unit::MS, LED::getLuxAdaptDelay(SMOOTH_CHANGE_TICK_MS));
         } else {
             APP::updDeltaColors();
             S.phase = SCHED::TASK_DONE;
@@ -1373,8 +1383,8 @@ void T_EFFECT_TV_OFF_6_RandomHalf(SCHED::TaskId tID) {
 void T_EFFECT_TV_OFF_7_QuadPointHB(SCHED::TaskId tID) {
     SCHED::Scratch &S = SCHED::ScratchFor(tID);
     const int phase    = S.phase;
-    const int brInc    = LED::getLuxAdaptInc(EE::Get(EE_TV_OFF_BR_CL_INC));
-    const int animDel  = LED::getLuxAdaptDelay(EE::Get(EE_TV_OFF_BR_CL_DEL));
+    const int brInc    = LED::getLuxAdaptInc(1 /* was EE_TV_OFF_BR_CL_INC - now dead, see Led.cpp dynamicInc() */);
+    const int animDel  = LED::getLuxAdaptDelay(SMOOTH_CHANGE_TICK_MS);
     const uint32_t nextDelay = S_TO_MS(EE::Get(EE_TV_OFF_TIME));
 
     const int tvCount = LED_TV_NUM;
@@ -1494,7 +1504,7 @@ void LogPush(bool event, int pinBefore, int pinAtTrigger) {
 void Off() {
     LogPush(false, TV::State.PrevPinValue, TV::State.PinValue);
     APP::termMsgLog(APP_LOG_INF, APP_SRC_TV, "TV", "Off", "with effect [%d], delay [%lu] ms",
-        EE::Get(EE_TV_OFF_EFF), (unsigned long)LED::getLuxAdaptDelay(EE::Get(EE_TV_OFF_BR_CL_DEL)));
+        EE::Get(EE_TV_OFF_EFF), (unsigned long)LED::getLuxAdaptDelay(SMOOTH_CHANGE_TICK_MS));
 
     LED::shuffleArray(LED::State.PixelOrder, LED_NUM - LED_HB_NUM_FAKE);
     LED::shuffleArray(LED::State.HeartbeatOrder, LED_HB_NUM);
@@ -1510,7 +1520,7 @@ void Off() {
     SCHED::KillAllUnlocked();
     DIF::AutoOff();
     SCHED::TaskId newId = SCHED::AddTask("TV_Off", "T_EFFECT_TV_OFF", T_EFFECT_TV_OFF, SCHED::Unit::MS,
-                            LED::getLuxAdaptDelay(EE::Get(EE_TV_OFF_BR_CL_DEL)), 1, false);
+                            LED::getLuxAdaptDelay(SMOOTH_CHANGE_TICK_MS), 1, false);
     SCHED::Scratch &S = SCHED::ScratchFor(newId);
     S.phase = 1; S.paramA = 0; S.paramB = 0;
 }
@@ -1522,7 +1532,7 @@ void Off() {
 void On() {
     LogPush(true, TV::State.PrevPinValue, TV::State.PinValue);
     APP::termMsgLog(APP_LOG_INF, APP_SRC_TV, "TV", "On", "with effect [%d], delay [%lu] ms",
-        EE::Get(EE_TV_ON_EFF), (unsigned long)LED::getLuxAdaptDelay(EE::Get(EE_TV_ON_BR_CL_DEL)));
+        EE::Get(EE_TV_ON_EFF), (unsigned long)LED::getLuxAdaptDelay(SMOOTH_CHANGE_TICK_MS));
     PROFILE::Arm(PROFILE::REASON_TV_ON);
 
     LED::shuffleArray(LED::State.PixelOrder, LED_NUM - LED_HB_NUM_FAKE);
@@ -1603,7 +1613,7 @@ void On() {
 
     DIF::AutoOn(EE_DIF_MODE_TV, haveDifColor ? &difColor : NULL);
     SCHED::TaskId newId = SCHED::AddTask("TV_On", "T_EFFECT_TV_ON", T_EFFECT_TV_ON, SCHED::Unit::MS,
-                            LED::getLuxAdaptDelay(EE::Get(EE_TV_ON_BR_CL_DEL)), 1, false);
+                            LED::getLuxAdaptDelay(SMOOTH_CHANGE_TICK_MS), 1, false);
     SCHED::Scratch &S = SCHED::ScratchFor(newId);
     S.phase = 0; S.paramA = 0; S.paramB = 0;
 }

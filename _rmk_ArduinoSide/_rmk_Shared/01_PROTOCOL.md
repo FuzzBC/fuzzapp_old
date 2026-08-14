@@ -121,7 +121,7 @@ which SmartTV mostly relays unmodified). `Dir` = `→` sender-initiated command,
 | 0x14 | `LED_SET_SELECTION` | → | bitmask, `ceil(LED_TOTAL/8)`=8B (61 LEDs) | FAST | interactive |
 | 0x15 | `LED_SET_BRIGHTNESS` | → | value (1B, 0-120) | FAST | interactive |
 | 0x16 | `LED_SET_ENABLE` | → | — (pure toggle) | FAST | interactive |
-| 0x1A | `TELEM_COLOR_SYNC` | ⇐ | FILL(op=1,start,count,r,g,b: 6B) / SETN(op=2,count,N×{idx,r,g,b}) records, same run-length scheme as today's `LK` | — (telemetry) | ≤1×/LED-FPS-period, coalesced |
+| 0x1A | `TELEM_COLOR_SYNC` | ⇐ | FILL(op=0xF0,start,count,r,g,b: 6B) / SETN(op=0xF1,count,N×{idx,r,g,b}) records (AppLink.cpp's LK_OP_FILL/LK_OP_SETN), same run-length scheme as today's `LK` | — (telemetry) | ≤1×/LED-FPS-period, coalesced |
 | 0x1B | `TELEM_DUAL_COLOR` | ⇐ | r1,g1,b1,r2,g2,b2 (6B) | — | on change or `LED_GET_DUAL_COLOR` |
 | 0x1C | `TELEM_MAX_BRIGHTNESS` | ⇐ | value (1B) | — | welcome-only |
 | 0x1D | `TELEM_ENABLE` | ⇐ | value (1B, 0/1) | — | dirty-gated |
@@ -148,6 +148,9 @@ which SmartTV mostly relays unmodified). `Dir` = `→` sender-initiated command,
 | 0x34 | `TELEM_FAULTS` | ⇐ | bitmask (2B) | — | transition-only, never on welcome |
 | 0x35 | `TELEM_TEST_MODE` | ⇐ | mode (1B) | — | on entry + self-cancel |
 | 0x36 | `TELEM_DEVICE_ID` | ⇐ | device_id (12B ASCII hex, `NET::DeviceId()`) | — | on HELLO burst only |
+| 0x37 | `TELEM_DEBUG_FLAGS` | ⇐ | normal_mask(2B) + verbose_mask(2B) | — | reply to `DEBUG_FLAGS_QUERY`, pushed after every `SET_DEBUG_FLAGS` |
+| 0x38 | `WIDGET_STATUS_QUERY` | → | — | none | on demand (widget background/manual refresh) |
+| 0x39 | `TELEM_WIDGET_STATUS` | ⇐ | temp(1B signed) + humidity(1B) + diffuser_pct(1B, 0xFF="still learning") + no_water(1B, 0/1) | — | reply to `WIDGET_STATUS_QUERY` |
 
 `TELEM_DEVICE_ID` was originally how the app learned this board's MQTT
 device id when it was derived from the WiFi MAC, but that required a local
@@ -156,6 +159,12 @@ connection to bootstrap. The id is now a FIXED value both ends already know
 `MqttTransport.DEFAULT_DEVICE_ID` on the app side) - this opcode is kept as
 a harmless safety net (DataReceive._recvDeviceId()) in case the two ever
 drift, not as the primary discovery path anymore.
+
+`WIDGET_STATUS_QUERY`/`TELEM_WIDGET_STATUS` exist specifically for the home-
+screen widget's background/manual refresh: one request, one reply, no HELLO
+handshake or settings/color burst - shrinks the widget's connect-to-done
+window on a background MQTT fetch down to the minimum possible round trip
+(see `WidgetStatusFetcher.java`).
 
 ### Ambient / Test Mode (0x40-0x4F, Link B)
 
@@ -167,12 +176,25 @@ drift, not as the primary discovery path anymore.
 | 0x43 | `SET_TEST_LUX` | → | level (1B, 1-4) | FAST | interactive |
 | 0x44 | `SET_TELNET_ENABLE` | → | on/off (1B) | FAST | interactive |
 | 0x45 | `SET_TELNET_VERBOSITY` | → | level (1B: 0 normal / 1 debug / 2 verbose) | FAST | interactive |
+| 0x46 | `SET_DEBUG_FLAGS` | → | module(1B, DebugConfig.h's Module enum 0=NET..14=TASK) + normal(1B) + verbose(1B) | FAST | interactive |
+| 0x47 | `DEBUG_FLAGS_QUERY` | → | — | none (reply is `TELEM_DEBUG_FLAGS`) | on demand (sync UI on open) |
 
 `SET_TELNET_ENABLE`/`SET_TELNET_VERBOSITY` are both SmartTV-only, flashed
 OFF/normal with no EEPROM persistence (never survive a reboot/reflash
 unattended - 00_PLAN.md SS9 R1). Verbosity filters `termMsgLog()`'s Telnet
 mirror only (see AppLink.cpp) - the UDP/MQTT LOG frame that same function
 sends is unaffected either way.
+
+`SET_DEBUG_FLAGS`/`DEBUG_FLAGS_QUERY` are runtime-only toggles for a given
+module's `DLOG_x()`/`DLOGV_x()` tier (not persisted, resets to all-off on
+reboot, same lifetime as the Telnet settings above) - independent of
+`SET_TELNET_VERBOSITY`, which only filters the Telnet *mirror* of whatever
+these flags let through in the first place.
+
+### Auth / provisioning (0x50-0x5F, Link B)
+
+| Code | Name | Dir | Payload | ACK tier | Rate |
+|---|---|---|---|---|---|
 | 0x50 | `SET_MQTT_CREDENTIALS` | → | userLen(1B)+user+passLen(1B)+pass (raw bytes — no base64; MQTT/UDP both carry binary natively in v1, unlike the old ASCII protocol) | SLOW | on demand |
 
 ### Diffuser control (0x60-0x6F, `both` — SmartTV relays these opcodes to/from the Diffuser largely unmodified on Link A; App issues them on Link B and SmartTV plays proxy)
@@ -284,18 +306,22 @@ steady-state bandwidth drops; the only "regression" is on packets so small the a
 ## 8. Keeping C++ and Java (and Python) codecs in lockstep
 
 The opcode table in §3, plus every payload layout it references, is checked in as **one machine-readable source**:
-`_rmk_ArduinoSide/_rmk_Shared/protocol_table.yaml` (or `.csv` — final format decided in the build-plan phase, not
-here). A small generator script (`_rmk_ArduinoSide/_rmk_Shared/tools/gen_protocol.py`) reads that file and emits:
+`_rmk_ArduinoSide/_rmk_Shared/protocol_table.json` (JSON, not YAML/CSV — chosen so the generator needs zero
+third-party dependencies, stdlib `json` only). A small generator script
+(`_rmk_ArduinoSide/_rmk_Shared/tools/gen_protocol.py`) reads that file and emits:
 
-- `_rmk_ArduinoSide/_rmk_Shared/protocol_opcodes.h` — `enum class Opcode : uint8_t { ... }`, ACK-result enum,
+- `_rmk_ArduinoSide/_rmk_Shared/protocol_opcodes.h`/`.cpp` — `enum class Opcode : uint8_t { ... }`, ACK-result enum,
   per-opcode struct-pack/unpack inline functions, retry-tier constants. Included by both `_rmk_SmartTV_R4` and
   `_rmk_Diffuser`.
-- `_rmk_app/.../protocol/ProtocolOpcodes.java` — the same table as a Java class of `byte` constants + a matching
-  encode/decode helper per opcode (mirrors the C++ struct-pack functions field-for-field).
-- `_rmk_TestMode`'s own opcode module (language TBD in the build plan — see 00_PLAN.md §8) — generated the same
-  way, so the test console can never silently drift from the real protocol the way `TestMode_APP`'s hand-maintained
-  Python command tables theoretically could (in practice the audit found them still accurate today, but generation
-  removes the risk going forward).
+- `app/src/main/java/com/fuzz/colors/protocol/ProtocolOpcodes.java` — the same table as a Java class of `byte`
+  constants + a matching encode/decode helper per opcode (mirrors the C++ struct-pack functions field-for-field).
+- `_rmk_ArduinoSide/_rmk_TestMode_HTA/.res/protocol_opcodes.js` — the same table again as a JS module (TestMode.hta
+  is a Windows HTA running JScript/Trident, not Python — `_rmk_TestMode_APP`'s older hand-maintained Python command
+  tables were this generator's predecessor, superseded here), so the test console can never silently drift from the
+  real protocol the way a hand-maintained mirror theoretically could.
+
+Run `python tools/gen_protocol.py` after editing `protocol_table.json` - do not hand-edit any of the three
+generated files above.
 
 **The generator, not a human, is the enforcement mechanism** — a payload-layout change is made once in
 `protocol_table.yaml` and regenerating is a required, checked step (a CI/pre-commit script diffs the generated

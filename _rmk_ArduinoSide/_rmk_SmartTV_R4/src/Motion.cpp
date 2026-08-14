@@ -56,13 +56,13 @@ void Status() {
                     MOTION::State.Status = motAUTOOFF;
                     SCHED::KillAllUnlocked();
                     SCHED::TaskId offId = SCHED::AddTask("MOTION_Status", "T_EFFECT_MOTION_OFF", T_EFFECT_MOTION_OFF, SCHED::Unit::MS,
-                                              LED::getLuxAdaptDelay(EE::Get(EE_MOTION_BR_CL_DEL)), 1, false);
+                                              LED::getLuxAdaptDelay(SMOOTH_CHANGE_TICK_MS), 1, false);
                     SCHED::ScratchFor(offId).phase = 0;
                     MOTION::State.Transitioning = true;
                 } else {
                     SCHED::KillAllUnlocked();
                     SCHED::TaskId offId = SCHED::AddTask("MOTION_Status", "T_EFFECT_MOTION_OFF", T_EFFECT_MOTION_OFF, SCHED::Unit::MS,
-                                              LED::getLuxAdaptDelay(EE::Get(EE_MOTION_BR_CL_DEL)), S_TO_MS(EE::Get(EE_MOTION_ON_TIME)), false);
+                                              LED::getLuxAdaptDelay(SMOOTH_CHANGE_TICK_MS), S_TO_MS(EE::Get(EE_MOTION_ON_TIME)), false);
                     SCHED::ScratchFor(offId).phase = 0;
                     MOTION::State.Transitioning = false;
 
@@ -82,7 +82,7 @@ void Status() {
                                 }
                             }
                             SCHED::AddTask("MOTION_Status", "T_MOTION_CHANGE_COLOR", T_MOTION_CHANGE_COLOR, SCHED::Unit::MS,
-                                          LED::getLuxAdaptDelay(EE::Get(EE_MOTION_BR_CL_DEL)), 1, false);
+                                          LED::getLuxAdaptDelay(SMOOTH_CHANGE_TICK_MS), 1, false);
                             MOTION::State.LastChangeColor = TimeNow;
 
                             if (litCount > 0) {
@@ -108,7 +108,7 @@ void Status() {
                 MOTION::State.Transitioning = true;
                 SCHED::KillAllUnlocked();
                 SCHED::TaskId onId = SCHED::AddTask("MOTION_Status", "T_EFFECT_MOTION_ON", T_EFFECT_MOTION_ON, SCHED::Unit::MS,
-                                          LED::getLuxAdaptDelay(EE::Get(EE_MOTION_BR_CL_DEL)), 1, false);
+                                          LED::getLuxAdaptDelay(SMOOTH_CHANGE_TICK_MS), 1, false);
                 SCHED::Scratch &S0 = SCHED::ScratchFor(onId);
                 S0.phase = 0; S0.paramA = 0; S0.paramB = 0;
 
@@ -161,7 +161,7 @@ void T_EFFECT_MOTION_ON(SCHED::TaskId taskId) {
 
     if (S.phase == 0) {
         bool fading = false;
-        const int fadeInc = LED::getLuxAdaptInc(EE::Get(EE_MOTION_BR_CL_INC));
+        const int fadeInc = LED::getLuxAdaptInc(1 /* was EE_MOTION_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS compute their own dynamic step */);
 
         for (int i = 0; i < LED_NUM_TOTAL; i++) {
             if (LED::TG_BRIGHTNESS(i, 0, fadeInc, false)) {
@@ -211,7 +211,7 @@ void T_EFFECT_MOTION_ON(SCHED::TaskId taskId) {
         MOTION::State.Transitioning = false;
         SCHED::KillAllUnlocked();
         SCHED::TaskId offId = SCHED::AddTask("T_EFFECT_MOTION_ON", "T_EFFECT_MOTION_OFF", T_EFFECT_MOTION_OFF, SCHED::Unit::MS,
-                                  LED::getLuxAdaptDelay(EE::Get(EE_MOTION_BR_CL_DEL)), S_TO_MS(EE::Get(EE_MOTION_ON_TIME)), false);
+                                  LED::getLuxAdaptDelay(SMOOTH_CHANGE_TICK_MS), S_TO_MS(EE::Get(EE_MOTION_ON_TIME)), false);
         SCHED::ScratchFor(offId).phase = 0;
     }
 }
@@ -225,7 +225,7 @@ bool T_EFFECT_MOTION_ON_Default() {
 
     const bool useDivide = EE::Get(EE_MOTION_DIVIDE_BRIGHTNESS);
     const int baseBr = LED::getLuxBrightness(EE::Get(EE_MOTION_BRIGHTNESS));
-    const int brInc = LED::getLuxAdaptInc(EE::Get(EE_MOTION_BR_CL_INC));
+    const int brInc = LED::getLuxAdaptInc(1 /* was EE_MOTION_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS compute their own dynamic step */);
 
     const int divLim = (MOTION::State.Status == motBED) ? (LED_BED_NUM >> 1) : (LED_COM_NUM >> 1);
 
@@ -269,7 +269,7 @@ void T_EFFECT_MOTION_ON_1_FromMiddle(SCHED::TaskId tID) {
     const int step = S.paramA;
 
     const int baseBr = LED::getLuxBrightness(EE::Get(EE_MOTION_BRIGHTNESS));
-    const int brInc  = LED::getLuxAdaptInc(EE::Get(EE_MOTION_BR_CL_INC));
+    const int brInc  = LED::getLuxAdaptInc(1 /* was EE_MOTION_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS compute their own dynamic step */);
 
     int br = baseBr;
     if (EE::Get(EE_MOTION_DIVIDE_BRIGHTNESS)) {
@@ -348,7 +348,7 @@ void T_EFFECT_MOTION_ON_2_LineMoving(SCHED::TaskId tID) {
     const int ta = S.paramA;
 
     const int baseBr = LED::getLuxBrightness(EE::Get(EE_MOTION_BRIGHTNESS));
-    const int brInc = LED::getLuxAdaptInc(EE::Get(EE_MOTION_BR_CL_INC));
+    const int brInc = LED::getLuxAdaptInc(1 /* was EE_MOTION_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS compute their own dynamic step */);
     const bool isBedOnly = (MOTION::State.Status == motBED);
     const bool useDiv = EE::Get(EE_MOTION_DIVIDE_BRIGHTNESS);
 
@@ -463,7 +463,7 @@ void T_EFFECT_MOTION_ON_3_Random(SCHED::TaskId tID) {
 
             if (Find) {
                 S.paramB = activeIdx;
-                SCHED::SetInterval(tID, SCHED::Unit::MS, LED::getLuxAdaptDelay(EE::Get(EE_MOTION_BR_CL_DEL)));
+                SCHED::SetInterval(tID, SCHED::Unit::MS, LED::getLuxAdaptDelay(SMOOTH_CHANGE_TICK_MS));
                 S.phase = 2;
             } else {
                 SCHED::SetInterval(tID, SCHED::Unit::MS, 1);
@@ -479,7 +479,7 @@ void T_EFFECT_MOTION_ON_3_Random(SCHED::TaskId tID) {
         int activeIdx = S.paramB;
 
         const int baseBr = LED::getLuxBrightness(EE::Get(EE_MOTION_BRIGHTNESS));
-        const int brInc = LED::getLuxAdaptInc(EE::Get(EE_MOTION_BR_CL_INC));
+        const int brInc = LED::getLuxAdaptInc(1 /* was EE_MOTION_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS compute their own dynamic step */);
 
         int targetBr = baseBr;
         if (EE::Get(EE_MOTION_DIVIDE_BRIGHTNESS)) {
@@ -532,7 +532,7 @@ void T_EFFECT_MOTION_ON_4_Cascade(SCHED::TaskId tID) {
     const int ta = S.paramA;
 
     const int baseBr = LED::getLuxBrightness(EE::Get(EE_MOTION_BRIGHTNESS));
-    const int brInc = LED::getLuxAdaptInc(EE::Get(EE_MOTION_BR_CL_INC));
+    const int brInc = LED::getLuxAdaptInc(1 /* was EE_MOTION_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS compute their own dynamic step */);
     const bool isBedOnly = (MOTION::State.Status == motBED);
     const bool useDiv = EE::Get(EE_MOTION_DIVIDE_BRIGHTNESS);
 
@@ -624,7 +624,7 @@ void T_EFFECT_MOTION_ON_5_TheCollision(SCHED::TaskId tID) {
     const int ta = S.paramA;
 
     const int baseBr = LED::getLuxBrightness(EE::Get(EE_MOTION_BRIGHTNESS));
-    const int brInc = LED::getLuxAdaptInc(EE::Get(EE_MOTION_BR_CL_INC));
+    const int brInc = LED::getLuxAdaptInc(1 /* was EE_MOTION_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS compute their own dynamic step */);
     const bool isBedOnly = (MOTION::State.Status == motBED);
     const bool useDiv = EE::Get(EE_MOTION_DIVIDE_BRIGHTNESS);
 
@@ -746,7 +746,7 @@ void T_EFFECT_MOTION_OFF(SCHED::TaskId taskId) {
 
     if (S.phase != SCHED::TASK_DONE) {
         MOTION::State.Transitioning = true;
-        const int brInc = LED::getLuxAdaptInc(EE::Get(EE_MOTION_BR_CL_INC));
+        const int brInc = LED::getLuxAdaptInc(1 /* was EE_MOTION_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS compute their own dynamic step */);
         bool zoneStillActive = false;
 
         int startIdx = 0;
@@ -812,7 +812,7 @@ void T_EFFECT_MOTION_OFF(SCHED::TaskId taskId) {
 void T_MOTION_CHANGE_COLOR(SCHED::TaskId taskId) {
     bool N = false;
     const int limit = LED_NUM_TOTAL;
-    const int brInc = LED::getLuxAdaptInc(EE::Get(EE_MOTION_BR_CL_INC));
+    const int brInc = LED::getLuxAdaptInc(1 /* was EE_MOTION_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS compute their own dynamic step */);
 
     for (int ledN = 0; ledN < limit; ledN++) {
         if (LED::TG_COLOR(ledN, LED::State.TargetColor[ledN].r, LED::State.TargetColor[ledN].g, LED::State.TargetColor[ledN].b, brInc)) {
@@ -849,7 +849,7 @@ void T_MOTION_LUX_BR_CHANGE(SCHED::TaskId taskId) {
         return;
     }
 
-    const int  brInc     = EE::Get(EE_MOTION_BR_CL_INC);
+    const int  brInc     = 1 /* was EE_MOTION_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS compute their own dynamic step */;
     const int  newBaseBr = LED::getLuxBrightness(EE::Get(EE_MOTION_BRIGHTNESS));
     const bool isBedOnly = (MOTION::State.Status == motBED);
     bool anyChanged = false;

@@ -215,34 +215,36 @@ var EE_SETTINGS_TABLE = [
   [0, 'TV', 'select', 0, 0, 0, 'ON EFFECT', ['default', 'random + static', 'mid to out (sep)', 'mid to out (all)', 'half run', 'half run random', '4-anchor expand', '2-anchor expand', 'COM scanner', 'TV center sweep', 'liquid fill', 'pixel boot']],
   [1, 'TV', 'select', 0, 0, 0, 'OFF EFFECT', ['default', 'delay (w tv off)', 'delay (all)', 'Slow TV ~ C ~ UC ~ B ~ L', 'countdown', 'bomb countdown', 'random half', 'TV center sweep']],
   [2, 'TV', 'bar', 0, 0, 180, 'OFF EFFECT TIME (s)', null],
-  [17, 'TV', 'bar', 7, 0, 120, 'BRIGHTNESS TV', null],
-  [3, 'TV', 'bar', 7, 0, 120, 'BRIGHTNESS COM', null],
-  [4, 'TV', 'bar', 40, 0, 120, 'BRIGHTNESS uCOM', null],
-  [5, 'TV', 'bar', 40, 0, 120, 'BRIGHTNESS BED', null],
-  [6, 'TV', 'bar', 5, 0, 120, 'BRIGHTNESS LAMP', null],
+  [17, 'TV', 'bar', 7, 0, 100, 'BRIGHTNESS TV', null],
+  [3, 'TV', 'bar', 7, 0, 100, 'BRIGHTNESS COM', null],
+  [4, 'TV', 'bar', 40, 0, 100, 'BRIGHTNESS uCOM', null],
+  [5, 'TV', 'bar', 40, 0, 100, 'BRIGHTNESS BED', null],
+  [6, 'TV', 'bar', 5, 0, 100, 'BRIGHTNESS LAMP', null],
   [15, 'TV', 'select', 0, 0, 0, 'RANDOM COLOR START', ['off', 'random colors', 'random dual']],
-  [23, 'TV', 'bar', 15, 1, 150, 'ON BR/CL DELAY (ms)', null],
-  [24, 'TV', 'bar', 4, 1, 10, 'ON BR/CL INCREMENT', null],
-  [25, 'TV', 'bar', 8, 1, 150, 'OFF BR/CL DELAY (ms)', null],
-  [26, 'TV', 'bar', 3, 1, 10, 'OFF BR/CL INCREMENT', null],
+  // ids 23-26 (ON/OFF BR/CL DELAY + INCREMENT) removed from this dropdown -
+  // the firmware no longer reads any of them (Led.cpp's dynamicInc() +
+  // SMOOTH_CHANGE_TICK_MS replaced what they used to configure). The raw
+  // ids still exist as EEPROM byte slots (unused placeholders in the
+  // firmware's own table) but aren't worth surfacing here since writing
+  // to them has no effect.
   [20, 'MOTION', 'select', 0, 0, 0, 'ON EFFECT', ['default', 'from middle', 'line moving', 'random', 'cascade', 'the collision', 'right slide']],
-  [7, 'MOTION', 'bar', 40, 0, 120, 'BRIGHTNESS', null],
+  [7, 'MOTION', 'bar', 40, 0, 100, 'BRIGHTNESS', null],
   [8, 'MOTION', 'bar', 120, 0, 180, 'ON TIME (s)', null],
   [10, 'MOTION', 'switch', 0, 0, 1, 'RANDOM COLOR', null],
   [16, 'MOTION', 'switch', 0, 0, 1, 'DIVIDE BRIGHTNESS', null],
   [18, 'MOTION', 'bar', 60, 1, 180, 'RENEW COLOR TIME (s)', null],
   [19, 'MOTION', 'bar', 30, 1, 180, 'AUTO OFF TIME (min)', null],
-  [27, 'MOTION', 'bar', 2, 1, 150, 'BR/CL DELAY (ms)', null],
-  [28, 'MOTION', 'bar', 4, 1, 10, 'BR/CL INCREMENT', null],
+  // ids 27/28 (BR/CL DELAY + INCREMENT) removed - same reasoning as ids
+  // 23-26 above.
   [31, 'HB', 'switch', 0, 0, 1, 'DUAL COLOR', null],
   [32, 'HB', 'select', 0, 0, 0, 'EFFECT', ['static', 'white move', 'heartbeat', 'random fade', 'traveling shadow', 'expanding raindrops', 'colors', 'shooting star random', 'random sparkling pop', 'gliding aurora', 'the glitch matrix', 'stochastic plasma', 'digital rain', 'dual pulse sinusoidal', 'rainbow wave pulse']],
   [33, 'HB', 'bar', 8, 1, 150, 'EFFECT SPEED (ms)', null],
   [34, 'HB', 'select', 0, 0, 0, 'TV ON HB EFFECT', ['fade on', 'center bloom', 'linear sweep', 'quad point']],
-  [9, 'AMBILIGHT', 'bar', 60, 0, 120, 'BRIGHTNESS', null],
-  [29, 'AMBILIGHT', 'bar', 60, 1, 150, 'BR/CL DELAY (ms)', null],
-  [30, 'AMBILIGHT', 'bar', 1, 1, 10, 'BR/CL INCREMENT', null],
+  [9, 'AMBILIGHT', 'bar', 60, 0, 100, 'BRIGHTNESS', null],
+  // ids 29/30 (BR/CL DELAY + INCREMENT) removed - same reasoning as ids
+  // 23-26 above.
   [35, 'DIFFUSER', 'select', 0, 0, 0, 'EFFECT', ['Static', 'Fade', 'Pulse', 'Random', 'Rainbow', 'Sparkle', 'Fire', 'Bounce', 'Confetti']],
-  [43, 'DIFFUSER', 'bar', 40, 0, 120, 'BRIGHTNESS', null],
+  [43, 'DIFFUSER', 'bar', 40, 0, 100, 'BRIGHTNESS', null],
   [44, 'DIFFUSER', 'bar', 30, 1, 150, 'EFFECT SPEED (ms)', null],
   [36, 'DIFFUSER', 'select', 0, 0, 0, 'MODE TV', DIF_MODE_CHOICES],
   [37, 'DIFFUSER', 'select', 0, 0, 0, 'MODE MOTION', DIF_MODE_CHOICES],
@@ -251,8 +253,8 @@ var EE_SETTINGS_TABLE = [
   [40, 'DIFFUSER', 'bar', 30, 1, 180, 'IDLE WAIT (min)', null],
   [41, 'DIFFUSER', 'bar', 10, 1, 180, 'IDLE ON (min)', null],
   [42, 'DIFFUSER', 'select', 0, 0, 0, 'MODE IDLE', DIF_MODE_CHOICES],
-  [11, 'OTHER', 'bar', 3, 1, 150, 'BR/CL DELAY (ms)', null],
-  [12, 'OTHER', 'bar', 3, 1, 10, 'BR/CL INCREMENT', null],
+  // ids 11/12 (BR/CL DELAY + INCREMENT, drove T_AMBIENT_MODE_ON's fade)
+  // removed - same reasoning as ids 23-26 above.
   [13, 'OTHER', 'bar', 150, 1, 150, 'BRIGHTNESS LUX INCREASE', null],
   [14, 'OTHER', 'bar', 30, 0, 180, 'TO OFF TIME (s)', null],
   [21, 'OTHER', 'bar', 30, 1, 180, 'AMBIENT MODE TIME (min)', null],
@@ -266,10 +268,11 @@ var SMARTTV_COMMANDS = [
   { id: 'Keepalive', opcode: 'KEEPALIVE', transport: 'udp', section: 'UDP :8472 - session', ack: false, name: 'Keep-alive ping', label: 'KEEPALIVE',
     desc: 'No ack expected - board suspends TX if it hears nothing for a while', params: [], build: buildNoPayload },
   { id: 'DiagHealth', opcode: 'DIAG_HEALTH', transport: 'udp', section: 'UDP :8472 - session', name: 'Diagnostic - category dump', label: 'DIAG_HEALTH',
-    desc: 'Read-only diagnostic dump, one of 6 real categories - see AppLink.cpp\'s DiagCategory enum (app-side SettingsManager.SET_Debug must stay index-parallel)',
+    desc: 'Read-only diagnostic dump, one of 7 real categories - see AppLink.cpp\'s DiagCategory enum (app-side SettingsManager.SET_Debug must stay index-parallel)',
     direct_buttons: [
       [Proto.packDiagHealth(0), 'Health'], [Proto.packDiagHealth(1), 'Network'], [Proto.packDiagHealth(2), 'LED'],
-      [Proto.packDiagHealth(3), 'Motion'], [Proto.packDiagHealth(4), 'TV'], [Proto.packDiagHealth(5), 'Task']
+      [Proto.packDiagHealth(3), 'Motion'], [Proto.packDiagHealth(4), 'TV'], [Proto.packDiagHealth(5), 'Task'],
+      [Proto.packDiagHealth(6), 'EEPROM']
     ] },
 
   { id: 'LedSetColor', opcode: 'LED_SET_COLOR', transport: 'udp', section: 'UDP :8472 - LED', name: 'Set LED color', label: 'LED_SET_COLOR',
@@ -295,7 +298,7 @@ var SMARTTV_COMMANDS = [
     build: function (v) { return Proto.packLedSetSelection(ledMaskToBytes(v.mask || repeatChar('0', 61))); } },
   { id: 'LedSetBrightness', opcode: 'LED_SET_BRIGHTNESS', transport: 'udp', section: 'UDP :8472 - LED', name: 'Set LED brightness', label: 'LED_SET_BRIGHTNESS',
     desc: 'Brightness 0-255 (clamped by TELEM_MAX_BRIGHTNESS on the firmware side)',
-    params: [{ key: 'value', type: 'range', label: 'Brightness', min: 0, max: 255, 'default': 120 }],
+    params: [{ key: 'value', type: 'range', label: 'Brightness', min: 0, max: 255, 'default': 100 }],
     build: function (v) { return Proto.packLedSetBrightness(v.value); } },
   { id: 'LedSetEnable', opcode: 'LED_SET_ENABLE', transport: 'udp', section: 'UDP :8472 - LED', name: 'Toggle LEDs on/off', label: 'LED_SET_ENABLE',
     desc: 'Toggle LED enable/disable (pure toggle - check TELEM_ENABLE for the new state)', params: [], build: buildNoPayload,

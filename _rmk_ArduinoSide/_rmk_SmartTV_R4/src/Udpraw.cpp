@@ -103,6 +103,7 @@ void Loop() {
     const uint8_t br = UDPRAW::State.CachedBrightness;
     uint8_t* buf = UDPRAW_Buffer;
 
+    uint8_t firstR = 0, firstG = 0, firstB = 0, lastR = 0, lastG = 0, lastB = 0;
     for (int i = 0; i < LED_TV_NUM; i++) {
         int ledIdx = LED::TV(i);
 
@@ -110,7 +111,15 @@ void Loop() {
         uint8_t g = min(255U, (uint16_t)0 + ((*buf++ * br) >> 8));
         uint8_t b = min(255U, (uint16_t)0 + ((*buf++ * br) >> 8));
         LED::H_writeStripPixel(ledIdx, r, g, b);
+        if (i == 0) { firstR = r; firstG = g; firstB = b; }
+        lastR = r; lastG = g; lastB = b;
     }
+    // This raw per-frame write path bypasses LED::setPixel() entirely (by
+    // design - it's the un-gamma'd direct stream write), so it gets none of
+    // setPixel()'s own DLOGV_LED trace. One summary line per frame here
+    // (first/last pixel only, not every one of LED_TV_NUM) is the
+    // equivalent visibility without flooding at stream frame rate.
+    DLOGV_UDPRAW("wrote [%d] px, first=[%d,%d,%d] last=[%d,%d,%d] br=[%d]", LED_TV_NUM, firstR, firstG, firstB, lastR, lastG, lastB, br);
 
     stripFront.show();
     if (g_nonTvDirty) {
@@ -130,7 +139,7 @@ void T_UDPRAW_SET_COLOR(SCHED::TaskId taskId) {
     bool moving = false;
 
     const int targetBr = LED::getLuxBrightness(LED::State.StreamBrightness);
-    const int inc = EE::Get(EE_UDPRAW_BR_CL_INC);
+    const int inc = 1 /* was EE_UDPRAW_BR_CL_INC - now dead, see Led.cpp dynamicInc() */;
     const uint8_t r = LED::State.StreamColor.r;
     const uint8_t g = LED::State.StreamColor.g;
     const uint8_t b = LED::State.StreamColor.b;
@@ -244,7 +253,7 @@ void Init() {
 
     SCHED::KillAllUnlocked();
     SCHED::AddTask("UDPRAW_Init", "T_UDPRAW_SET_COLOR", T_UDPRAW_SET_COLOR, SCHED::Unit::MS,
-                  EE::Get(EE_UDPRAW_BR_CL_DEL), UDPRAW_LED_MOVIE_DELAY, false);
+                  SMOOTH_CHANGE_TICK_MS, UDPRAW_LED_MOVIE_DELAY, false);
 }
 
 /** (Re-)opens the UDPRAW UDP socket on port 5568. Call after any WiFi

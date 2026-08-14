@@ -103,7 +103,7 @@ public class LEDManager {
     public final int LED_AMBILIGHT     = 30;
 
     /** Maximum brightness value the SeekBar can reach */
-    public final int LED_MAX_BRIGHTNESS = 120;
+    public final int LED_MAX_BRIGHTNESS = 100;
 
     /**
      * LED indices used as the Left / Right context for dual-colour mode.

@@ -32,7 +32,7 @@
 
 // -- Network -----------------------------------------------------
 #define TELNET_PORT         23
-#define UDP_PORT            8439          // Link A - see _rmk_docs/01_PROTOCOL.md
+#define UDP_PORT            8439          // Link A - see _rmk_Shared/01_PROTOCOL.md
 #define UDP_BUF_SIZE        256           // Max inbound packet (bytes) - matches Proto::FRAME_MAX_BYTES headroom
 
 // -- Diffuser button timing ------------------------------------
