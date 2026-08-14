@@ -1,10 +1,23 @@
 /* net.js - real UDP/TCP sends for TestMode.hta.
  *
  * mshta.exe hosts JScript inside Trident/MSHTML - there is no socket API
- * available to script at all (no WebSocket, no raw UDP/TCP, nothing). The
- * only way to actually put a packet on the wire from here is to shell out
- * to a real process that can - so every send launches udp_send.ps1 or
- * tcp_send.ps1 (in this same .res folder).
+ * available to script at all (no WebSocket, no raw UDP/TCP, nothing). Two
+ * paths exist to actually put a packet on the wire from here:
+ *
+ * FAST PATH - HTTP relay (sendUdp/sendTcp's first branch, relayPost()):
+ * if `python testmode_console.py --serve` is running, it owns one
+ * already-open UDP socket (and a persistent Telnet link) to the device.
+ * mshta CAN'T open a socket, but it CAN make a plain HTTP request to
+ * localhost - Msxml2.XMLHTTP/XMLHttpRequest, no window flash, no process
+ * spawn per command. A startup probe (probeRelay()) checks once whether
+ * the relay is up; every send after that goes straight there if so.
+ *
+ * LEGACY PATH - sendUdpLegacy/sendTcpLegacy, used whenever the relay isn't
+ * running (probe failed, or a relay call itself fails/times out - falls
+ * back automatically either way, so this file works with zero
+ * configuration exactly as before if the Python side is never started).
+ * Every send launches udp_send.ps1 or tcp_send.ps1 (in this same .res
+ * folder) as a fresh process.
  *
  * Launched via WshShell.Run(cmd, 0, false) - windowStyle 0 = hidden, the
  * documented way to keep the child window from ever flashing on screen -
@@ -27,7 +40,17 @@
  * plain ASCII, regardless of what's actually in the reply - which matters
  * because the LED colour-sync 'LK' reply is a raw BINARY packet (arbitrary
  * byte values, not text), and any text-based encoding/delimiter risks
- * corrupting or mis-splitting it.
+ * corrupting or mis-splitting it. relayPost() reuses this EXACT same
+ * envelope as its HTTP response body (parsed by the same parseEnvelope()
+ * below) rather than JSON - the classic JScript engine behind
+ * cscript.exe/mshta.exe (jscript.dll, not a modern V8/Chakra-class engine)
+ * has no native JSON object at all, confirmed live: JSON.parse/
+ * JSON.stringify throw "'JSON' is undefined" rather than just being slow
+ * or quirky. An earlier version of relayPost() used JSON.stringify/
+ * JSON.parse and every relay call silently threw and fell back to the
+ * legacy path - "the fast path never actually engages" with no visible
+ * error, exactly the kind of bug this hex-envelope convention exists to
+ * avoid elsewhere in this file.
  */
 
 var Net = (function () {
@@ -35,6 +58,125 @@ var Net = (function () {
 
   var shell = new ActiveXObject('WScript.Shell');
   var fso = new ActiveXObject('Scripting.FileSystemObject');
+
+  // ---------------------------------------------------- HTTP relay (fast path)
+  // testmode_console.py --serve runs a tiny local HTTP server that owns one
+  // already-open, persistent UDP socket (and a persistent Telnet link) to
+  // the device instead of this file spawning a fresh powershell.exe per
+  // command. mshta/JScript still can't open a raw socket itself, but it CAN
+  // do a plain HTTP request to localhost (no console-window flash, no
+  // process spawn) - so this is a straight speed upgrade over the
+  // Run()+poll-for-a-file path below, with the exact same {status, replies}
+  // result shape so callers (protocol.js, ui.js) never need to know which
+  // path served them. If the relay isn't running, every relay call falls
+  // straight back to the legacy path below, so this degrades to today's
+  // behaviour with zero configuration.
+  var RELAY_HOST = '127.0.0.1';
+  var RELAY_PORT = 8765;
+  var RELAY_BASE = 'http://' + RELAY_HOST + ':' + RELAY_PORT;
+  // 'unknown' until the startup probe resolves (or times out) - treated the
+  // same as 'unavailable' so nothing blocks waiting on it.
+  var relayState = 'unknown';
+
+  function newXhr() {
+    try { return new ActiveXObject('Msxml2.XMLHTTP.6.0'); } catch (e) { /* try next */ }
+    try { return new XMLHttpRequest(); } catch (e2) { return null; }
+  }
+
+  // Set once the auto-launch has been attempted this session, so a still-
+  // starting relay (or one that genuinely isn't installed) doesn't get a
+  // fresh `python ... --serve` spawned on every single failed probe/send.
+  var relayLaunchAttempted = false;
+
+  // Every relay call is SYNCHRONOUS (xhr.open(..., false)), not async with
+  // onreadystatechange - an earlier async version left commands silently
+  // falling back to the slow legacy path with no visible error, and it's
+  // still unconfirmed whether Msxml2.XMLHTTP's async completion event even
+  // fires reliably inside mshta's specific hosting of Trident (proven
+  // working under cscript, but cscript has no message pump, so that only
+  // validated the synchronous path). A blocking call here is a real
+  // trade-off - it freezes the HTA's UI thread for the call's duration -
+  // but every target is 127.0.0.1: a refused connection (relay not
+  // running) fails near-instantly rather than hanging on a slow network
+  // timeout, and a live relay answers in low tens of ms, both far faster
+  // than the legacy path's own process-spawn-plus-file-poll blocking
+  // (which the "Command" UI already waits on today regardless).
+  function probeRelay() {
+    var xhr = newXhr();
+    if (!xhr) { relayState = 'unavailable'; return; }
+    try {
+      xhr.open('GET', RELAY_BASE + '/health', false);
+      xhr.send();
+      relayState = (xhr.status === 200) ? 'available' : 'unavailable';
+    } catch (e) {
+      relayState = 'unavailable';
+    }
+    if (relayState === 'unavailable') tryLaunchRelay();
+  }
+
+  // The relay (testmode_console.py --serve) is a separate process nobody
+  // starts automatically - net.js used to just quietly fall back to the
+  // slow per-command PowerShell-spawn path for the rest of the session
+  // whenever it wasn't already running, which is invisible (no error, just
+  // "still slow") and easy to forget to do manually. Auto-launching it here
+  // the same way udp_send.ps1 already launches hidden (WshShell.Run,
+  // windowStyle 0 - no console flash) means the fast path is available by
+  // default with no separate step, while still degrading gracefully if
+  // python isn't on PATH or the script has been moved/deleted.
+  function tryLaunchRelay() {
+    if (relayLaunchAttempted) return;
+    relayLaunchAttempted = true;
+    var script = RES_DIR + '\\testmode_console.py';
+    if (!fso.FileExists(script)) return;
+    try {
+      shell.Run('python.exe ' + q(script) + ' --serve --no-hello', 0, false);
+    } catch (e) {
+      return;   // python not on PATH, or launch failed - legacy path still works
+    }
+    // Give it a moment to bind its sockets and start listening before the
+    // next probe - a UDP socket + HTTP server start in well under a
+    // second, but this errs generous since a failed retry just means one
+    // more command goes through the (still fully functional) legacy path.
+    // window.setTimeout itself is a plain DOM timer (not a COM async
+    // event), the same mechanism the legacy path's own polling already
+    // relies on, so this part isn't the same unverified risk as async XHR.
+    window.setTimeout(probeRelay, 1800);
+  }
+
+  probeRelay();
+
+  // hex = the payload as a hex string (already what strToHex(payload)
+  // produces), timeoutMs goes on the query string - the request body is
+  // JUST the hex text, nothing to parse structurally. The response is the
+  // SAME OK/TIMEOUT/ERROR hex envelope udp_send.ps1/tcp_send.ps1 already
+  // write (see this file's header) - not JSON (see probeRelay()'s comment
+  // on why) - so parseEnvelope() below, already used for the legacy path,
+  // parses this response completely unmodified.
+  // ip/port (only meaningful for /udp) tell the relay WHICH device this
+  // command targets - the SmartTV (192.168.1.202:8472) and the Diffuser
+  // (192.168.1.203:8439) are different devices that each only reply to
+  // the port they themselves listen on, so the relay keeps one persistent
+  // socket per (ip, port) target (see testmode_console.py's ConsolePool)
+  // rather than one fixed socket for everything. Omitting them targets
+  // whatever the relay process itself was started against.
+  function relayPost(path, hex, timeoutMs, ip, port) {
+    // Returns {status, replies} on success, or null on any transport
+    // failure - null means "caller should fall back to the legacy path".
+    var xhr = newXhr();
+    if (!xhr) { relayState = 'unavailable'; return null; }
+    try {
+      var url = RELAY_BASE + path + '?timeout_ms=' + parseInt(timeoutMs, 10);
+      if (ip) url += '&ip=' + encodeURIComponent(ip);
+      if (port) url += '&port=' + parseInt(port, 10);
+      xhr.open('POST', url, false);
+      xhr.send(hex);
+      if (xhr.status !== 200) { relayState = 'unavailable'; return null; }
+      return parseEnvelope(xhr.responseText);
+    } catch (e) {
+      relayState = 'unavailable';
+      return null;
+    }
+  }
 
   // This .hta's own folder, so script paths work no matter what the
   // process's current directory happens to be (double-click, shortcut,
@@ -178,6 +320,16 @@ var Net = (function () {
   }
 
   function sendUdp(ip, port, payload, timeoutMs, cb) {
+    if (relayState === 'available') {
+      var result = relayPost('/udp', strToHex(payload), timeoutMs, ip, port);
+      if (result) { cb(result); return; }
+      // relay call itself failed (not a device TIMEOUT/ERROR, which still
+      // comes back as a result above) - fall through to the legacy path.
+    }
+    sendUdpLegacy(ip, port, payload, timeoutMs, cb);
+  }
+
+  function sendUdpLegacy(ip, port, payload, timeoutMs, cb) {
     var script = RES_DIR + '\\udp_send.ps1';
     var outFile = RES_DIR + '\\' + uniqueName() + '.txt';
     var maxTimeout = Math.max(timeoutMs * 4, 6000);
@@ -191,6 +343,14 @@ var Net = (function () {
   }
 
   function sendTcp(ip, port, payload, timeoutMs, cb) {
+    if (relayState === 'available') {
+      var result = relayPost('/tcp', strToHex(payload), timeoutMs);
+      if (result) { cb(result); return; }
+    }
+    sendTcpLegacy(ip, port, payload, timeoutMs, cb);
+  }
+
+  function sendTcpLegacy(ip, port, payload, timeoutMs, cb) {
     var script = RES_DIR + '\\tcp_send.ps1';
     var outFile = RES_DIR + '\\' + uniqueName() + '.txt';
     // Same idle-timeout/hard-cap split as sendUdp() - see tcp_send.ps1's

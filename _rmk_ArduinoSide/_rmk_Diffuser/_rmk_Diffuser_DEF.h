@@ -45,7 +45,8 @@
 // -- RGB strip (WS2812 x10) -------------------------------------
 #define STRIP_LED_COUNT      10             // Physical pixel count (see ring layout below)
 #define STRIP_TICK_MS        15UL          // Fade-toward-target tick period (smoothing)
-#define STRIP_FADE_STEP      8             // Per-channel step size per tick
+                                            // step size is now distance-proportional, see
+                                            // Strip.cpp's stripDynamicInc()/STRIP_SMOOTH_TICKS
 #define STRIP_EFFECT_TICK_MS 17UL          // Animated-effect internal frame period (hue/phase step);
                                             // also the boot-time default for the live speed field
 #define STRIP_EFFECT_SPEED_MIN_MS 5        // Floor clamp for the live effect-speed field

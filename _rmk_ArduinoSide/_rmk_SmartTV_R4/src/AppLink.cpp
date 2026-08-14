@@ -1101,10 +1101,10 @@ static void diagLedColors() {
             run++;
         }
         if (run > 1) {
-            termMsgLog(APP_LOG_INF, APP_SRC_LED, "APP", "DiagLed", "  [%d-%d] %s x%d = (%d,%d,%d) br=[%d]",
+            termMsgLog(APP_LOG_INF, APP_SRC_LED, "APP", "DiagLed", "  [%d-%d] %s x%d = [%d,%d,%d] br=[%d]",
                 i, i + run - 1, zone, run, c.r, c.g, c.b, LED::State.CurrentBrightness[i]);
         } else {
-            termMsgLog(APP_LOG_INF, APP_SRC_LED, "APP", "DiagLed", "  [%d] %s = (%d,%d,%d) br=[%d]",
+            termMsgLog(APP_LOG_INF, APP_SRC_LED, "APP", "DiagLed", "  [%d] %s = [%d,%d,%d] br=[%d]",
                 i, zone, c.r, c.g, c.b, LED::State.CurrentBrightness[i]);
         }
         i += run;

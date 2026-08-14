@@ -606,10 +606,18 @@ void DumpBackup() {
 
 /** Set setting value and mark as changed for delta sync. No bounds
     validation (caller's responsibility). Call WriteTime() to persist.
+    No-ops (value already matches) don't mark changed - found via the
+    per-module verbose logging audit: writing the same value repeatedly
+    (e.g. a UI round-tripping the value it just read) was unconditionally
+    rescheduling the chunked EEPROM write and resetting its EE_SAVE_TIME
+    debounce every time, for no actual change.
     @return true if the setting id exists, false if out of range. */
 bool Set(uint8_t settingId, uint8_t value) {
     if (settingId >= EE_MEM_X) {
         return false;
+    }
+    if (EE_SET[settingId] == value) {
+        return true;
     }
     EE_SET[settingId] = value;
     MarkChanged(settingId);

@@ -308,6 +308,68 @@ def test_connection(host, port, timeout=2):
         return False
 
 
+def _crc8(data):
+    """Dallas/Maxim CRC8, poly 0x31 (bit-reversed form) - matches the
+    SmartTV's Proto::Crc8() (protocol_opcodes.cpp) and every Python test
+    script this project uses against it exactly."""
+    crc = 0
+    for b in data:
+        crc ^= b
+        for _ in range(8):
+            crc = (crc >> 1) ^ 0x8C if (crc & 1) else (crc >> 1)
+    return crc
+
+
+_SET_DEBUG_FLAGS_OPCODE = 0x46
+_UDP_FLAG_ACK_REQ = 1 << 0
+
+
+def send_debug_flags(ip, module, normal, verbose, port=8472, timeout=0.3):
+    """Sends SET_DEBUG_FLAGS (opcode 0x46) directly to the SmartTV over UDP -
+    module = DebugConfig.h's DBG::Module index (0=NET..14=TASK), normal/
+    verbose = 0 or 1. Wire format: magic(0xF2) + flags + seq + opcode +
+    module + normal + verbose + crc8, same frame every other tool in this
+    project builds (see testmode_console.py, TestMode.hta's protocol.js).
+
+    Binds to the SmartTV's fixed UDP port first (the firmware always
+    replies to that port, not the ephemeral source port a plain send()
+    would use) so the ACK can be read back; if that port's already taken
+    - e.g. testmode_console.py --serve is running - falls back to an
+    ephemeral port and sends fire-and-forget, no ACK. Either way the
+    module's actual log output still shows up on whatever Serial/Telnet
+    connection is already open, so a missed ACK here is only a minor loss
+    of "did it work" confirmation, not of the effect itself.
+
+    Returns (ok, message) - ok is True on a clamped/no-reply-expected
+    send too, only False on an actual socket/build error.
+    """
+    seq = int(time.time()) % 200 + 1
+    body = bytes([0xF2, _UDP_FLAG_ACK_REQ, seq, _SET_DEBUG_FLAGS_OPCODE,
+                  module & 0xFF, 1 if normal else 0, 1 if verbose else 0])
+    frame = body + bytes([_crc8(body)])
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        try:
+            sock.bind(('0.0.0.0', port))
+        except OSError:
+            pass  # port already owned by another local tool - fire-and-forget below
+        sock.settimeout(timeout)
+        sock.sendto(frame, (ip, port))
+        try:
+            reply, _ = sock.recvfrom(300)
+            if len(reply) >= 5 and reply[0] == 0xF2 and reply[3] == 0x00:
+                result = reply[4] if len(reply) > 4 else 0xFF
+                return (result == 0, f'ACK result={result}')
+            return (True, 'sent (no ACK decoded)')
+        except socket.timeout:
+            return (True, 'sent (no reply within timeout)')
+    except OSError as e:
+        return (False, str(e))
+    finally:
+        sock.close()
+
+
 def ping_host(host, timeout_ms=1000):
     """ICMP ping via the OS 'ping' command (no raw sockets, so no admin
     rights needed on Windows). This checks basic network/WiFi reachability

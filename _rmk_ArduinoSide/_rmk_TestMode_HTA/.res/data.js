@@ -212,53 +212,53 @@ var DIFFUSER_COMMANDS = [
 // on the wire, so this table is unchanged in content from the ASCII tool.
 var DIF_MODE_CHOICES = ['off', 'continuous', '10 sec', '2h after sleep', '4h after sleep'];
 var EE_SETTINGS_TABLE = [
-  [0, 'TV', 'select', 0, 0, 0, 'ON EFFECT', ['default', 'random + static', 'mid to out (sep)', 'mid to out (all)', 'half run', 'half run random', '4-anchor expand', '2-anchor expand', 'COM scanner', 'TV center sweep', 'liquid fill', 'pixel boot']],
-  [1, 'TV', 'select', 0, 0, 0, 'OFF EFFECT', ['default', 'delay (w tv off)', 'delay (all)', 'Slow TV ~ C ~ UC ~ B ~ L', 'countdown', 'bomb countdown', 'random half', 'TV center sweep']],
+  [0, 'TV', 'select', 10, 0, 0, 'ON EFFECT', ['default', 'random + static', 'mid to out (sep)', 'mid to out (all)', 'half run', 'half run random', '4-anchor expand', '2-anchor expand', 'COM scanner', 'TV center sweep', 'liquid fill', 'pixel boot']],
+  [1, 'TV', 'select', 6, 0, 0, 'OFF EFFECT', ['default', 'delay (w tv off)', 'delay (all)', 'Slow TV ~ C ~ UC ~ B ~ L', 'countdown', 'bomb countdown', 'random half', 'TV center sweep']],
   [2, 'TV', 'bar', 0, 0, 180, 'OFF EFFECT TIME (s)', null],
   [17, 'TV', 'bar', 7, 0, 100, 'BRIGHTNESS TV', null],
   [3, 'TV', 'bar', 7, 0, 100, 'BRIGHTNESS COM', null],
   [4, 'TV', 'bar', 40, 0, 100, 'BRIGHTNESS uCOM', null],
   [5, 'TV', 'bar', 40, 0, 100, 'BRIGHTNESS BED', null],
   [6, 'TV', 'bar', 5, 0, 100, 'BRIGHTNESS LAMP', null],
-  [15, 'TV', 'select', 0, 0, 0, 'RANDOM COLOR START', ['off', 'random colors', 'random dual']],
+  [15, 'TV', 'select', 2, 0, 0, 'RANDOM COLOR START', ['off', 'random colors', 'random dual']],
   // ids 23-26 (ON/OFF BR/CL DELAY + INCREMENT) removed from this dropdown -
   // the firmware no longer reads any of them (Led.cpp's dynamicInc() +
   // SMOOTH_CHANGE_TICK_MS replaced what they used to configure). The raw
   // ids still exist as EEPROM byte slots (unused placeholders in the
   // firmware's own table) but aren't worth surfacing here since writing
   // to them has no effect.
-  [20, 'MOTION', 'select', 0, 0, 0, 'ON EFFECT', ['default', 'from middle', 'line moving', 'random', 'cascade', 'the collision', 'right slide']],
+  [20, 'MOTION', 'select', 3, 0, 0, 'ON EFFECT', ['default', 'from middle', 'line moving', 'random', 'cascade', 'the collision', 'right slide']],
   [7, 'MOTION', 'bar', 40, 0, 100, 'BRIGHTNESS', null],
   [8, 'MOTION', 'bar', 120, 0, 180, 'ON TIME (s)', null],
-  [10, 'MOTION', 'switch', 0, 0, 1, 'RANDOM COLOR', null],
-  [16, 'MOTION', 'switch', 0, 0, 1, 'DIVIDE BRIGHTNESS', null],
+  [10, 'MOTION', 'switch', 1, 0, 1, 'RANDOM COLOR', null],
+  [16, 'MOTION', 'switch', 1, 0, 1, 'DIVIDE BRIGHTNESS', null],
   [18, 'MOTION', 'bar', 60, 1, 180, 'RENEW COLOR TIME (s)', null],
-  [19, 'MOTION', 'bar', 30, 1, 180, 'AUTO OFF TIME (min)', null],
+  [19, 'MOTION', 'bar', 60, 1, 180, 'AUTO OFF TIME (min)', null],
   // ids 27/28 (BR/CL DELAY + INCREMENT) removed - same reasoning as ids
   // 23-26 above.
-  [31, 'HB', 'switch', 0, 0, 1, 'DUAL COLOR', null],
+  [31, 'HB', 'switch', 1, 0, 1, 'DUAL COLOR', null],
   [32, 'HB', 'select', 0, 0, 0, 'EFFECT', ['static', 'white move', 'heartbeat', 'random fade', 'traveling shadow', 'expanding raindrops', 'colors', 'shooting star random', 'random sparkling pop', 'gliding aurora', 'the glitch matrix', 'stochastic plasma', 'digital rain', 'dual pulse sinusoidal', 'rainbow wave pulse']],
   [33, 'HB', 'bar', 8, 1, 150, 'EFFECT SPEED (ms)', null],
-  [34, 'HB', 'select', 0, 0, 0, 'TV ON HB EFFECT', ['fade on', 'center bloom', 'linear sweep', 'quad point']],
+  [34, 'HB', 'select', 3, 0, 0, 'TV ON HB EFFECT', ['fade on', 'center bloom', 'linear sweep', 'quad point']],
   [9, 'AMBILIGHT', 'bar', 60, 0, 100, 'BRIGHTNESS', null],
   // ids 29/30 (BR/CL DELAY + INCREMENT) removed - same reasoning as ids
   // 23-26 above.
   [35, 'DIFFUSER', 'select', 0, 0, 0, 'EFFECT', ['Static', 'Fade', 'Pulse', 'Random', 'Rainbow', 'Sparkle', 'Fire', 'Bounce', 'Confetti']],
   [43, 'DIFFUSER', 'bar', 40, 0, 100, 'BRIGHTNESS', null],
   [44, 'DIFFUSER', 'bar', 30, 1, 150, 'EFFECT SPEED (ms)', null],
-  [36, 'DIFFUSER', 'select', 0, 0, 0, 'MODE TV', DIF_MODE_CHOICES],
-  [37, 'DIFFUSER', 'select', 0, 0, 0, 'MODE MOTION', DIF_MODE_CHOICES],
-  [38, 'DIFFUSER', 'select', 0, 0, 0, 'MODE UDPRAW', DIF_MODE_CHOICES],
-  [39, 'DIFFUSER', 'select', 0, 0, 0, 'MODE AMBIENT', DIF_MODE_CHOICES],
-  [40, 'DIFFUSER', 'bar', 30, 1, 180, 'IDLE WAIT (min)', null],
+  [36, 'DIFFUSER', 'select', 2, 0, 0, 'MODE TV', DIF_MODE_CHOICES],
+  [37, 'DIFFUSER', 'select', 1, 0, 0, 'MODE MOTION', DIF_MODE_CHOICES],
+  [38, 'DIFFUSER', 'select', 3, 0, 0, 'MODE UDPRAW', DIF_MODE_CHOICES],
+  [39, 'DIFFUSER', 'select', 2, 0, 0, 'MODE AMBIENT', DIF_MODE_CHOICES],
+  [40, 'DIFFUSER', 'bar', 60, 1, 180, 'IDLE WAIT (min)', null],
   [41, 'DIFFUSER', 'bar', 10, 1, 180, 'IDLE ON (min)', null],
-  [42, 'DIFFUSER', 'select', 0, 0, 0, 'MODE IDLE', DIF_MODE_CHOICES],
+  [42, 'DIFFUSER', 'select', 2, 0, 0, 'MODE IDLE', DIF_MODE_CHOICES],
   // ids 11/12 (BR/CL DELAY + INCREMENT, drove T_AMBIENT_MODE_ON's fade)
   // removed - same reasoning as ids 23-26 above.
   [13, 'OTHER', 'bar', 150, 1, 150, 'BRIGHTNESS LUX INCREASE', null],
   [14, 'OTHER', 'bar', 30, 0, 180, 'TO OFF TIME (s)', null],
-  [21, 'OTHER', 'bar', 30, 1, 180, 'AMBIENT MODE TIME (min)', null],
-  [22, 'OTHER', 'select', 5, 0, 0, 'LED FPS', ['15', '25', '30', '60', '90', '120', '150', '200', '240']]
+  [21, 'OTHER', 'bar', 45, 1, 180, 'AMBIENT MODE TIME (min)', null],
+  [22, 'OTHER', 'select', 4, 0, 0, 'LED FPS', ['15', '25', '30', '60', '90', '120', '150', '200', '240']]
 ];
 var EE_SETTINGS_OPTIONS = EE_SETTINGS_TABLE.map(function (r) { return [String(r[0]), hexb(r[0], 2) + ' ' + r[1] + ' (' + r[6] + ')']; });
 

@@ -18,7 +18,7 @@ from tkinter import ttk, scrolledtext, filedialog
 # Add .res to path for imports
 res_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.res')
 sys.path.insert(0, res_path)
-from network import SerialConnection, TelnetConnection, get_serial_ports, ping_host
+from network import SerialConnection, TelnetConnection, get_serial_ports, ping_host, send_debug_flags
 from compiler import ArduinoCompiler
 
 _LOCK_FILE = os.path.join(res_path, '.flashconsole.lock')
@@ -629,10 +629,16 @@ class FlashConsole:
                               style='Secondary.TButton')
         clear_btn.pack(side=tk.RIGHT, padx=(10, 0))
         
-        # Console output with TestMode card style
-        console_output_frame = ttk.LabelFrame(self.console_frame, text="Output", style='TLabelframe')
-        console_output_frame.pack(fill=tk.BOTH, expand=True, padx=15, pady=(0, 10))
-        
+        # Console output with TestMode card style, debug-flags panel docked
+        # to its left (see _build_debug_flags_panel()).
+        output_row = tk.Frame(self.console_frame, bg=BG)
+        output_row.pack(fill=tk.BOTH, expand=True, padx=15, pady=(0, 10))
+
+        self._build_debug_flags_panel(output_row)
+
+        console_output_frame = ttk.LabelFrame(output_row, text="Output", style='TLabelframe')
+        console_output_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+
         self.console_output = scrolledtext.ScrolledText(console_output_frame, bg=BG_FIELD, fg=TEXT,
                                                          insertbackground=TEXT, height=12,
                                                          font=('Consolas', 9),
@@ -666,6 +672,139 @@ class FlashConsole:
 
         send_btn = ttk.Button(cmd_frame, text="Send", command=self._send_console_command)
         send_btn.pack(side=tk.LEFT)
+
+    # Short button labels -> the value _send_debug_flag() expects, and back.
+    _FLAG_LEVELS = ('Off', 'Norm', 'Verb')
+    _FLAG_LEVEL_FULL = {'Off': 'Off', 'Norm': 'Normal', 'Verb': 'Verbose'}
+
+    def _build_debug_flags_panel(self, parent):
+        """SmartTV-only per-module Off/Normal/Verbose debug flags, sent as
+        SET_DEBUG_FLAGS directly over UDP (network.send_debug_flags()) -
+        independent of whatever Serial/Telnet connection is open above, so
+        it works even with neither connected (you'll just need one of them
+        open to actually see the resulting log lines). Same 3-way semantics
+        as the phone app's LOG FLAGS popup and TestMode HTA: Off = both
+        clear, Normal = normal only, Verbose = both set - see
+        DebugConfig.h's own comment for why every flag resets on reboot.
+
+        Modules are grouped into the same 4 categories (NETWORK/VISUAL/
+        SENSOR/SYSTEM) and colours as the phone app's LOG FLAGS popup, in a
+        scrollable list (15 modules doesn't fit in the console's height
+        otherwise) with one-click Off/Norm/Verb buttons per row instead of
+        a dropdown that has to be opened first.
+
+        SmartTV-only because SET_DEBUG_FLAGS/DebugConfig.h's per-module
+        tiers are a SmartTV firmware feature - the Diffuser has its own,
+        separate, simpler logging (Log.cpp/Diag.cpp), not this opcode."""
+        self.debug_flags_frame = ttk.LabelFrame(parent, text="Debug Flags (SmartTV)", style='TLabelframe')
+        self.debug_flags_frame.pack(side=tk.LEFT, fill=tk.Y, padx=(0, 10))
+        self.debug_flags_frame.configure(width=205)
+        self.debug_flags_frame.pack_propagate(False)  # fixed width regardless of row content
+
+        ip_row = tk.Frame(self.debug_flags_frame, bg=BG_PANEL)
+        ip_row.pack(fill=tk.X, padx=8, pady=(8, 6))
+        ttk.Label(ip_row, text="IP:", style='Muted.TLabel').pack(side=tk.LEFT)
+        # Own field, not shared with telnet_ip_var - that one defaults to
+        # the Diffuser's IP and only gets pointed at the SmartTV when a
+        # wifi-type device is active (see _select_device()), so reusing it
+        # here would silently target the wrong board in the common case.
+        self.debug_flags_ip_var = tk.StringVar(value='192.168.1.202')
+        ttk.Entry(ip_row, textvariable=self.debug_flags_ip_var, style='TEntry', width=13).pack(side=tk.LEFT, padx=(5, 0))
+
+        # Canvas + Scrollbar is the standard Tk way to get a scrollable
+        # region - ttk has no scrollable-frame widget of its own. The inner
+        # frame's <Configure> keeps the scrollregion in sync with its real
+        # content height; the canvas's own <Configure> keeps the inner
+        # frame exactly canvas-width wide so rows don't get their own
+        # horizontal scrollbar.
+        list_area = tk.Frame(self.debug_flags_frame, bg=BG_PANEL)
+        list_area.pack(fill=tk.BOTH, expand=True, padx=(8, 0), pady=(0, 8))
+
+        canvas = tk.Canvas(list_area, bg=BG_PANEL, highlightthickness=0)
+        vsb = ttk.Scrollbar(list_area, orient='vertical', command=canvas.yview)
+        canvas.configure(yscrollcommand=vsb.set)
+        canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        vsb.pack(side=tk.LEFT, fill=tk.Y)
+
+        inner = tk.Frame(canvas, bg=BG_PANEL)
+        inner_id = canvas.create_window((0, 0), window=inner, anchor='nw')
+        inner.bind('<Configure>', lambda e: canvas.configure(scrollregion=canvas.bbox('all')))
+        canvas.bind('<Configure>', lambda e: canvas.itemconfig(inner_id, width=e.width))
+
+        # Mouse wheel only while actually hovering this panel - binding globally
+        # for the widget's whole lifetime would steal scroll from every other
+        # scrollable area (build/console output) once the mouse had ever
+        # entered here.
+        def _wheel(event):
+            canvas.yview_scroll(int(-1 * (event.delta / 120)), 'units')
+        canvas.bind('<Enter>', lambda e: canvas.bind_all('<MouseWheel>', _wheel))
+        canvas.bind('<Leave>', lambda e: canvas.unbind_all('<MouseWheel>'))
+
+        self.debug_flag_vars = {}
+        self.debug_flag_buttons = {}
+        groups = [[] for _ in self._DEBUG_FLAG_GROUP_NAMES]
+        for module_index, group_id in enumerate(self._DEBUG_FLAG_MODULE_GROUP):
+            groups[group_id].append(module_index)
+
+        for group_id, module_indices in enumerate(groups):
+            tk.Label(inner, text=self._DEBUG_FLAG_GROUP_NAMES[group_id],
+                     bg=BG_PANEL, fg=self._DEBUG_FLAG_GROUP_COLORS[group_id],
+                     font=('Arial', 8, 'bold')).pack(fill=tk.X, padx=2, pady=(8, 2), anchor='w')
+            for module_index in module_indices:
+                self._build_debug_flag_row(inner, module_index)
+
+    def _build_debug_flag_row(self, parent, module_index):
+        name = self._DEBUG_FLAG_MODULES[module_index]
+        row = tk.Frame(parent, bg=BG_PANEL)
+        row.pack(fill=tk.X, padx=2, pady=1)
+        tk.Label(row, text=name, bg=BG_PANEL, fg=TEXT_SECONDARY, font=('Arial', 8),
+                 width=8, anchor='w').pack(side=tk.LEFT)
+
+        self.debug_flag_vars[module_index] = tk.StringVar(value='Off')
+        buttons = {}
+        for level in self._FLAG_LEVELS:
+            btn = tk.Button(row, text=level, font=('Arial', 7, 'bold'),
+                             relief='flat', bd=0, padx=4, pady=1, cursor='hand2',
+                             command=lambda m=module_index, l=level: self._set_debug_flag_level(m, l))
+            btn.pack(side=tk.LEFT, padx=1)
+            buttons[level] = btn
+        self.debug_flag_buttons[module_index] = buttons
+        self._paint_debug_flag_buttons(module_index, 'Off')
+
+    # Off/Norm/Verb -> (background, foreground) when that button is the
+    # currently-active one for its row - a plain neutral highlight for Off,
+    # then progressively louder colours for Norm/Verb so a glance at the
+    # panel shows which modules are currently noisy without reading text.
+    _FLAG_LEVEL_ACTIVE_COLOR = {'Off': (BG_ROW_SELECTED, TEXT), 'Norm': (ACCENT_AMBER, BG_PANEL), 'Verb': (ACCENT_RED, BG_PANEL)}
+
+    def _paint_debug_flag_buttons(self, module_index, active_level):
+        for level, btn in self.debug_flag_buttons[module_index].items():
+            if level == active_level:
+                bg, fg = self._FLAG_LEVEL_ACTIVE_COLOR[level]
+            else:
+                bg, fg = BG_BTN, TEXT_MUTED
+            btn.configure(bg=bg, fg=fg, activebackground=bg, activeforeground=fg)
+
+    def _set_debug_flag_level(self, module_index, level):
+        self.debug_flag_vars[module_index].set(level)
+        self._paint_debug_flag_buttons(module_index, level)
+        self._send_debug_flag(module_index, self._FLAG_LEVEL_FULL[level])
+
+    def _send_debug_flag(self, module_index, level):
+        ip = self.debug_flags_ip_var.get().strip()
+        if not ip:
+            self._log(self.console_output, "Debug flags: no IP set", tag='dbgflag')
+            return
+        normal = 1 if level in ('Normal', 'Verbose') else 0
+        verbose = 1 if level == 'Verbose' else 0
+        module_name = self._DEBUG_FLAG_MODULES[module_index]
+
+        def worker():
+            ok, msg = send_debug_flags(ip, module_index, normal, verbose)
+            line = f"{module_name} -> {level}  ({msg})"
+            self.root.after(0, lambda: self._log(self.console_output, line, tag='dbgflag'))
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def _update_button_styles(self):
         """Update button styles to show active device"""
@@ -858,7 +997,24 @@ class FlashConsole:
         'telnet': ('[TELNET]', 'telnet'),
         'serial_sent': ('[SERIAL]', 'sent'),
         'telnet_sent': ('[TELNET]', 'sent'),
+        'dbgflag': ('[DBGFLAG]', 'sent'),
     }
+
+    # Wire index order for SET_DEBUG_FLAGS' `module` field / TELEM_DEBUG_FLAGS'
+    # bit position - must match the SmartTV's DebugConfig.h DBG::Module enum
+    # exactly (0=NET..14=TASK). Same list, same order as the phone app's
+    # SettingsManager.SET_DebugFlagModule and TestMode HTA's data.js.
+    _DEBUG_FLAG_MODULES = ['NET', 'LED', 'TV', 'MOTION', 'HB', 'EE', 'UDPRAW',
+                            'BME', 'LISENS', 'APP', 'DIF', 'MQTT', 'MQTTCRED', 'TELNET', 'TASK']
+
+    # Group id per _DEBUG_FLAG_MODULES entry (index-parallel) - purely a
+    # display grouping/colour aid, no wire meaning. Same grouping and same
+    # colours as the phone app's MainActivity.DEBUG_FLAG_GROUP_COLOR/NAME
+    # (see colors.xml's dbgflag_group_* entries) so the two tools group
+    # modules identically.
+    _DEBUG_FLAG_MODULE_GROUP = [0, 1, 3, 2, 1, 3, 1, 2, 2, 3, 3, 0, 0, 0, 3]
+    _DEBUG_FLAG_GROUP_NAMES = ['NETWORK', 'VISUAL', 'SENSOR', 'SYSTEM']
+    _DEBUG_FLAG_GROUP_COLORS = ['#5FA8AE', '#A66FD9', '#6FAE4A', '#D9883C']
 
     def _log(self, text_widget, message, timestamp=True, tag=None):
         """Log message to text widget in aligned columns: <timestamp> [<tag>] <message>

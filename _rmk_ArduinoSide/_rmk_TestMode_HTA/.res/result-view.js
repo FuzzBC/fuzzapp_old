@@ -42,19 +42,6 @@ var ResultView = (function () {
     return kind;
   }
 
-  function fieldGrid(container, fields, rawText) {
-    var grid = el('div', 'res-grid');
-    for (var k in fields) {
-      if (!fields.hasOwnProperty(k)) continue;
-      var cell = el('div', 'res-cell');
-      cell.appendChild(el('div', 'res-cell-label', k));
-      cell.appendChild(el('div', 'res-cell-value', String(fields[k])));
-      grid.appendChild(cell);
-    }
-    container.appendChild(grid);
-    container.appendChild(el('div', 'res-raw', 'raw: ' + Engine.toHex(rawText)));
-  }
-
   function swatches(container, pairs) {
     var row = el('div', 'res-swatches');
     pairs.forEach(function (pair) {

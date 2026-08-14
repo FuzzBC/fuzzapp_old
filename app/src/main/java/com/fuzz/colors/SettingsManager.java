@@ -571,8 +571,8 @@ public class SettingsManager {
      */
     private void _populateSettings() {
         // CAT_TV
-        _addSetting(new SettingInfo(0, SettingInfo.CAT_TV, SettingInfo.TYPE_SELECTABLE, 0, 0, 0, "ON EFFECT", "default","random + static","mid to out (sep)", "mid to out (all)","half run","half run random", "4-anchor expand","2-anchor expand","COM scanner","TV center sweep", "liquid fill","pixel boot"));
-        _addSetting(new SettingInfo(1, SettingInfo.CAT_TV, SettingInfo.TYPE_SELECTABLE, 0, 0, 0, "OFF EFFECT", "default","delay (w tv off)","delay (all)", "Slow TV ~ C ~ UC ~ B ~ L","countdown", "bomb countdown","random half", "TV center sweep"));
+        _addSetting(new SettingInfo(0, SettingInfo.CAT_TV, SettingInfo.TYPE_SELECTABLE, 10, 0, 0, "ON EFFECT", "default","random + static","mid to out (sep)", "mid to out (all)","half run","half run random", "4-anchor expand","2-anchor expand","COM scanner","TV center sweep", "liquid fill","pixel boot"));
+        _addSetting(new SettingInfo(1, SettingInfo.CAT_TV, SettingInfo.TYPE_SELECTABLE, 6, 0, 0, "OFF EFFECT", "default","delay (w tv off)","delay (all)", "Slow TV ~ C ~ UC ~ B ~ L","countdown", "bomb countdown","random half", "TV center sweep"));
         _addSetting(new SettingInfo(2, SettingInfo.CAT_TV, SettingInfo.TYPE_TIME_S, 0, 0, LED_MAX_BAR_MAX_TIME, "OFF EFFECT TIME"));
         _addSetting(new SettingInfo(17, SettingInfo.CAT_TV, SettingInfo.TYPE_BRIGHTNESS, 7, 0, LED_MAX_BAR_BRIGHTNESS, "BRIGHTNESS TV"));
         _addSetting(new SettingInfo(3, SettingInfo.CAT_TV, SettingInfo.TYPE_BRIGHTNESS, 7, 0, LED_MAX_BAR_BRIGHTNESS, "BRIGHTNESS COM"));
@@ -594,15 +594,15 @@ public class SettingsManager {
         _addSetting(new SettingInfo(10, SettingInfo.CAT_MOTION, SettingInfo.TYPE_SWITCH, 1, 0, 1, "RANDOM COLOR","off","on"));
         _addSetting(new SettingInfo(16, SettingInfo.CAT_MOTION, SettingInfo.TYPE_SWITCH, 1, 0, 1, "DIVIDE BRIGHTNESS","off","on"));
         _addSetting(new SettingInfo(18, SettingInfo.CAT_MOTION, SettingInfo.TYPE_TIME_S, 60, 1, LED_MAX_BAR_MAX_TIME, "RENEW COLOR TIME"));
-        _addSetting(new SettingInfo(19, SettingInfo.CAT_MOTION, SettingInfo.TYPE_TIME_M, 30, 1, LED_MAX_BAR_MAX_TIME, "AUTO OFF TIME"));
+        _addSetting(new SettingInfo(19, SettingInfo.CAT_MOTION, SettingInfo.TYPE_TIME_M, 60, 1, LED_MAX_BAR_MAX_TIME, "AUTO OFF TIME"));
         // ids 27/28 (BR/CL DELAY + INCREMENTAL) removed - same reasoning as
         // the TV category's ids 23-26 (see comment there).
 
         // CAT_HB
-        _addSetting(new SettingInfo(31, SettingInfo.CAT_HB, SettingInfo.TYPE_SWITCH, 0, 0, 1, "DUAL COLOR","off","on"));
+        _addSetting(new SettingInfo(31, SettingInfo.CAT_HB, SettingInfo.TYPE_SWITCH, 1, 0, 1, "DUAL COLOR","off","on"));
         _addSetting(new SettingInfo(32, SettingInfo.CAT_HB, SettingInfo.TYPE_SELECTABLE, 0, 0, 0, "EFFECT", "static","white move","heartbeat","random fade", "traveling shadow","expanding raindrops","colors", "shooting star random","random sparkling pop", "gliding aurora","the glitch matrix", "stochastic plasma","digital rain", "dual pulse sinusoidal", "rainbow wave pulse"));
         _addSetting(new SettingInfo(33, SettingInfo.CAT_HB, SettingInfo.TYPE_TIME_MS, 8, 1, LED_MAX_BAR_BRCL_DELAY, "EFFECT SPEED"));
-        _addSetting(new SettingInfo(34, SettingInfo.CAT_HB, SettingInfo.TYPE_SELECTABLE, 0, 0, 0, "TV ON HB EFFECT", "fade on", "center bloom", "linear sweep", "quad point"));
+        _addSetting(new SettingInfo(34, SettingInfo.CAT_HB, SettingInfo.TYPE_SELECTABLE, 3, 0, 0, "TV ON HB EFFECT", "fade on", "center bloom", "linear sweep", "quad point"));
 
         // CAT_AMBILIGHT
         _addSetting(new SettingInfo(9, SettingInfo.CAT_AMBILIGHT, SettingInfo.TYPE_BRIGHTNESS, 60, 0, LED_MAX_BAR_BRIGHTNESS, "BRIGHTNESS"));
@@ -613,21 +613,21 @@ public class SettingsManager {
         _addSetting(new SettingInfo(35, SettingInfo.CAT_DIFFUSER, SettingInfo.TYPE_SELECTABLE, 0, 0, 0, "EFFECT", "Static", "Fade", "Pulse", "Random", "Rainbow", "Sparkle", "Fire", "Bounce", "Confetti"));
         _addSetting(new SettingInfo(43, SettingInfo.CAT_DIFFUSER, SettingInfo.TYPE_BRIGHTNESS, 40, 0, LED_MAX_BAR_BRIGHTNESS, "BRIGHTNESS"));
         _addSetting(new SettingInfo(44, SettingInfo.CAT_DIFFUSER, SettingInfo.TYPE_TIME_MS, 30, 1, LED_MAX_BAR_BRCL_DELAY, "EFFECT SPEED"));
-        _addSetting(new SettingInfo(36, SettingInfo.CAT_DIFFUSER, SettingInfo.TYPE_SELECTABLE, 0, 0, 0, "MODE TV", "off", "continuous", "10 sec", "2h after sleep", "4h after sleep"));
-        _addSetting(new SettingInfo(37, SettingInfo.CAT_DIFFUSER, SettingInfo.TYPE_SELECTABLE, 0, 0, 0, "MODE MOTION", "off", "continuous", "10 sec", "2h after sleep", "4h after sleep"));
-        _addSetting(new SettingInfo(38, SettingInfo.CAT_DIFFUSER, SettingInfo.TYPE_SELECTABLE, 0, 0, 0, "MODE UDPRAW", "off", "continuous", "10 sec", "2h after sleep", "4h after sleep"));
-        _addSetting(new SettingInfo(39, SettingInfo.CAT_DIFFUSER, SettingInfo.TYPE_SELECTABLE, 0, 0, 0, "MODE AMBIENT", "off", "continuous", "10 sec", "2h after sleep", "4h after sleep"));
-        _addSetting(new SettingInfo(40, SettingInfo.CAT_DIFFUSER, SettingInfo.TYPE_TIME_M, 30, 1, 180, "IDLE WAIT MIN"));
+        _addSetting(new SettingInfo(36, SettingInfo.CAT_DIFFUSER, SettingInfo.TYPE_SELECTABLE, 2, 0, 0, "MODE TV", "off", "continuous", "10 sec", "2h after sleep", "4h after sleep"));
+        _addSetting(new SettingInfo(37, SettingInfo.CAT_DIFFUSER, SettingInfo.TYPE_SELECTABLE, 1, 0, 0, "MODE MOTION", "off", "continuous", "10 sec", "2h after sleep", "4h after sleep"));
+        _addSetting(new SettingInfo(38, SettingInfo.CAT_DIFFUSER, SettingInfo.TYPE_SELECTABLE, 3, 0, 0, "MODE UDPRAW", "off", "continuous", "10 sec", "2h after sleep", "4h after sleep"));
+        _addSetting(new SettingInfo(39, SettingInfo.CAT_DIFFUSER, SettingInfo.TYPE_SELECTABLE, 2, 0, 0, "MODE AMBIENT", "off", "continuous", "10 sec", "2h after sleep", "4h after sleep"));
+        _addSetting(new SettingInfo(40, SettingInfo.CAT_DIFFUSER, SettingInfo.TYPE_TIME_M, 60, 1, 180, "IDLE WAIT MIN"));
         _addSetting(new SettingInfo(41, SettingInfo.CAT_DIFFUSER, SettingInfo.TYPE_TIME_M, 10, 1, 180, "IDLE ON MIN"));
-        _addSetting(new SettingInfo(42, SettingInfo.CAT_DIFFUSER, SettingInfo.TYPE_SELECTABLE, 0, 0, 0, "MODE IDLE", "off", "continuous", "10 sec", "2h after sleep", "4h after sleep"));
+        _addSetting(new SettingInfo(42, SettingInfo.CAT_DIFFUSER, SettingInfo.TYPE_SELECTABLE, 2, 0, 0, "MODE IDLE", "off", "continuous", "10 sec", "2h after sleep", "4h after sleep"));
 
         // CAT_OTHER
         // ids 11/12 (BR/CL DELAY + INCREMENTAL, drove T_AMBIENT_MODE_ON's
         // fade) removed - same reasoning as the TV category's ids 23-26.
         _addSetting(new SettingInfo(13, SettingInfo.CAT_OTHER, SettingInfo.TYPE_INCREMENTAL, 150, 1, 150, "BRIGHTNESS LUX INCREASE"));
         _addSetting(new SettingInfo(14, SettingInfo.CAT_OTHER, SettingInfo.TYPE_TIME_S, 30, 0, LED_MAX_BAR_MAX_TIME, "TO OFF TIME"));
-        _addSetting(new SettingInfo(21, SettingInfo.CAT_OTHER, SettingInfo.TYPE_TIME_M, 30, 1, LED_MAX_BAR_MAX_TIME, "AMBIENT MODE TIME"));
-        _addSetting(new SettingInfo(22, SettingInfo.CAT_OTHER, SettingInfo.TYPE_SELECTABLE, 5, 0, 0, "LED FPS",
+        _addSetting(new SettingInfo(21, SettingInfo.CAT_OTHER, SettingInfo.TYPE_TIME_M, 45, 1, LED_MAX_BAR_MAX_TIME, "AMBIENT MODE TIME"));
+        _addSetting(new SettingInfo(22, SettingInfo.CAT_OTHER, SettingInfo.TYPE_SELECTABLE, 4, 0, 0, "LED FPS",
                 "15", "25", "30", "60", "90", "120", "150", "200", "240"));
 
         Log.d("SET_Info", "SET_Info size: " + SET_Info.size());
