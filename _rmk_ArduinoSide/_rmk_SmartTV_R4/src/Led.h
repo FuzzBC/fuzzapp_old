@@ -42,6 +42,13 @@ void Show();
 void ForceOffAndKillTasks(const char *killTag);
 
 // -- core pixel ops ----------------------------------------------------------
+// Gamma-corrects every write, no exceptions needed: the one path that
+// genuinely must track raw stream colour without any curve applied -
+// UDPRAW::Loop()'s per-frame TV strip pixels - never calls this at all,
+// it writes via H_writeStripPixel() directly. Everything that does reach
+// setPixel(), including UDPRAW's own COM/BED/LAMP/HB fade-toward-
+// StreamColor task, is steering toward a derived/averaged colour like any
+// other effect, so it gets the same correction as everything else.
 void setPixel(int p, int r, int g, int b, int brVal, bool s);
 void setAll(int r, int g, int b, int br);
 void Select(int l, bool state);

@@ -147,6 +147,11 @@ void T_UDPRAW_SET_COLOR(SCHED::TaskId taskId) {
         }
 
         if (LED::TG_BRIGHTNESS(currentLed, targetBr, inc, false)) {
+            // Gamma applies here same as any other effect - this is steering
+            // toward an averaged StreamColor, not writing raw per-pixel
+            // stream data (that path is UDPRAW::Loop()'s direct
+            // H_writeStripPixel() call, which never goes through setPixel()
+            // at all - see Led.h's doc comment on applyGamma).
             LED::setPixel(currentLed, r, g, b, LED::State.CurrentBrightness[currentLed], false);
             moving = true;
         }
