@@ -1,4 +1,4 @@
-/* controls.js - param-control builder for TestMode.hta. Ported from the
+/* controls.js - param-control builder for LEDsTools.hta. Ported from the
  * mockups' shared/controls.js with two IE11/Trident-safety changes:
  *   - classList.toggle(cls, force) -> explicit add()/remove() (the 2-arg
  *     form isn't reliable on IE11's classList)

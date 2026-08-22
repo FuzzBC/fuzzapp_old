@@ -13,6 +13,7 @@ Adafruit_NeoPixel stripBack(LED_BED_NUM + LED_LAMP_NUM, LED_PIN_BACK, NEO_BRG + 
 Adafruit_NeoPixel stripHB(LED_HB_NUM, LED_PIN_HB, NEO_GRB + NEO_KHZ800);
 
 const unsigned int LIGHT_SENS_LUX[3] = {45, 75, 125};
+const uint8_t LUX_BRIGHTNESS_OFFSET[4] = {0, 25, 50, 85};
 namespace LISENS { LISENSx State; }
 
 namespace HB { HBx State; }

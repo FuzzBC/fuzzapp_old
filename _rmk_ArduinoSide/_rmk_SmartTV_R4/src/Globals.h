@@ -71,6 +71,11 @@ extern const uint8_t LED_FPS_TABLE[LED_FPS_OPTIONS_TOTAL] PROGMEM;
 #define LIGHT_SENSOR_CHECK_TIME   2000
 #define LIGHT_SENSOR_SAMPLES      200
 #define LIGHT_SENSOR_LUX_FIX        5
+// getLuxBrightness()'s per-lux-level brightness offset (see
+// LUX_BRIGHTNESS_OFFSET[] below) - used to be a single app-adjustable
+// ceiling (EE_OTHER_BRIGHTNESS_AUTO, id 13, "BRIGHTNESS LUX INCREASE") fed
+// through a linear ramp from Lux level 1; now fixed, independently-tuned
+// per level instead.
 
 /* --- TV --- */
 #define TV_PIN              17
@@ -125,6 +130,8 @@ extern const uint8_t LED_FPS_TABLE[LED_FPS_OPTIONS_TOTAL] PROGMEM;
 #define APP_FAULT_BME         0x0008
 #define APP_FAULT_DIF_NORESP  0x0010
 #define APP_FAULT_DIF_NOWATER 0x0020
+#define APP_FAULT_EEPROM_BOOT 0x0040   /* schema/CRC mismatch found on boot - RAM defaulted to zero, see Eeprom.cpp Read() */
+#define APP_FAULT_MQTT        0x0080   /* broker unreachable after backing off (see Mqtt.cpp MQTT_BACKOFF_STREAK), WiFi otherwise up */
 #define APP_WATCHDOG_MS       1500
 #define PROFILE_WINDOW_MS          60000       /* Profile.h/.cpp - loop-phase execution-time recording window, armed by UDPRAW/motion/TV-on/app-message */
 #define DEBUG_FLAGS_CHECK_MS       5000        /* how often T_DebugFlagsWatchdog re-checks the runtime debug flags (DebugConfig.h) */
@@ -272,9 +279,12 @@ enum EE_Settings {
     // the shared SMOOTH_CHANGE_TICK_MS constant replaced the fixed
     // step-per-tick and per-task interval every one of these used to
     // configure (TV/Motion/UDPRAW/ambient-mode fades all funnel through
-    // the same TG_COLOR()/TG_BRIGHTNESS() primitives). Ids stay reserved
-    // rather than renumbering everything else and shifting stored EEPROM
-    // offsets on devices already flashed with the old layout.
+    // the same TG_COLOR()/TG_BRIGHTNESS() primitives). Id 13 (was
+    // EE_OTHER_BRIGHTNESS_AUTO) joins them - the lux-brightness boost is now
+    // the fixed LUX_BRIGHTNESS_INCREASE_MAX constant, not app-adjustable.
+    // Ids stay reserved rather than renumbering everything else and
+    // shifting stored EEPROM offsets on devices already flashed with the
+    // old layout.
     EE_MOTION_ON_EFF = 20, EE_MOTION_BRIGHTNESS = 7, EE_MOTION_ON_TIME = 8,
     EE_MOTION_RANDOM_COLOR = 10, EE_MOTION_DIVIDE_BRIGHTNESS = 16, EE_MOTION_RENEW_COLOR_TIME = 18,
     EE_MOTION_AUTO_OFF_TIME = 19,
@@ -283,8 +293,13 @@ enum EE_Settings {
     EE_DIF_EFFECT = 35, EE_DIF_BRIGHTNESS = 43, EE_DIF_SPEED = 44,
     EE_DIF_MODE_TV = 36, EE_DIF_MODE_MOTION = 37, EE_DIF_MODE_UDPRAW = 38, EE_DIF_MODE_AMBIENT = 39,
     EE_DIF_IDLE_WAIT_MIN = 40, EE_DIF_IDLE_ON_MIN = 41, EE_DIF_IDLE_MODE = 42,
-    EE_OTHER_BRIGHTNESS_AUTO = 13,
     EE_OTHER_TO_OFF_TIME = 14, EE_OTHER_AMBIENT_MODE_TIME = 21, EE_OTHER_LED_FPS = 22,
+    // Heartbeat's own dual-color brightness - was reserved/unused (id 45,
+    // part of the 45-49 expansion block below), now claimed. Same pattern
+    // as EE_TV_BR_TV/COM/UCOM/BED/LAMP: only consumed by
+    // Led.cpp's setDualColorMapping(), which is the single place that pulls
+    // every zone's dual-color brightness fresh from EEPROM.
+    EE_HB_BRIGHTNESS = 45,
 };
 
 /* =========================================================================== */
@@ -423,7 +438,7 @@ typedef struct DIFx {
 
 typedef struct ARDx { uint32_t LastReceive; uint32_t LastUdpReceive; } ARDx;
 typedef struct AMx  { bool Status = false; } AMx;
-typedef struct EEx { int Index = EE_START_READ_INDEX; SCHED::TaskId tID = SCHED::TASK_ID_NONE; } EEx;
+typedef struct EEx { int Index = EE_START_READ_INDEX; SCHED::TaskId tID = SCHED::TASK_ID_NONE; bool BootMismatch = false; } EEx;
 typedef struct { uint8_t id; const char* name; EE_SettingType type; uint8_t index; } EE_SettingDef;
 
 typedef struct MQTTx {
@@ -481,6 +496,13 @@ extern Adafruit_NeoPixel stripHB;
 namespace LISENS { extern LISENSx State; }
 namespace HB { extern HBx State; }
 extern const unsigned int LIGHT_SENS_LUX[3];
+// Index 0 = Lux level 1 (darkest, offset 0 - dial value passes through
+// untouched), ... index 3 = Lux level 4 (brightest). The old default (150,
+// fed through a straight map() from Lux level 1) saturated almost any dial
+// to full brightness by Lux level 2, barely a gradient at all.
+// setPixel()'s own LED_BRIGHTNESS_MAX clamp remains the actual current-draw
+// safety backstop, regardless of these values.
+extern const uint8_t LUX_BRIGHTNESS_OFFSET[4];
 namespace UDPRAW { extern UDPRAWx State; }
 extern WiFiUDP UDPRAW_UDP;
 extern const int UDPRAW_BuffSize;

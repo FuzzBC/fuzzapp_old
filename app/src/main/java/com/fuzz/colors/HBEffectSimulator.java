@@ -77,10 +77,14 @@ public class HBEffectSimulator {
         never talks to real hardware, so it never needed the settings
         (ids 23/24, TV ON # BR/CL DELAY/INCREMENTAL) it used to read; those
         are gone now that the firmware computes both dynamically instead of
-        reading a fixed EE value. Kept at their old default values (15ms /
-        4) so the preview's look/feel is unchanged. */
-    private static final int TV_ON_STEP_DELAY_MS = 15;
-    private static final int TV_ON_STEP_INC = 4;
+        reading a fixed EE value. Originally kept at the old fixed defaults
+        (15ms / 4) to match the firmware's old fixed-step timing - bumped
+        the increment since the firmware now steps distance-proportionally
+        (faster than the old fixed rate for most transitions), so the local
+        preview had fallen noticeably behind how fast the real TV-on
+        sequence actually completes. */
+    private static final int TV_ON_STEP_DELAY_MS = 5;
+    private static final int TV_ON_STEP_INC = 6;
 
     /** effectKind sentinel for the motion+random local pattern (see class-level note). */
     private static final int EFFECT_KIND_MOTION_RANDOM = -2;
@@ -272,10 +276,13 @@ public class HBEffectSimulator {
      * Paints each of the 18 preview segments its own fresh random colour at
      * full brightness, once - see the class-level note on why this doesn't
      * try to mirror firmware's actual (untransmittable) per-pixel random
-     * draws, just visibly flags "HB is random right now". Keeps
-     * LED.LED_Color[LED_HB] updated too (same as maybeRedraw() does for the
-     * other effects) so the static/dual fallback has a recent colour instead
-     * of a stale one once this stops.
+     * draws, just visibly flags "HB is random right now". Mirrors the frame
+     * average into BOTH real HB halves via setHbColorFallback() so the
+     * static/dual fallback has a recent (single, since there's no real
+     * dual data behind a random preview) colour instead of a stale one once
+     * this stops - unlike maybeRedraw() below, which no longer does this
+     * for the other effects since their colours already come from the real
+     * wire-60/61 cache and don't need a synthetic fallback.
      */
     private void renderMotionRandomFrame() {
         int[] indices = HeartbeatPatternView.PIXEL_INDICES;
@@ -286,9 +293,7 @@ public class HBEffectSimulator {
             sumR += r; sumG += g; sumB += b;
         }
         int n = indices.length;
-        LED.LED_Color[LED.LED_HB][LED._R] = (int) (sumR / n);
-        LED.LED_Color[LED.LED_HB][LED._G] = (int) (sumG / n);
-        LED.LED_Color[LED.LED_HB][LED._B] = (int) (sumB / n);
+        LED.setHbColorFallback((int) (sumR / n), (int) (sumG / n), (int) (sumB / n));
     }
 
     private void startTvOnSequence() {
@@ -706,11 +711,16 @@ public class HBEffectSimulator {
     // ==================================================================
 
     private int[] baseColorAt(int i) {
-        boolean dual = lastTvOn && SET.getHBDualValue() != 0;
-        int ref = dual
-                ? (i < HALF ? LED.LED_DUALCOLOR_CONTEXT[0] : LED.LED_DUALCOLOR_CONTEXT[1])
-                : LED.LED_HB;
-        return LED.LED_Color[ref];
+        // Dual-vs-solid decided the same way updateHeartbeatPattern() does -
+        // comparing HB's real two halves, never the HB_Dual setting - so an
+        // animation in progress and the static paint that follows it always
+        // agree, instead of the animation showing one thing (from the real
+        // wire colours) and the post-animation repaint showing another
+        // (from a setting that can disagree with what's actually lit).
+        int[] left  = LED.LED_Color[LED.LED_HB];
+        int[] right = LED.getHbRightColor();
+        boolean dual = !(left[0] == right[0] && left[1] == right[1] && left[2] == right[2]);
+        return dual ? (i < HALF ? left : right) : left;
     }
 
     private int[] colorAt(int i) {
@@ -805,23 +815,24 @@ public class HBEffectSimulator {
         ticksSinceRedraw = 0;
         lastRedrawAt = now;
 
+        // No LED_Color[LED_HB]/real-right-half fallback write here (used to
+        // stash a blended average of the frame) - this effect's own colours
+        // (colorAt() -> baseColorAt()) already READ from that same real
+        // wire-60/61 cache, so it's already authoritative. Overwriting it
+        // every frame with a lossy average of what's on screen corrupted
+        // the real data the post-animation static/dual repaint needs -
+        // exactly what caused the "starts with the right colour, ends with
+        // a different one" bug: by the time the animation stopped, the
+        // cache held a blended approximation from the last frame instead of
+        // HB's true real colours. See renderMotionRandomFrame() above for
+        // the one case (genuinely random per-pixel colours, no real dual
+        // data to corrupt) where a fallback write is still correct.
         int[] indices = HeartbeatPatternView.PIXEL_INDICES;
-        long sumR = 0, sumG = 0, sumB = 0;
         for (int seg = 0; seg < indices.length; seg++) {
             int idx = indices[seg];
             int[] rgb = colorAt(idx);
             int br = clamp(curBr[idx], 0, 255);
             view.setSegmentColor(seg, scale(rgb[0], rgb[1], rgb[2], br));
-            sumR += (rgb[0] * br) / 255; sumG += (rgb[1] * br) / 255; sumB += (rgb[2] * br) / 255;
         }
-
-        // Keep LED.LED_Color[LED_HB] in sync with what's actually on screen, so
-        // that if the simulator stops (e.g. Ambilight taking over, effect set to
-        // static), the fallback static/dual repaint uses a real recent colour
-        // instead of a stale/black value - HB should never visibly "go off".
-        int n = indices.length;
-        LED.LED_Color[LED.LED_HB][LED._R] = (int) (sumR / n);
-        LED.LED_Color[LED.LED_HB][LED._G] = (int) (sumG / n);
-        LED.LED_Color[LED.LED_HB][LED._B] = (int) (sumB / n);
     }
 }

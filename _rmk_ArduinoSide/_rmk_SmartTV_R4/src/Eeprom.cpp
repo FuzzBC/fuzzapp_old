@@ -270,7 +270,7 @@ const EE_SettingDef EE_SETTINGS_TABLE[EE_MEM_X] PROGMEM = {
     { EE_MOTION_RANDOM_COLOR, "MOTION_RANDOM_COLOR", EE_TYPE_ONOFF, 10 },
     { 11, "(unused)", EE_TYPE_NUMERIC, 11 },   // was OTHER_BR_CL_DEL - see id 23's comment below
     { 12, "(unused)", EE_TYPE_NUMERIC, 12 },   // was OTHER_BR_CL_INC
-    { EE_OTHER_BRIGHTNESS_AUTO, "OTHER_BRIGHTNESS_AUTO", EE_TYPE_ONOFF, 13 },
+    { 13, "(unused)", EE_TYPE_NUMERIC, 13 },   // was OTHER_BRIGHTNESS_AUTO - see Globals.h's EE_Settings comment
     { EE_OTHER_TO_OFF_TIME, "OTHER_TO_OFF_TIME", EE_TYPE_NUMERIC, 14 },
     { EE_TV_RANDOM_COLOR_START, "TV_RANDOM_COLOR_START", EE_TYPE_NUMERIC, 15 },
     { EE_MOTION_DIVIDE_BRIGHTNESS, "MOTION_DIVIDE_BRIGHTNESS", EE_TYPE_ONOFF, 16 },
@@ -310,7 +310,7 @@ const EE_SettingDef EE_SETTINGS_TABLE[EE_MEM_X] PROGMEM = {
     { EE_DIF_IDLE_MODE,     "DIF_IDLE_MODE",     EE_TYPE_NUMERIC, 42 },
     { EE_DIF_BRIGHTNESS, "DIF_BRIGHTNESS", EE_TYPE_NUMERIC, 43 },
     { EE_DIF_SPEED,      "DIF_SPEED",      EE_TYPE_NUMERIC, 44 },
-    { 45, "RESERVED_45", EE_TYPE_NUMERIC, 45 },
+    { EE_HB_BRIGHTNESS, "HB_BRIGHTNESS", EE_TYPE_NUMERIC, 45 },
     { 46, "RESERVED_46", EE_TYPE_NUMERIC, 46 },
     { 47, "RESERVED_47", EE_TYPE_NUMERIC, 47 },
     { 48, "RESERVED_48", EE_TYPE_NUMERIC, 48 },
@@ -440,7 +440,20 @@ void MarkUdpChanged() {
     a real per-setting factory-default table should exist; until it does,
     "zero" is the only safe fallback this rewrite can produce on its own,
     same call the Diffuser's Usage.cpp port made for its own EEPROM block.
-    A fresh valid block is persisted immediately after, same as that port.
+
+    Deliberately does NOT persist a fresh schema/CRC over that zeroed RAM
+    state (unlike the Diffuser's Usage.cpp port, and unlike an earlier
+    version of this function). Doing so converts a one-boot "couldn't trust
+    what's on flash" read into a permanent fact: the next boot's CRC check
+    would then pass against the zeroed data, silently confirming data loss
+    as the new normal instead of surfacing it. Confirmed to actually
+    happen: reflashing the sketch disturbed this board's flash-emulated
+    EEPROM region, the very next boot's mismatch hit this branch, and the
+    auto-persist erased a real, populated settings block. Leaving the
+    stored schema/CRC untouched means every later mismatched boot keeps
+    re-defaulting RAM to zero (safe - never garbage) without destroying
+    whatever the real bytes on flash still are, and a real settings change
+    (WriteTime()/Write()) is what actually earns a fresh persisted CRC.
 
     Call once in setup() after LED::Setup() and before the main loop. Does
     not write to hardware LEDs - call LED::Setup() first so arrays are
@@ -453,7 +466,8 @@ void Read() {
     DLOG_EE("schema stored=[%d] expected=[%d] crcOk=[%d]", (int)schemaVer, (int)EE_SCHEMA_VERSION, (int)crcOk);
 
     if (schemaVer != EE_SCHEMA_VERSION || !crcOk) {
-        DLOG_EE("schema/CRC mismatch - resetting all RAM-side structs to zero, not loading from flash");
+        DLOG_EE("schema/CRC mismatch - defaulting RAM-side structs to zero for this boot only, NOT persisting over the stored data");
+        EE::State.BootMismatch = true;
         memset(EE_SET, 0, sizeof(EE_SET));
         memset(LED::State.StoredColor, 0, LED_NUM * sizeof(CRGB));
         memset(LED::State.StoredBrightness, 0, LED_NUM * sizeof(LED::State.StoredBrightness[0]));
@@ -463,7 +477,6 @@ void Read() {
         LED::State.StreamBrightness = 0;
         MOTION::State.Color = CRGB();
 
-        writeSchemaAndCrc();
         return;
     }
 

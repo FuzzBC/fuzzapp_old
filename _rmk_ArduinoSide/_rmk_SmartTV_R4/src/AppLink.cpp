@@ -256,16 +256,36 @@ static void flushColorSync(bool force) {
 
     const int LIMIT = APP_UDP_MAX_BUFFER_SIZE - FRAME_OVERHEAD_BYTES - 6;
 
+    // HB is reported as two synthetic wire indices, 60 (LED_START_I_HB,
+    // left/single) and 61 (right - not a real LED_NUM slot, the app treats
+    // it specially), always sent together whenever HB's slot is marked
+    // changed. Read directly off the real physical pixels at both ends of
+    // the strip (HB(0)/HB(last)) rather than EE_HB_DUAL_COLOR, which can
+    // disagree with what's actually lit (e.g. toggled from the app's
+    // Settings screen alone, with nothing re-colouring the strip). Handled
+    // before the generic loop below so it's never merged into a FILL run
+    // with a neighbouring zone, and the loop's own bound stops at
+    // LED_START_I_HB so it never re-reports index 60 itself.
+    if (LED::IsChanged(LED_START_I_HB) && n + 10 <= LIMIT) {
+        BIT_CLEAR(LED::State.Changed, LED_START_I_HB);
+        const CRGB c1 = LED::State.CurrentColor[LED::HB(0)];
+        const CRGB c2 = LED::State.CurrentColor[LED::HB(LED_HB_NUM - 1)];
+        buf[n++] = LK_OP_SETN;
+        buf[n++] = 2;
+        buf[n++] = (uint8_t)LED_START_I_HB;       buf[n++] = c1.r; buf[n++] = c1.g; buf[n++] = c1.b;
+        buf[n++] = (uint8_t)(LED_START_I_HB + 1); buf[n++] = c2.r; buf[n++] = c2.g; buf[n++] = c2.b;
+    }
+
     int  i        = 0;
     bool overflow = false;
 
-    while (i < LED_NUM && !overflow) {
+    while (i < LED_START_I_HB && !overflow) {
         if (!LED::IsChanged(i)) { i++; continue; }
 
         const CRGB c = LED::State.CurrentColor[i];
 
         int run = 1;
-        while (i + run < LED_NUM && run < 255
+        while (i + run < LED_START_I_HB && run < 255
                && LED::IsChanged(i + run)
                && LED::State.CurrentColor[i + run].r == c.r
                && LED::State.CurrentColor[i + run].g == c.g
@@ -287,11 +307,11 @@ static void flushColorSync(bool force) {
             buf[n++] = LK_OP_SETN;
             buf[n++] = 0;
             uint8_t cnt = 0;
-            while (i < LED_NUM && cnt < 255 && n + 4 <= LIMIT) {
+            while (i < LED_START_I_HB && cnt < 255 && n + 4 <= LIMIT) {
                 if (!LED::IsChanged(i)) { i++; continue; }
                 const CRGB p = LED::State.CurrentColor[i];
                 int look = 1;
-                while (i + look < LED_NUM && look < LK_MIN_RUN
+                while (i + look < LED_START_I_HB && look < LK_MIN_RUN
                        && LED::IsChanged(i + look)
                        && LED::State.CurrentColor[i + look].r == p.r
                        && LED::State.CurrentColor[i + look].g == p.g
@@ -395,15 +415,30 @@ static void pushTestMode() {
     sendTelemetry(Opcode::TELEM_TEST_MODE, buf, n);
 }
 
-static bool pushFaults() {
-    uint16_t f = 0;
+// Test-only override for pushFaults() below - see SET_TEST_FAULTS. RAM-only
+// (no EEPROM write anywhere near this), same "resets to inactive on reboot"
+// guarantee as SET_TELNET_ENABLE/SET_DEBUG_FLAGS, so a forced test mask can
+// never silently outlive the session and mask a real fault.
+static bool     _testFaultsActive = false;
+static uint16_t _testFaultsMask   = 0;
 
-    if (WiFi.status() != WL_CONNECTED || NET_WifiSt != netWifiOK) f |= APP_FAULT_WIFI;
-    if (RTC_Status != rtcOK || NET::RTC_EpochUTC() == 0)          f |= APP_FAULT_NTP;
-    if (State.SaveFailed)                                          f |= APP_FAULT_EEPROM;
-    if (isnan(BME::State.Temperature) || isnan(BME::State.Humidity)) f |= APP_FAULT_BME;
-    if (DIF::State.Mode == DIF_MODE_NO_RESPONSE)                   f |= APP_FAULT_DIF_NORESP;
-    if (DIF::State.Mode == DIF_MODE_OUT_OF_WATER)                  f |= APP_FAULT_DIF_NOWATER;
+static bool pushFaults() {
+    uint16_t f;
+
+    if (_testFaultsActive) {
+        f = _testFaultsMask;
+    } else {
+        f = 0;
+        if (WiFi.status() != WL_CONNECTED || NET_WifiSt != netWifiOK) f |= APP_FAULT_WIFI;
+        if (RTC_Status != rtcOK || NET::RTC_EpochUTC() == 0)          f |= APP_FAULT_NTP;
+        if (State.SaveFailed)                                          f |= APP_FAULT_EEPROM;
+        if (isnan(BME::State.Temperature) || isnan(BME::State.Humidity)) f |= APP_FAULT_BME;
+        if (DIF::State.Mode == DIF_MODE_NO_RESPONSE)                   f |= APP_FAULT_DIF_NORESP;
+        if (DIF::State.Mode == DIF_MODE_OUT_OF_WATER)                  f |= APP_FAULT_DIF_NOWATER;
+        if (EE::State.BootMismatch)                                    f |= APP_FAULT_EEPROM_BOOT;
+        if (MQTTCRED::State.valid && MQTT::State.FailStreak >= MQTT_BACKOFF_STREAK && !(f & APP_FAULT_WIFI))
+            f |= APP_FAULT_MQTT;
+    }
 
     if (_txF_init && f == _txF_mask) return false;
     _txF_init = true; _txF_mask = f;
@@ -529,8 +564,20 @@ static void updDeviceId() {
     sendTelemetry(Opcode::TELEM_DEVICE_ID, buf, n);
 }
 
-/** Arms every dirty-gated group (except faults) to resend on next push -
-    called before updStatus() on welcome/resume for a full sync. */
+/** Arms every dirty-gated group to resend on next push - called before
+    updStatus() on welcome/resume for a full sync.
+
+    Faults are included via _txF_init=false, not a cache-value reset like
+    the rest of this list - deliberately unconditional, not "resend only if
+    different from last time". TELEM_FAULTS is transition-only on the wire
+    (no periodic resend), so the app's fault state is only ever as good as
+    the last transition it actually received. A reconnect is exactly the
+    moment that guarantee can quietly break: traffic is suspended while the
+    app is backgrounded (App::State.Suspended), so any fault that changed
+    during that window never reached it, and without this reset there was
+    nothing to correct it - the app would keep showing a stale fault (or
+    miss a real one) indefinitely, since dirty-gating suppresses resending
+    a mask pushFaults() still thinks is unchanged. */
 static void TxCacheReset() {
     _txS_tv=_txS_mo=_txS_ur=_txS_am=_txS_ds=-1;
     _txH_tp=_txH_hu=-1;
@@ -539,6 +586,7 @@ static void TxCacheReset() {
     _txW_bar=_txW_wf=-1;
     _txP_min=-1;
     _txU_accum=_txU_avg=_txU_cnt=_txU_tot=-1;
+    _txF_init = false;
 }
 
 // -- diffuser relay bridge (called from DifLink.cpp) ---------------------
@@ -1157,6 +1205,19 @@ static void diagEeprom() {
     }
 }
 
+/** SET_TEST_FAULTS handler - mask=0 clears the override (back to real
+    detection), any other value forces exactly that mask. _txF_init=false
+    forces the next pushFaults() to treat this as a change and resend
+    immediately, rather than waiting for something else to also change. */
+static void handleSetTestFaults(const uint8_t *payload, size_t len) {
+    SetTestFaultsPayload p{};
+    if (!Unpack(payload, len, p)) { g_ackResult = AckResult::REJECTED; return; }
+    _testFaultsActive = (p.mask != 0);
+    _testFaultsMask   = p.mask;
+    _txF_init = false;
+    pushFaults();
+}
+
 /** Dispatches one fully-parsed frame. Sets g_ackResult (default OK) as its
     outcome; RELAY-tier opcodes arm DifLink's relay instead of resolving
     the ack immediately - see the tail of dispatchFrame(). */
@@ -1283,6 +1344,11 @@ static void dispatch(Opcode opcode, const uint8_t *payload, size_t len, uint8_t 
 
         case Opcode::DEBUG_FLAGS_QUERY: {
             sendTelemDebugFlags();
+            break;
+        }
+
+        case Opcode::SET_TEST_FAULTS: {
+            handleSetTestFaults(payload, len);
             break;
         }
 

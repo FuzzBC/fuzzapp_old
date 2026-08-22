@@ -442,9 +442,9 @@ public class SettingsManager {
      */
     private void _populateCategories() {
         CAT_Info.add(new CategoryInfo(SettingInfo.CAT_TV,        "TV",            "\uD83D\uDCFA"));
+        CAT_Info.add(new CategoryInfo(SettingInfo.CAT_DUALCOLOR, "DUAL COLOR",    "\uD83C\uDFA8"));
         CAT_Info.add(new CategoryInfo(SettingInfo.CAT_MOTION,    "MOTION",        "\uD83C\uDFC3"));
         CAT_Info.add(new CategoryInfo(SettingInfo.CAT_HB,        "HEARTBEAT",     "\u2764\uFE0F"));
-        CAT_Info.add(new CategoryInfo(SettingInfo.CAT_AMBILIGHT, "AMBILIGHT",     "\uD83C\uDF08"));
         CAT_Info.add(new CategoryInfo(SettingInfo.CAT_DIFFUSER,  "AROMA DIFFUSER","\uD83D\uDCA7"));
         CAT_Info.add(new CategoryInfo(SettingInfo.CAT_OTHER,     "OTHER",         "\u2699\uFE0F"));
 
@@ -574,12 +574,20 @@ public class SettingsManager {
         _addSetting(new SettingInfo(0, SettingInfo.CAT_TV, SettingInfo.TYPE_SELECTABLE, 10, 0, 0, "ON EFFECT", "default","random + static","mid to out (sep)", "mid to out (all)","half run","half run random", "4-anchor expand","2-anchor expand","COM scanner","TV center sweep", "liquid fill","pixel boot"));
         _addSetting(new SettingInfo(1, SettingInfo.CAT_TV, SettingInfo.TYPE_SELECTABLE, 6, 0, 0, "OFF EFFECT", "default","delay (w tv off)","delay (all)", "Slow TV ~ C ~ UC ~ B ~ L","countdown", "bomb countdown","random half", "TV center sweep"));
         _addSetting(new SettingInfo(2, SettingInfo.CAT_TV, SettingInfo.TYPE_TIME_S, 0, 0, LED_MAX_BAR_MAX_TIME, "OFF EFFECT TIME"));
-        _addSetting(new SettingInfo(17, SettingInfo.CAT_TV, SettingInfo.TYPE_BRIGHTNESS, 7, 0, LED_MAX_BAR_BRIGHTNESS, "BRIGHTNESS TV"));
-        _addSetting(new SettingInfo(3, SettingInfo.CAT_TV, SettingInfo.TYPE_BRIGHTNESS, 7, 0, LED_MAX_BAR_BRIGHTNESS, "BRIGHTNESS COM"));
-        _addSetting(new SettingInfo(4, SettingInfo.CAT_TV, SettingInfo.TYPE_BRIGHTNESS, 40, 0, LED_MAX_BAR_BRIGHTNESS, "BRIGHTNESS uCOM"));
-        _addSetting(new SettingInfo(5, SettingInfo.CAT_TV, SettingInfo.TYPE_BRIGHTNESS, 40, 0, LED_MAX_BAR_BRIGHTNESS, "BRIGHTNESS BED"));
-        _addSetting(new SettingInfo(6, SettingInfo.CAT_TV, SettingInfo.TYPE_BRIGHTNESS, 5, 0, LED_MAX_BAR_BRIGHTNESS, "BRIGHTNESS LAMP"));
         _addSetting(new SettingInfo(15, SettingInfo.CAT_TV, SettingInfo.TYPE_SELECTABLE, 2, 0, 0, "RANDOM COLOR START", "off","random colors","random dual"));
+
+        // CAT_DUALCOLOR - per-zone brightness used only when a dual color is
+        // set (Led.cpp's setDualColorMapping() pulls each of these fresh from
+        // EEPROM every time dual color is applied/re-applied - they don't
+        // drive any other effect, hence their own tab instead of living
+        // under TV). id 45 (HEARTBEAT) is the newly added zone - see
+        // Globals.h's EE_HB_BRIGHTNESS.
+        _addSetting(new SettingInfo(17, SettingInfo.CAT_DUALCOLOR, SettingInfo.TYPE_BRIGHTNESS, 7, 0, LED_MAX_BAR_BRIGHTNESS, "TV"));
+        _addSetting(new SettingInfo(3, SettingInfo.CAT_DUALCOLOR, SettingInfo.TYPE_BRIGHTNESS, 7, 0, LED_MAX_BAR_BRIGHTNESS, "COM"));
+        _addSetting(new SettingInfo(4, SettingInfo.CAT_DUALCOLOR, SettingInfo.TYPE_BRIGHTNESS, 40, 0, LED_MAX_BAR_BRIGHTNESS, "uCOM"));
+        _addSetting(new SettingInfo(6, SettingInfo.CAT_DUALCOLOR, SettingInfo.TYPE_BRIGHTNESS, 5, 0, LED_MAX_BAR_BRIGHTNESS, "LAMP"));
+        _addSetting(new SettingInfo(5, SettingInfo.CAT_DUALCOLOR, SettingInfo.TYPE_BRIGHTNESS, 40, 0, LED_MAX_BAR_BRIGHTNESS, "BED"));
+        _addSetting(new SettingInfo(45, SettingInfo.CAT_DUALCOLOR, SettingInfo.TYPE_BRIGHTNESS, 7, 0, LED_MAX_BAR_BRIGHTNESS, "HEARTBEAT"));
         // ids 23-26 (TV ON/OFF # BR/CL DELAY + INCREMENTAL) removed - the
         // firmware no longer reads any of them. Led.cpp's dynamicInc()
         // + the shared SMOOTH_CHANGE_TICK_MS constant now drive both the
@@ -604,11 +612,6 @@ public class SettingsManager {
         _addSetting(new SettingInfo(33, SettingInfo.CAT_HB, SettingInfo.TYPE_TIME_MS, 8, 1, LED_MAX_BAR_BRCL_DELAY, "EFFECT SPEED"));
         _addSetting(new SettingInfo(34, SettingInfo.CAT_HB, SettingInfo.TYPE_SELECTABLE, 3, 0, 0, "TV ON HB EFFECT", "fade on", "center bloom", "linear sweep", "quad point"));
 
-        // CAT_AMBILIGHT
-        _addSetting(new SettingInfo(9, SettingInfo.CAT_AMBILIGHT, SettingInfo.TYPE_BRIGHTNESS, 60, 0, LED_MAX_BAR_BRIGHTNESS, "BRIGHTNESS"));
-        // ids 29/30 (BR/CL DELAY + INCREMENTAL) removed - same reasoning as
-        // the TV category's ids 23-26.
-
         // CAT_DIFFUSER
         _addSetting(new SettingInfo(35, SettingInfo.CAT_DIFFUSER, SettingInfo.TYPE_SELECTABLE, 0, 0, 0, "EFFECT", "Static", "Fade", "Pulse", "Random", "Rainbow", "Sparkle", "Fire", "Bounce", "Confetti"));
         _addSetting(new SettingInfo(43, SettingInfo.CAT_DIFFUSER, SettingInfo.TYPE_BRIGHTNESS, 40, 0, LED_MAX_BAR_BRIGHTNESS, "BRIGHTNESS"));
@@ -624,7 +627,10 @@ public class SettingsManager {
         // CAT_OTHER
         // ids 11/12 (BR/CL DELAY + INCREMENTAL, drove T_AMBIENT_MODE_ON's
         // fade) removed - same reasoning as the TV category's ids 23-26.
-        _addSetting(new SettingInfo(13, SettingInfo.CAT_OTHER, SettingInfo.TYPE_INCREMENTAL, 150, 1, 150, "BRIGHTNESS LUX INCREASE"));
+        // id 13 (BRIGHTNESS LUX INCREASE) removed - the lux-adaptive boost is
+        // now a fixed firmware constant, no longer app-adjustable.
+        // id 9 relocated here from the now-removed CAT_AMBILIGHT tab.
+        _addSetting(new SettingInfo(9, SettingInfo.CAT_OTHER, SettingInfo.TYPE_BRIGHTNESS, 60, 0, LED_MAX_BAR_BRIGHTNESS, "AMBILIGHT BRIGHTNESS"));
         _addSetting(new SettingInfo(14, SettingInfo.CAT_OTHER, SettingInfo.TYPE_TIME_S, 30, 0, LED_MAX_BAR_MAX_TIME, "TO OFF TIME"));
         _addSetting(new SettingInfo(21, SettingInfo.CAT_OTHER, SettingInfo.TYPE_TIME_M, 45, 1, LED_MAX_BAR_MAX_TIME, "AMBIENT MODE TIME"));
         _addSetting(new SettingInfo(22, SettingInfo.CAT_OTHER, SettingInfo.TYPE_SELECTABLE, 4, 0, 0, "LED FPS",

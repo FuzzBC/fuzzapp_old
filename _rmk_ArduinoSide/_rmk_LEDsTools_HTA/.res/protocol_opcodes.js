@@ -91,6 +91,7 @@ var Proto = (function () {
     SET_TELNET_VERBOSITY: 0x45, // link=B dir=cmd ack=FAST
     SET_DEBUG_FLAGS: 0x46, // link=B dir=cmd ack=FAST
     DEBUG_FLAGS_QUERY: 0x47, // link=B dir=cmd ack=NONE
+    SET_TEST_FAULTS: 0x48, // link=B dir=cmd ack=FAST
     SET_MQTT_CREDENTIALS: 0x50, // link=B dir=cmd ack=SLOW
     DIFFUSER_STATUS_QUERY: 0x60, // link=both dir=cmd ack=RELAY
     DIFFUSER_HISTORY_QUERY: 0x61, // link=both dir=cmd ack=RELAY
@@ -147,6 +148,7 @@ var Proto = (function () {
     0x45: "SET_TELNET_VERBOSITY",
     0x46: "SET_DEBUG_FLAGS",
     0x47: "DEBUG_FLAGS_QUERY",
+    0x48: "SET_TEST_FAULTS",
     0x50: "SET_MQTT_CREDENTIALS",
     0x60: "DIFFUSER_STATUS_QUERY",
     0x61: "DIFFUSER_HISTORY_QUERY",
@@ -591,6 +593,18 @@ var Proto = (function () {
     return out;
   }
 
+  function packSetTestFaults(mask) {
+    var s = '';
+    s += String.fromCharCode((mask >> 8) & 0xFF); s += String.fromCharCode(mask & 0xFF);
+    return s;
+  }
+  function unpackSetTestFaults(data, offset) {
+    offset = offset || 0;
+    var out = {}, i = offset;
+    out.mask = ((data.charCodeAt(i) & 0xFF) << 8) | (data.charCodeAt(i + 1) & 0xFF); i += 2;
+    return out;
+  }
+
   function packDiffuserStatusQuery(verbose) {
     var s = '';
     s += String.fromCharCode(verbose & 0xFF);
@@ -717,6 +731,7 @@ var Proto = (function () {
     packSetTelnetEnable: packSetTelnetEnable, unpackSetTelnetEnable: unpackSetTelnetEnable,
     packSetTelnetVerbosity: packSetTelnetVerbosity, unpackSetTelnetVerbosity: unpackSetTelnetVerbosity,
     packSetDebugFlags: packSetDebugFlags, unpackSetDebugFlags: unpackSetDebugFlags,
+    packSetTestFaults: packSetTestFaults, unpackSetTestFaults: unpackSetTestFaults,
     packDiffuserStatusQuery: packDiffuserStatusQuery, unpackDiffuserStatusQuery: unpackDiffuserStatusQuery,
     packDiffuserHistoryRemove: packDiffuserHistoryRemove, unpackDiffuserHistoryRemove: unpackDiffuserHistoryRemove,
     packDiffuserParfumStart: packDiffuserParfumStart, unpackDiffuserParfumStart: unpackDiffuserParfumStart,

@@ -1,4 +1,4 @@
-/* app.css - Dashboard + Bottom Sheet theme for TestMode.hta.
+/* app.css - Dashboard + Bottom Sheet theme for LEDsTools.hta.
  * Ported from the mockups' mockup-7-dashboard-sheet.css (dark palette),
  * with the changes mshta's Trident/MSHTML engine actually needs to render
  * this correctly - IE11 has no support for:
@@ -68,17 +68,63 @@ a { color: inherit; }
 .hero-actions { display: flex; flex-wrap: wrap; margin-top: 18px; }
 .hero-actions button { background: rgba(255,255,255,.22); border: 1px solid rgba(255,255,255,.35); color: #fff; border-radius: 999px; padding: 8px 15px; font-size: 12px; font-weight: 600; margin-right: 8px; margin-bottom: 8px; }
 .hero-actions button:hover { background: rgba(255,255,255,.32); }
+.hero-actions button:disabled { opacity: .5; cursor: default; }
+.hero-actions button:disabled:hover { background: rgba(255,255,255,.22); }
+.hero-actions button.stop { background: rgba(255,107,107,.28); border-color: rgba(255,107,107,.5); }
+.hero-actions button.stop:hover { background: rgba(255,107,107,.4); }
+.hero-actions button.stop:disabled { opacity: .6; cursor: default; }
+.hero-actions button.stop:disabled:hover { background: rgba(255,107,107,.28); }
+
+/* Indeterminate by default - compile and serial flash (arduino-cli) never
+   report a real percentage, so this only ever says "something is
+   happening", not "how much is left". WiFi OTA is the one exception
+   (espota.py -r, see compiler.py's flash_ota()) - buildHeroCompilerColumn()
+   adds .determinate for that case, which drops the sweep and just shows
+   the real width via inline style instead. Hidden entirely while idle
+   (.on toggles display) rather than shown empty, so it doesn't eat
+   vertical space until there's something to show. */
+.hero-progress { display: none; height: 4px; border-radius: 2px; background: rgba(255,255,255,.18); margin-top: 4px; overflow: hidden; }
+.hero-progress.on { display: block; }
+.hero-progress-fill { width: 40%; height: 100%; border-radius: 2px; background: linear-gradient(90deg, #5b9dff, #4ecf8a); animation: hero-progress-sweep 1.2s ease-in-out infinite; }
+.hero-progress-fill.determinate { animation: none; margin-left: 0; transition: width .3s ease; }
+@keyframes hero-progress-sweep {
+  0% { margin-left: -40%; }
+  100% { margin-left: 100%; }
+}
+
+/* Splits the hero into device status (left, unchanged content) and build/
+   flash info (right, new) - same device (Diffuser or SmartTV) either way,
+   just two different things it can tell you about. Margin+border instead
+   of a gap property, same reasoning as every other flex row in this file. */
+.hero-columns { display: flex; align-items: flex-start; }
+.hero-left { flex: 1; min-width: 0; }
+.hero-right { flex: 1; min-width: 0; margin-left: 26px; padding-left: 26px; border-left: 1px solid rgba(255,255,255,.16); }
 
 .quicktest-list button { display: block; width: 100%; text-align: left; background: #1b1c20; border: 1px solid #2c2d33; color: #f0eee9; border-radius: 10px; padding: 8px 12px; font-size: 12px; margin-bottom: 6px; }
 .quicktest-list button:hover { border-color: #4a5568; }
 
 .section-title { font-size: 11px; font-weight: 700; letter-spacing: .06em; color: #7c7972; text-transform: uppercase; margin: 18px 2px 10px; }
+.console-head { display: flex; align-items: center; justify-content: space-between; margin: 18px 2px 10px; }
+.console-head .section-title { margin: 0; }
+.console-head-actions { display: flex; align-items: center; gap: 8px; }
 .tile-grid { display: flex; flex-wrap: wrap; justify-content: center; }
 .tile { position: relative; width: 108px; height: 96px; margin: 0 5px 10px; box-sizing: border-box; background: #1b1c20; border: 1px solid #2c2d33; border-radius: 12px; padding: 14px 6px 10px; text-align: center; color: #f0eee9; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .tile:hover { border-color: #4a5568; }
 .tile .icon { font-size: 26px; line-height: 1; }
 .tile .name { width: 100%; font-weight: 700; font-size: 11px; margin-top: 8px; line-height: 1.25; max-height: 2.5em; overflow: hidden; }
 .tile .tile-badge { position: absolute; top: 6px; right: 6px; font-size: 8px; font-weight: 700; letter-spacing: .04em; border-radius: 6px; padding: 1px 5px; }
+
+/* Always-on dashboard console, under Categories - unlike the Activity panel
+   (a slide-in you have to open), this stays visible and mirrors the exact
+   same Engine.subscribeLog() feed, unfiltered by state.activeDevice, so
+   Diffuser and SmartTV traffic both land here interleaved regardless of
+   which one's currently selected up top. Reuses .res-console-box's
+   background/border/font; height is set from JS (resizeDashboardConsole()
+   in ui.js), not fixed here - it stretches to fill whatever's actually
+   left below it (varies with hero/tile-grid content) down to a small gap
+   above the window's bottom edge. min-height is just the pre-JS fallback
+   for the instant between first paint and boot() sizing it for real. */
+.dashboard-console { min-height: 160px; margin-bottom: 4px; }
 
 .fab-wrap { position: fixed; right: 22px; bottom: 22px; width: 52px; height: 52px; z-index: 90; }
 .fab { position: absolute; left: 0; top: 0; width: 52px; height: 52px; border-radius: 50%; background: #4a5568; color: #fff; border: none; font-size: 18px; }
@@ -93,7 +139,7 @@ a { color: inherit; }
  * was unreliable (the panel could fail to reach its open position), so
  * this trades the slide-up motion for something that just works every
  * time: display:none <-> display:flex, fixed pixel sizing instead of
- * vh/vw (the window is a fixed 1180x860 - see TestMode.hta's onload). */
+ * vh/vw (the window is a fixed 1180x860 - see LEDsTools.hta's onload). */
 .sheet { display: none; position: fixed; left: 0; right: 0; margin: 0 auto; width: 60%; min-width: 480px; max-width: 720px; bottom: 0; height: 560px; background: #1b1c20; border-radius: 22px 22px 0 0; z-index: 110; border: 1px solid #2c2d33; border-bottom: none; flex-direction: column; }
 .sheet.open { display: flex; }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 18px 12px; }
@@ -130,7 +176,33 @@ a { color: inherit; }
 .log-line.recv { color: #b7b4ac; }
 .log-line.sys { color: #7c7972; }
 .log-line.err { color: #ff6b6b; }
+/* Whole-row tint - still used by the Activity panel/SaveLog history (see
+   recordActivityLine()), which stays plain text end to end. The dashboard
+   console itself no longer uses these: appendMonitorLine() builds its own
+   row with the tag alone in the source color (.mon-tag below) and the
+   message run through highlightTokens() instead - same colors either way,
+   just scoped to the [TAG] rather than painting the whole line including
+   values that have their own, more specific coloring now. */
+.log-line.serial { color: #FF6600; }
+.log-line.telnet { color: #00CCCC; }
 .log-ts { color: #7c7972; margin-right: 6px; }
+.mon-tag { font-weight: 600; }
+.mon-tag.serial { color: #FF6600; }
+.mon-tag.telnet { color: #00CCCC; }
+.mon-tag.build { color: #6fa3d8; }
+
+/* Per-value console highlighting (appendMonitorLine()/highlightTokens() in
+   ui.js) - same accent palette FuZzAPP_FlashConsole.pyw's own UI already
+   uses elsewhere (ACCENT_GREEN/RED/AMBER/PURPLE/BLUE), reused here for a
+   consistent look rather than inventing a new one. .tok-color has no fixed
+   color of its own - highlightTokens() sets style.color per line to the
+   actual RGB/hex value the console printed, so a color reads as itself. */
+.tok-mode { color: #a693d1; }
+.tok-on { color: #7cb87c; }
+.tok-off { color: #d98a8a; }
+.tok-num { color: #d9b877; }
+.tok-ip { color: #6fa3d8; }
+.tok-color { font-weight: 600; }
 
 .raw-row { display: flex; align-items: center; padding: 12px 18px; border-top: 1px solid #2c2d33; }
 .raw-row > * { margin-right: 8px; }

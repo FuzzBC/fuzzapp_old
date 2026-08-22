@@ -1038,6 +1038,101 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             SHAKE_SensManager.registerListener(
                     this, SHAKE_Accelerometer, SensorManager.SENSOR_DELAY_UI); // Attach motion listener
         } // End accelerometer registration
+
+        // Re-check for startup issues (refill needed / active faults) on every
+        // single resume, not just the first - see _checkStartupIssues()'s doc
+        // for why this deliberately does NOT self-suppress after the first
+        // showing. STARTUP_ISSUES_CHECK_DELAY_MS is a fallback guess, not the
+        // real signal - _NotifyStartupRelevantDataArrived() (called from
+        // DataReceive._recvFaults()) fires the real check the moment fault
+        // data actually lands, since a cold start's one-time WiFi/socket
+        // setup can easily outlast a fixed delay tuned for a warm resume.
+        // Without the reactive path, a slow cold start meant this fired
+        // against default/zeroed fault data and nothing ever corrected it -
+        // the very case a first-open fault popup most needs to catch.
+        transportHandler.removeCallbacks(startupIssuesCheck);
+        _startupCheckPending = true;
+        transportHandler.postDelayed(startupIssuesCheck, STARTUP_ISSUES_CHECK_DELAY_MS);
+    }
+
+    private static final long STARTUP_ISSUES_CHECK_DELAY_MS = 2500;
+
+    /** One-shot per resume - consumed by whichever fires first, the fallback delay or the reactive nudge below. */
+    private boolean _startupCheckPending = false;
+
+    private final Runnable startupIssuesCheck = this::_checkStartupIssues;
+
+    /**
+     * Called by DataReceive._recvFaults() the moment a fresh fault mask
+     * actually arrives. One-shot per resume (see _startupCheckPending) so
+     * later in-session fault changes don't retrigger the popup outside its
+     * normal re-check-on-resume cadence - this exists purely to give the
+     * very first post-connect check a real data-arrival signal instead of
+     * only the STARTUP_ISSUES_CHECK_DELAY_MS guess above.
+     */
+    public void _NotifyStartupRelevantDataArrived() {
+        if (!_startupCheckPending) return;
+        _startupCheckPending = false;
+        transportHandler.removeCallbacks(startupIssuesCheck);
+        _checkStartupIssues();
+    }
+
+    /**
+     * Builds the current issue list (diffuser refill + active faults) and
+     * shows StartupIssuesPopup if - and only if - something's actually
+     * wrong. Deliberately re-runs on every onResume() rather than only the
+     * first time the app is opened: the user wants this surfaced every time
+     * they open the app while the underlying condition is still true, not
+     * just once and then silently suppressed.
+     */
+    private void _checkStartupIssues() {
+        List<StartupIssuesPopup.Issue> issues = new ArrayList<>();
+
+        boolean outOfWater = (STS.currentDiffuser == StatusManager.STS_Diffuser.NO_WATER);
+        boolean lowRefill = !outOfWater && STS.diffuserRefillPercent >= 0 && STS.diffuserRefillPercent <= 20;
+        if (outOfWater) {
+            issues.add(new StartupIssuesPopup.Issue("Diffuser needs refill",
+                    "Out of water - refill now", R.color.status_off_red));
+        } else if (lowRefill) {
+            issues.add(new StartupIssuesPopup.Issue("Diffuser needs refill",
+                    "Running low (" + STS.diffuserRefillPercent + "%) - refill soon", R.color.status_ready_yellow));
+        }
+
+        int faults = (DATAr != null) ? DATAr.faults : 0;
+        if ((faults & DataReceive.FAULT_WIFI) != 0) {
+            issues.add(new StartupIssuesPopup.Issue("WiFi unstable",
+                    "Reconnecting to the network", R.color.status_off_red));
+        }
+        if ((faults & DataReceive.FAULT_NTP) != 0) {
+            issues.add(new StartupIssuesPopup.Issue("Clock not synced",
+                    "Time sync with NTP failed", R.color.status_ready_yellow));
+        }
+        if ((faults & DataReceive.FAULT_EEPROM) != 0) {
+            issues.add(new StartupIssuesPopup.Issue("Settings save failed",
+                    "Last EEPROM write did not verify", R.color.status_off_red));
+        }
+        if ((faults & DataReceive.FAULT_EEPROM_BOOT) != 0) {
+            issues.add(new StartupIssuesPopup.Issue("Settings reset on boot",
+                    "EEPROM check failed - some settings may have reverted", R.color.status_off_red));
+        }
+        if ((faults & DataReceive.FAULT_BME) != 0) {
+            issues.add(new StartupIssuesPopup.Issue("Climate sensor error",
+                    "Temperature/humidity unavailable", R.color.status_ready_yellow));
+        }
+        if ((faults & DataReceive.FAULT_DIF_NORESP) != 0) {
+            issues.add(new StartupIssuesPopup.Issue("Diffuser not responding",
+                    "Check its power and connection", R.color.status_off_red));
+        }
+        if ((faults & DataReceive.FAULT_MQTT) != 0) {
+            issues.add(new StartupIssuesPopup.Issue("Cloud connection unreachable",
+                    "Remote control may be delayed", R.color.status_ready_yellow));
+        }
+        // FAULT_DIF_NOWATER intentionally excluded - it's the same signal
+        // already covered by the diffuser-refill card above (outOfWater).
+
+        if (!issues.isEmpty()) {
+            new StartupIssuesPopup(this).show(getWindow().getDecorView(), issues);
+        }
     }
 
     /**
@@ -1068,6 +1163,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     protected void onPause() {
         super.onPause();
         transportHandler.removeCallbacks(transportSupervisor);   // stop auto-switching while backgrounded
+        transportHandler.removeCallbacks(startupIssuesCheck);    // don't pop up after we've already left
         DATAr.stopReceiving();
         SHAKE_SensManager.unregisterListener(this);
     }

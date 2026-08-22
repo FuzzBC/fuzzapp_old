@@ -647,7 +647,8 @@ public class DataReceive {
 
     /** Fault bits, mirroring the firmware's fault mask layout. */
     public static final int FAULT_WIFI = 0x0001, FAULT_NTP = 0x0002, FAULT_EEPROM = 0x0004,
-                            FAULT_BME  = 0x0008, FAULT_DIF_NORESP = 0x0010, FAULT_DIF_NOWATER = 0x0020;
+                            FAULT_BME  = 0x0008, FAULT_DIF_NORESP = 0x0010, FAULT_DIF_NOWATER = 0x0020,
+                            FAULT_EEPROM_BOOT = 0x0040, FAULT_MQTT = 0x0080;
 
     /** Active test-mode value, 0 = none. */
     public int testMode = 0;
@@ -735,6 +736,7 @@ public class DataReceive {
 
         if (raised  != 0) Main._Console(true, "◄◄", "{#R}FAULT{##} [" + _faultNames(raised) + "]");
         if (cleared != 0) Main._Console(true, "◄◄", "{#G}FAULT CLEARED{##} [" + _faultNames(cleared) + "]");
+        Main._NotifyStartupRelevantDataArrived();
     }
 
     /** @return comma-joined names for the set bits of a fault mask. Called by: _recvFaults() only. */
@@ -746,6 +748,8 @@ public class DataReceive {
         if ((mask & FAULT_BME)          != 0) b.append("BME ");
         if ((mask & FAULT_DIF_NORESP)   != 0) b.append("DIF-NORESP ");
         if ((mask & FAULT_DIF_NOWATER)  != 0) b.append("DIF-NOWATER ");
+        if ((mask & FAULT_EEPROM_BOOT)  != 0) b.append("EEPROM-BOOT ");
+        if ((mask & FAULT_MQTT)         != 0) b.append("MQTT ");
         return b.toString().trim();
     }
 
@@ -946,7 +950,11 @@ public class DataReceive {
                 else if (value > si.maxValue()) value = si.maxValue();
             }
             SET.applyReceivedSetting(id, value);
-            if (id == SET.SET_HB_Dual) LED._refreshHBDualSplit();
+            // No HB view refresh needed for SET_HB_Dual anymore - HB's
+            // dual/solid rendering is derived purely from comparing its
+            // real wire-60/61 colours (see updateHeartbeatPattern()), never
+            // from this setting, so toggling it alone has no visual effect
+            // on HB's own view until an actual colour change follows.
             if (id == SET.SET_HB_Effect || id == SET.SET_HB_EffectSpeed || id == SET.SET_TvOnHBEffect) {
                 LED.notifyHBSettingChanged(id);
             }
@@ -972,7 +980,9 @@ public class DataReceive {
         Log.i("DATA_R", "STATUS [tv=" + s.tv + " motion=" + s.motion + " udpraw=" + s.udpraw
                 + " ambient=" + s.ambient + " dif=" + s.diffuser_summary + "]");
         STS.applyStatus(s.tv, s.motion, s.udpraw, s.ambient, s.diffuser_summary);
-        LED._refreshHBDualSplit(); // TV on/off can flip HB into/out of dual split
+        // No explicit HB refresh needed here either - a TV on/off edge that
+        // actually changes HB's real colour arrives via its own wire-60/61
+        // push (AppLink.cpp's flushColorSync()), which repaints on its own.
     }
 
     /**

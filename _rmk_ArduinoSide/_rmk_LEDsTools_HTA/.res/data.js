@@ -1,4 +1,4 @@
-/* data.js - command tables for TestMode.hta (00_PLAN.md Phase 6 follow-up).
+/* data.js - command tables for LEDsTools.hta (00_PLAN.md Phase 6 follow-up).
  * Rewritten against the binary v1 opcode table (protocol_table.json) instead
  * of the frozen app's ASCII command set - every entry's `build(v)` returns a
  * byte-string payload (String.fromCharCode per byte) instead of an ASCII
@@ -321,6 +321,30 @@ var SMARTTV_COMMANDS = [
     desc: '0 none/cancel, 1 force TV on, 2 force TV off, 3 UDPRAW stream sim, 4 motion common sim, 5 motion bed sim',
     params: [{ key: 'mode', type: 'enum', label: 'Mode', options: [['0', '0 none (cancel)'], ['1', '1 force TV on'], ['2', '2 force TV off'], ['3', '3 UDPRAW stream sim'], ['4', '4 motion common sim'], ['5', '5 motion bed sim']], 'default': '0' }],
     build: function (v) { return Proto.packSetTestMode(parseInt(v.mode, 10)); } },
+  { id: 'SetTestFaults', opcode: 'SET_TEST_FAULTS', transport: 'udp', section: 'UDP :8472 - session', name: 'Force fault popups', label: 'SET_TEST_FAULTS',
+    desc: 'Pick any combination to force those TELEM_FAULTS bits (tests the app\'s startup-issues popup without reproducing each real condition). Not persisted - RAM-only override, resets to real detection on reboot. Uncheck everything and Send to return to real detection immediately (mask=0 clears the override).',
+    params: [
+      { key: 'wifi',        type: 'checkbox', label: 'WiFi disconnected',      'default': false },
+      { key: 'ntp',         type: 'checkbox', label: 'Clock not synced',       'default': false },
+      { key: 'eeprom',      type: 'checkbox', label: 'Settings save failed',   'default': false },
+      { key: 'bme',         type: 'checkbox', label: 'Climate sensor error',   'default': false },
+      { key: 'dif_noresp',  type: 'checkbox', label: 'Diffuser not responding','default': false },
+      { key: 'dif_nowater', type: 'checkbox', label: 'Diffuser out of water',  'default': false },
+      { key: 'eeprom_boot', type: 'checkbox', label: 'Settings reset on boot', 'default': false },
+      { key: 'mqtt',        type: 'checkbox', label: 'Cloud unreachable',      'default': false }
+    ],
+    build: function (v) {
+      var mask = 0;
+      if (v.wifi)        mask |= 0x0001;
+      if (v.ntp)         mask |= 0x0002;
+      if (v.eeprom)      mask |= 0x0004;
+      if (v.bme)         mask |= 0x0008;
+      if (v.dif_noresp)  mask |= 0x0010;
+      if (v.dif_nowater) mask |= 0x0020;
+      if (v.eeprom_boot) mask |= 0x0040;
+      if (v.mqtt)        mask |= 0x0080;
+      return Proto.packSetTestFaults(mask);
+    } },
   { id: 'SetTestDiffuser', opcode: 'SET_TEST_DIFFUSER', transport: 'udp', section: 'UDP :8472 - test mode', name: 'Simulate diffuser action', label: 'SET_TEST_DIFFUSER',
     desc: '0 off, 1-4 mode CONT/10SEC/2H/4H, 255 = re-push current mode with a fresh random colour',
     params: [{ key: 'value', type: 'enum', label: 'Action', options: [['0', '0 off'], ['1', '1 mode CONT'], ['2', '2 mode 10 SEC'], ['3', '3 mode 2H after sleep'], ['4', '4 mode 4H after sleep'], ['255', '255 random colour refresh']], 'default': '0' }],

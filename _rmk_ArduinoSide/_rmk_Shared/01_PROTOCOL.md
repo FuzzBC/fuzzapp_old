@@ -145,7 +145,7 @@ which SmartTV mostly relays unmodified). `Dir` = `→` sender-initiated command,
 | 0x31 | `TELEM_CLIMATE` | ⇐ | temp(1B signed) + humidity(1B) | — | dirty-gated |
 | 0x32 | `TELEM_LUX` | ⇐ | level (1B, 1-5) | — | dirty-gated |
 | 0x33 | `TELEM_LINK` | ⇐ | rssi-bucket(1B, 0-4) + wifi-state(1B) | — | dirty on bucket change |
-| 0x34 | `TELEM_FAULTS` | ⇐ | bitmask (2B) | — | transition-only, never on welcome |
+| 0x34 | `TELEM_FAULTS` | ⇐ | bitmask (2B) | — | on transition, and unconditionally re-synced on welcome/reconnect |
 | 0x35 | `TELEM_TEST_MODE` | ⇐ | mode (1B) | — | on entry + self-cancel |
 | 0x36 | `TELEM_DEVICE_ID` | ⇐ | device_id (12B ASCII hex, `NET::DeviceId()`) | — | on HELLO burst only |
 | 0x37 | `TELEM_DEBUG_FLAGS` | ⇐ | normal_mask(2B) + verbose_mask(2B) | — | reply to `DEBUG_FLAGS_QUERY`, pushed after every `SET_DEBUG_FLAGS` |
@@ -178,6 +178,13 @@ window on a background MQTT fetch down to the minimum possible round trip
 | 0x45 | `SET_TELNET_VERBOSITY` | → | level (1B: 0 normal / 1 debug / 2 verbose) | FAST | interactive |
 | 0x46 | `SET_DEBUG_FLAGS` | → | module(1B, DebugConfig.h's Module enum 0=NET..14=TASK) + normal(1B) + verbose(1B) | FAST | interactive |
 | 0x47 | `DEBUG_FLAGS_QUERY` | → | — | none (reply is `TELEM_DEBUG_FLAGS`) | on demand (sync UI on open) |
+| 0x48 | `SET_TEST_FAULTS` | → | mask (2B, TELEM_FAULTS bit layout) | FAST | on demand (testing) |
+
+`SET_TEST_FAULTS` forces any combination of `TELEM_FAULTS` bits without
+reproducing each real condition - `mask=0` clears the override (back to
+real detection), non-zero replaces it entirely. RAM-only like
+`SET_TELNET_ENABLE`/`SET_DEBUG_FLAGS` - resets to inactive on reboot, so a
+test override can never silently outlive the session and mask a real fault.
 
 `SET_TELNET_ENABLE`/`SET_TELNET_VERBOSITY` are both SmartTV-only, flashed
 OFF/normal with no EEPROM persistence (never survive a reboot/reflash

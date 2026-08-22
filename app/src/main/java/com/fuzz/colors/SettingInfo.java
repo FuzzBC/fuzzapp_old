@@ -36,9 +36,9 @@ public class SettingInfo {
     public static final int CAT_TV        = 0;
     public static final int CAT_MOTION    = 1;
     public static final int CAT_HB        = 2;
-    public static final int CAT_AMBILIGHT = 3;
-    public static final int CAT_DIFFUSER  = 4;
-    public static final int CAT_OTHER     = 5;
+    public static final int CAT_DIFFUSER  = 3;
+    public static final int CAT_OTHER     = 4;
+    public static final int CAT_DUALCOLOR = 5;
     /** Number of CAT_* constants above - sizes SettingsManager's CAT_ContainerById[]. */
     public static final int CAT_TOTAL     = 6;
 

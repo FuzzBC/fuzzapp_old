@@ -1,4 +1,4 @@
-/* protocol.js - binary v1 frame engine for TestMode.hta (00_PLAN.md Phase 6
+/* protocol.js - binary v1 frame engine for LEDsTools.hta (00_PLAN.md Phase 6
  * follow-up work). Adapted from the frozen TestMode_APP_HTA's protocol.js:
  * same device registry / log bus / keep-alive / send() call shape (still
  * {transport, ackKind, entries:[{raw,desc}]}, so ui.js and the sheet/result
@@ -91,12 +91,12 @@ var Engine = (function () {
 
   function saveLog() {
     if (!logLines.length) { logSys('No log entries to save'); return null; }
-    var header = repeatChar('=', 66) + '\r\nFuZz TestMode (rmk) log - saved ' + nowStamp() + '\r\n' +
+    var header = repeatChar('=', 66) + '\r\nFuZz LEDs Tools (rmk) log - saved ' + nowStamp() + '\r\n' +
       'Diffuser default: ' + devices.diffuser.ip + ':' + devices.diffuser.udpPort + ' (udp, v1 binary) / :' + devices.diffuser.telnetPort + ' (telnet)\r\n' +
       'SmartTV  default: ' + devices.smarttv.ip + ':' + devices.smarttv.udpPort + ' (udp, v1 binary) / :' + devices.smarttv.telnetPort + ' (telnet)\r\n' +
       repeatChar('=', 66) + '\r\n';
     var text = header + logLines.join('\r\n') + '\r\n';
-    var fname = 'TestMode-rmk-' + nowStamp().replace(/[: ]/g, '-') + '.log';
+    var fname = 'LEDsTools-rmk-' + nowStamp().replace(/[: ]/g, '-') + '.log';
     var path = Net.baseDir + '\\' + fname;
     try {
       Net.writeTextFile(path, text);

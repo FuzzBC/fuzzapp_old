@@ -1,4 +1,4 @@
-/* result-view.js - "what came back" renderer for TestMode.hta (00_PLAN.md
+/* result-view.js - "what came back" renderer for LEDsTools.hta (00_PLAN.md
  * Phase 6 follow-up). Rewritten against decoded binary TELEM_* frames
  * instead of ASCII reply strings - entries[i] is now
  * {raw, parsed:{opcode,opcodeName,flags,seq,payload}, desc}, decoded via
@@ -261,7 +261,20 @@ var ResultView = (function () {
     return '-' + mag + ' dBm  ' + s;
   }
 
+  // Bit order matches Globals.h's APP_FAULT_* layout (also DataReceive.
+  // FAULT_* on the Android side) - 0x0001..0x0080, low bit first.
+  var FAULT_BIT_NAMES = ['WIFI', 'NTP', 'EEPROM', 'BME', 'DIF_NORESP', 'DIF_NOWATER', 'EEPROM_BOOT', 'MQTT'];
+  function faultMaskText(mask) {
+    if (!mask) return '0x0000 (none)';
+    var names = [];
+    for (var b = 0; b < FAULT_BIT_NAMES.length; b++) {
+      if (mask & (1 << b)) names.push(FAULT_BIT_NAMES[b]);
+    }
+    return '0x' + hexb(mask, 4) + ' (' + names.join(', ') + ')';
+  }
+
   var FIELD_FORMATTERS = {
+    'TELEM_FAULTS.mask': faultMaskText,
     'TELEM_DIFFUSER_STATUS.mode': function (v) { return 'M' + v + ' (' + (DIF_MODE_NAMES[v] || '?') + ')'; },
     'TELEM_DIFFUSER_STATUS.strip': function (v) { return DIF_STRIP_NAMES[v] || ('#' + v); },
     'TELEM_DIFFUSER_STATUS.usage_min': function (v) { return Engine.fmtDurationMin(v); },

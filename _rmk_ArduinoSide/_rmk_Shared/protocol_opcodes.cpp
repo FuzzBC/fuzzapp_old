@@ -86,6 +86,7 @@ const char* OpcodeName(Opcode op) {
         case Opcode::SET_TELNET_VERBOSITY: return "SET_TELNET_VERBOSITY";
         case Opcode::SET_DEBUG_FLAGS: return "SET_DEBUG_FLAGS";
         case Opcode::DEBUG_FLAGS_QUERY: return "DEBUG_FLAGS_QUERY";
+        case Opcode::SET_TEST_FAULTS: return "SET_TEST_FAULTS";
         case Opcode::SET_MQTT_CREDENTIALS: return "SET_MQTT_CREDENTIALS";
         case Opcode::DIFFUSER_STATUS_QUERY: return "DIFFUSER_STATUS_QUERY";
         case Opcode::DIFFUSER_HISTORY_QUERY: return "DIFFUSER_HISTORY_QUERY";
@@ -512,6 +513,18 @@ bool Unpack(const uint8_t* in, size_t len, SetDebugFlagsPayload& out) {
     out.module = in[i++];
     out.normal = in[i++];
     out.verbose = in[i++];
+    return true;
+}
+
+size_t Pack(const SetTestFaultsPayload& p, uint8_t* out) {
+    size_t i = 0;
+    out[i++] = (uint8_t)(p.mask >> 8); out[i++] = (uint8_t)(p.mask & 0xFF);
+    return i;
+}
+bool Unpack(const uint8_t* in, size_t len, SetTestFaultsPayload& out) {
+    if (len < SET_TEST_FAULTS_SIZE) return false;
+    size_t i = 0;
+    out.mask = (uint16_t)((in[i] << 8) | in[i+1]); i += 2;
     return true;
 }
 

@@ -7,6 +7,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
@@ -413,6 +414,13 @@ public class UpdatePopup {
         int widthPx = (int) (CARD_WIDTH_DP * dp);
         popup = new PopupWindow(card, widthPx, LinearLayout.LayoutParams.WRAP_CONTENT, true);
         popup.setOutsideTouchable(false); // update prompts shouldn't dismiss on a stray tap
+        // Belt-and-suspenders on top of setOutsideTouchable(false)/
+        // _blockOutsideTouches() below: PopupWindow.setTouchInterceptor()
+        // is the one mechanism Android guarantees runs before any of the
+        // window's own default outside-touch handling, so swallowing
+        // ACTION_OUTSIDE here is the most reliable way to guarantee this
+        // never self-dismisses on a stray tap, regardless of OEM quirks.
+        popup.setTouchInterceptor((v, event) -> event.getActionMasked() == MotionEvent.ACTION_OUTSIDE);
         popup.setFocusable(true);
         popup.setBackgroundDrawable(new ColorDrawable(0));
         popup.setElevation(16 * dp);

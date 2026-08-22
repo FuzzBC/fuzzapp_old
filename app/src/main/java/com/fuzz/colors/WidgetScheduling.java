@@ -183,17 +183,24 @@ final class WidgetScheduling {
         }
     }
 
-    /** Refill percent at/below which the diffuser reads as "needs a refill soon" - matches StatusManager.applyDiffuserUsage()'s own red threshold. */
+    /** Refill percent at/below which the diffuser starts reading "REF" (yellow warning) - still has water, just getting low. */
     private static final int REFILL_LOW_THRESHOLD = 20;
+
+    /** Refill percent at/below which "REF" turns red - actually needs a refill now, not just a heads-up. */
+    private static final int REFILL_CRITICAL_THRESHOLD = 5;
 
     /**
      * Shared by both providers' buildViews(): tints the diffuser icon and
      * sets its accompanying text for the current state - out of water
      * (blue, text forced to "REF") takes priority over a low refill percent
-     * (red, text replaced with "REF"), which in turn overrides the normal
-     * violet/percent look. setColorFilter is a genuine RemoteViews-safe
+     * (yellow/red, text replaced with "REF"), which in turn overrides the
+     * normal violet/percent look. setColorFilter is a genuine RemoteViews-safe
      * reflective call (single-int-arg, matches ImageView.setColorFilter(int)) -
      * that's how a static XML android:tint gets overridden at runtime.
+     *
+     * Below REFILL_LOW_THRESHOLD the diffuser still has water, so "REF" shows
+     * yellow (heads-up) rather than red; red is reserved for
+     * REFILL_CRITICAL_THRESHOLD, when a refill is actually needed soon.
      *
      * The OOW branch does NOT show the cached percent, even though it's
      * numerically available: the firmware resets its usage accumulator the
@@ -215,8 +222,11 @@ final class WidgetScheduling {
         if (noWater) {
             colorRes = R.color.status_no_water_blue;
             text = "REF";
-        } else if (pct != Integer.MIN_VALUE && pct <= REFILL_LOW_THRESHOLD) {
+        } else if (pct != Integer.MIN_VALUE && pct <= REFILL_CRITICAL_THRESHOLD) {
             colorRes = R.color.status_off_red;
+            text = "REF";
+        } else if (pct != Integer.MIN_VALUE && pct <= REFILL_LOW_THRESHOLD) {
+            colorRes = R.color.status_ready_yellow;
             text = "REF";
         } else {
             colorRes = R.color.status_parfum_violet;

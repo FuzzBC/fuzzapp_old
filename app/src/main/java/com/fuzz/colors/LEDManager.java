@@ -269,6 +269,52 @@ public class LEDManager {
     /** Locally replays the firmware's HB effect animation onto LED_HeartbeatPattern while the TV is on. */
     public HBEffectSimulator HBFx;
 
+    /**
+     * HB's real right-half colour, as reported by the firmware's own wire
+     * index 61 (see _setColorNow()) - a synthetic index, not a real
+     * LED_TOTAL slot, always sent alongside real index 60 (LED_HB, the
+     * left/single colour) whenever HB's actual pixels change. Read
+     * directly off the physical strip on the firmware side (AppLink.cpp's
+     * flushColorSync()), never inferred from the HB_Dual setting, which
+     * can disagree with what's actually lit (e.g. toggled from Settings
+     * alone, with nothing re-colouring the strip). Compared against
+     * LED_Color[LED_HB] to decide dual-vs-solid - see updateHeartbeatPattern().
+     */
+    private int _hbRightR, _hbRightG, _hbRightB;
+
+    /** Synthetic wire index for HB's right-half colour - see _hbRightR/G/B. */
+    private static final int LED_HB_RIGHT_WIRE = 61;
+
+    /**
+     * @return HB's real right-half colour {r,g,b} - see _hbRightR/G/B.
+     * Called by: HBEffectSimulator.baseColorAt(), so its own dual/single
+     * decision during an active animation agrees with updateHeartbeatPattern()'s
+     * once the animation ends, instead of the two disagreeing (the old
+     * SET.getHBDualValue()-based version could show a correct colour while
+     * animating and then flip to a different one the moment it stopped).
+     */
+    public int[] getHbRightColor() {
+        return new int[]{_hbRightR, _hbRightG, _hbRightB};
+    }
+
+    /**
+     * Sets BOTH real HB halves to the same colour - for HBEffectSimulator's
+     * "keep a real recent colour" fallback writes (its own locally-computed
+     * average, used when nothing else is updating HB - see its callers'
+     * comments). Deliberately mirrors into _hbRightR/G/B too, not just
+     * LED_Color[LED_HB]: without this, a simulator-driven update only ever
+     * touched the left half, leaving the right half frozen at whatever a
+     * real device push last reported - a stale/mismatched pair that then
+     * reads as a false "dual" the next time updateHeartbeatPattern()/
+     * baseColorAt() compare the two.
+     */
+    public void setHbColorFallback(int r, int g, int b) {
+        LED_Color[LED_HB][_R] = r;
+        LED_Color[LED_HB][_G] = g;
+        LED_Color[LED_HB][_B] = b;
+        _hbRightR = r; _hbRightG = g; _hbRightB = b;
+    }
+
     // --------------------------------------------------------
     // References
     // --------------------------------------------------------
@@ -1447,39 +1493,21 @@ public class LEDManager {
             // whatever raw value the firmware reports for the disabled HB effect.
             if (STS.isAmbilightOn() && (i < LED_AMBILIGHT || i == LED_HB)) continue;
 
-            int startColor = Color.argb(255,
-                    LED_Color[i][_R], LED_Color[i][_G], LED_Color[i][_B]);
-
-            // Determine target colours (solid or dual split)
-            final int leftTarget;
-            final int rightTarget;
-            int hbDual = SET.getHBDualValue();
-
-            if (i == LED_HB && STS.isTvOn() && hbDual != 0) {
-                leftTarget  = Color.argb(255,
-                        LED_Color[LED_DUALCOLOR_CONTEXT[0]][_R],
-                        LED_Color[LED_DUALCOLOR_CONTEXT[0]][_G],
-                        LED_Color[LED_DUALCOLOR_CONTEXT[0]][_B]);
-                rightTarget = Color.argb(255,
-                        LED_Color[LED_DUALCOLOR_CONTEXT[1]][_R],
-                        LED_Color[LED_DUALCOLOR_CONTEXT[1]][_G],
-                        LED_Color[LED_DUALCOLOR_CONTEXT[1]][_B]);
-            } else {
-                leftTarget  = Color.argb(255, r, g, b);
-                rightTarget = Color.argb(255, r, g, b);
-            }
-
-            // HB LED is now a HeartbeatPatternView, not a Button - skip button animation
+            // HB LED is now a HeartbeatPatternView, not a Button - skip button animation.
+            // Mirrors the right half too (single-colour assumption), same
+            // reasoning as _setColorNow()'s matching branch.
             if (i == LED_HB) {
-                // Persist new colour
                 LED_Color[i][_R] = r;
                 LED_Color[i][_G] = g;
                 LED_Color[i][_B] = b;
-                
-                // Update heartbeat pattern directly
+                _hbRightR = r; _hbRightG = g; _hbRightB = b;
                 updateHeartbeatPattern();
                 continue;
             }
+
+            int startColor = Color.argb(255,
+                    LED_Color[i][_R], LED_Color[i][_G], LED_Color[i][_B]);
+            int target = Color.argb(255, r, g, b);
 
             // Animate the gradient on the button background
             GradientDrawable dr = (GradientDrawable)
@@ -1494,9 +1522,8 @@ public class LEDManager {
             final int fi = i; // capture for lambda
             anim.addUpdateListener(a -> {
                 float f = (float) a.getAnimatedValue();
-                int cL  = (int) ev.evaluate(f, startColor, leftTarget);
-                int cR  = (int) ev.evaluate(f, startColor, rightTarget);
-                dr.setColors(new int[]{cL, cL, cL, cL, cR, cR, cR, cR});
+                int c  = (int) ev.evaluate(f, startColor, target);
+                dr.setColors(new int[]{c, c, c, c, c, c, c, c});
             });
             anim.start();
 
@@ -1523,7 +1550,8 @@ public class LEDManager {
                             LED_Color[LED_DUALCOLOR_CONTEXT[1]][_B]);
                     drSave.setColors(new int[]{c0, c0, c0, c0, c1, c1, c1, c1});
                 }
-                _refreshHBDualSplit();
+                // HB's own view is not refreshed from here - see the same
+                // note in _setColorNow()'s matching block.
             }
 
             // Update heartbeat pattern if HB LED changed
@@ -1550,6 +1578,16 @@ public class LEDManager {
      * @param i  LED index (bounds/ambilight guarded here).
      */
     private void _setColorNow(int i, int r, int g, int b) {
+        if (i == LED_HB_RIGHT_WIRE) {
+            // Stream owns HB while Ambilight/UDPRAW is capturing (mirrored
+            // from COM/BED/LAMP instead - see _updateHBFromAmbientZones()),
+            // same guard as LED_HB itself below.
+            if (STS.isAmbilightOn()) return;
+            if (r == _hbRightR && g == _hbRightG && b == _hbRightB) return;
+            _hbRightR = r; _hbRightG = g; _hbRightB = b;
+            updateHeartbeatPattern();
+            return;
+        }
         if (i < 0 || i >= LED_TOTAL) return;
         // Stream owns the Ambilight LEDs; HB is mirrored from COM/BED/LAMP
         // (_updateHBFromAmbientZones) and must not be overwritten by a raw
@@ -1560,35 +1598,22 @@ public class LEDManager {
             return;                                                    // same colour already set
         }
 
-        int startColor = Color.argb(255,
-                LED_Color[i][_R], LED_Color[i][_G], LED_Color[i][_B]);
-
-        final int leftTarget;
-        final int rightTarget;
-        int hbDual = SET.getHBDualValue();
-
-        if (i == LED_HB && STS.isTvOn() && hbDual != 0) {              // HB dual split
-            leftTarget  = Color.argb(255,
-                    LED_Color[LED_DUALCOLOR_CONTEXT[0]][_R],
-                    LED_Color[LED_DUALCOLOR_CONTEXT[0]][_G],
-                    LED_Color[LED_DUALCOLOR_CONTEXT[0]][_B]);
-            rightTarget = Color.argb(255,
-                    LED_Color[LED_DUALCOLOR_CONTEXT[1]][_R],
-                    LED_Color[LED_DUALCOLOR_CONTEXT[1]][_G],
-                    LED_Color[LED_DUALCOLOR_CONTEXT[1]][_B]);
-        } else {
-            leftTarget  = Color.argb(255, r, g, b);
-            rightTarget = Color.argb(255, r, g, b);
-        }
-
-        // HB LED is now a HeartbeatPatternView - update it directly
+        // HB LED is now a HeartbeatPatternView - update it directly. Also
+        // mirrors the right half to match (single-colour assumption) so an
+        // optimistic local update doesn't show a stale-right "dual" flash
+        // until the real wire-61 confirmation lands moments later.
         if (i == LED_HB) {
             LED_Color[i][_R] = r;
             LED_Color[i][_G] = g;
             LED_Color[i][_B] = b;
+            _hbRightR = r; _hbRightG = g; _hbRightB = b;
             updateHeartbeatPattern();
             return;
         }
+
+        int startColor = Color.argb(255,
+                LED_Color[i][_R], LED_Color[i][_G], LED_Color[i][_B]);
+        int target = Color.argb(255, r, g, b);
 
         GradientDrawable dr = (GradientDrawable)
                 LED_BTN_Leds[i].getBackground().mutate();
@@ -1600,9 +1625,8 @@ public class LEDManager {
         anim.setDuration(300);
         anim.addUpdateListener(a -> {
             float f = (float) a.getAnimatedValue();
-            int cL  = (int) ev.evaluate(f, startColor, leftTarget);
-            int cR  = (int) ev.evaluate(f, startColor, rightTarget);
-            dr.setColors(new int[]{cL, cL, cL, cL, cR, cR, cR, cR});
+            int c  = (int) ev.evaluate(f, startColor, target);
+            dr.setColors(new int[]{c, c, c, c, c, c, c, c});
         });
         anim.start();
 
@@ -1627,41 +1651,13 @@ public class LEDManager {
                         LED_Color[LED_DUALCOLOR_CONTEXT[1]][_B]);
                 drSave.setColors(new int[]{c0, c0, c0, c0, c1, c1, c1, c1});
             }
-            _refreshHBDualSplit();
-        }
-    }
-
-    /**
-     * Repaints LED_HB's own button to reflect the current
-     * LED_DUALCOLOR_CONTEXT[0]/[1] split, if HB dual mode is active.
-     *
-     * Needed because a colour update targeting a context LED (40/41) only
-     * ever refreshed the SaveDual swatch - HB's own button kept showing
-     * whatever it last rendered until a colour update targeted HB directly,
-     * so it looked "stuck" on one solid colour instead of the live split.
-     *
-     * Also called by DATAr directly (STS.applyStatus() / SET_HB_Dual setting
-     * changes) - turning TV or HB_Dual on/off doesn't send any colour packet
-     * on its own, so without this HB stayed solid until the next unrelated
-     * colour update happened to touch it.
-     */
-    public void _refreshHBDualSplit() {
-        if (!(STS.isTvOn() && SET.getHBDualValue() != 0)) return;
-        if (STS.isAmbilightOn()) return; // Ambilight/UDPRAW owns HB (COM/BED/LAMP mirror) - no dual split
-        if (HBFx != null && HBFx.isActive()) return; // simulator owns the view while an HB effect is animating
-
-        int leftTarget  = Color.argb(255,
-                LED_Color[LED_DUALCOLOR_CONTEXT[0]][_R],
-                LED_Color[LED_DUALCOLOR_CONTEXT[0]][_G],
-                LED_Color[LED_DUALCOLOR_CONTEXT[0]][_B]);
-        int rightTarget = Color.argb(255,
-                LED_Color[LED_DUALCOLOR_CONTEXT[1]][_R],
-                LED_Color[LED_DUALCOLOR_CONTEXT[1]][_G],
-                LED_Color[LED_DUALCOLOR_CONTEXT[1]][_B]);
-
-        // HB LED is now a HeartbeatPatternView - update it directly
-        if (LED_HeartbeatPattern != null) {
-            LED_HeartbeatPattern.setDualColor(leftTarget, rightTarget);
+            // HB's own view is deliberately NOT refreshed from here anymore -
+            // it's driven exclusively by the real wire-60/61 colours (see
+            // updateHeartbeatPattern()), never by what's merely staged in
+            // the dual-colour picker. Staging a new combo here used to
+            // immediately repaint HB's live view too, before anything was
+            // actually sent - confusing, since HB would appear to change
+            // colour on its own with no real device change behind it.
         }
     }
 
@@ -2000,23 +1996,25 @@ public class LEDManager {
 
         int hbIndex = LED_HB;
 
-        // While Ambilight/UDPRAW is capturing, HB always shows the single
-        // COM/BED/LAMP-mirrored colour written by _updateHBFromAmbientZones() -
-        // dual split doesn't apply here since the context LEDs (40/41) aren't
-        // part of that mirror and would just show a stale/frozen half.
-        if (STS.isTvOn() && SET.getHBDualValue() != 0 && !STS.isAmbilightOn()) {
-            // Dual color mode: split 9/9, driven by the LEFT/RIGHT context LEDs
-            // (matches _refreshHBDualSplit() / updateColor()'s dual branch) -
-            // hbIndex itself is not one of the two halves.
-            int leftColor = Color.argb(255, LED_Color[LED_DUALCOLOR_CONTEXT[0]][_R],
-                                        LED_Color[LED_DUALCOLOR_CONTEXT[0]][_G],
-                                        LED_Color[LED_DUALCOLOR_CONTEXT[0]][_B]);
-            int rightColor = Color.argb(255, LED_Color[LED_DUALCOLOR_CONTEXT[1]][_R],
-                                        LED_Color[LED_DUALCOLOR_CONTEXT[1]][_G],
-                                        LED_Color[LED_DUALCOLOR_CONTEXT[1]][_B]);
+        // Dual-vs-solid is decided by comparing HB's own two real halves
+        // (left = LED_Color[LED_HB], right = _hbRightR/G/B, both fed by the
+        // firmware's wire indices 60/61 - see _setColorNow()) - never from
+        // the HB_Dual setting, which can disagree with what's actually lit
+        // (e.g. toggled from Settings alone, with nothing re-colouring the
+        // strip). While Ambilight/UDPRAW is capturing, HB always shows the
+        // single COM/BED/LAMP-mirrored colour written by
+        // _updateHBFromAmbientZones() instead - dual doesn't apply there,
+        // the right half would just be a stale/frozen leftover.
+        boolean dual = !STS.isAmbilightOn()
+                && !(LED_Color[hbIndex][_R] == _hbRightR
+                     && LED_Color[hbIndex][_G] == _hbRightG
+                     && LED_Color[hbIndex][_B] == _hbRightB);
+
+        if (dual) {
+            int leftColor  = Color.argb(255, LED_Color[hbIndex][_R], LED_Color[hbIndex][_G], LED_Color[hbIndex][_B]);
+            int rightColor = Color.argb(255, _hbRightR, _hbRightG, _hbRightB);
             LED_HeartbeatPattern.setDualColor(leftColor, rightColor);
         } else {
-            // Static color mode
             int color = Color.argb(255, LED_Color[hbIndex][_R], LED_Color[hbIndex][_G], LED_Color[hbIndex][_B]);
             LED_HeartbeatPattern.setStaticColor(color);
         }

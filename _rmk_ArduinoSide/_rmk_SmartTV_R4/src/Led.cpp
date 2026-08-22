@@ -421,11 +421,23 @@ bool TG_BRIGHTNESS(int led, uint8_t brVal, uint8_t callerInc, bool lisensReset) 
     DLOGV_LED("led=[%d] target=[%d] inc=[%d] changed=[%d]", led, brVal, inc, (int)changed);
 
     if (changed) {
-        const bool wasOff = (before == 0);
-        const bool isOff  = (LED::State.CurrentBrightness[led] == 0);
-        if (wasOff != isOff) {
-            int markIdx = (led >= LED_START_I_HB) ? LED_START_I_HB : led;
-            MarkChanged(markIdx);
+        if (led >= LED_START_I_HB) {
+            // HB's representative slot backs AppLink.cpp's flushColorSync()
+            // wire-60/61 injection (the app's live HB swatch) - mark on
+            // every real step, not just an on/off edge, so the swatch
+            // reflects HB's actual settled colour once a fade/effect
+            // finishes, same as TG_COLOR() already does unconditionally.
+            // Safe bandwidth-wise: flushColorSync() only ever sends the
+            // coalesced, rate-limited *pending* flush, not one message per
+            // tick.
+            MarkChanged(LED_START_I_HB);
+        } else {
+            // Main strip: no per-LED "live brightness" view in the app, so
+            // only the visibility edge (fully off <-> lit) is worth a sync -
+            // colour moves are already marked separately by TG_COLOR().
+            const bool wasOff = (before == 0);
+            const bool isOff  = (LED::State.CurrentBrightness[led] == 0);
+            if (wasOff != isOff) MarkChanged(led);
         }
     }
     if (lisensReset) LISENS::ResetTime();
@@ -519,10 +531,9 @@ bool IsChanged(int ledIdx) {
 /* -- lux compensation ------------------------------------------------------ */
 
 uint8_t getLuxBrightness(int b) {
-    static const int numThresholds = 3;
-    static const int maxLuxLevel   = numThresholds + 1;
     int baseBr    = map(b, 0, APP_BRIGHT, 3, LED_BRIGHTNESS_MAX);
-    int luxOffset = map(LISENS::State.Lux, 1, maxLuxLevel, 0, EE::Get(EE_OTHER_BRIGHTNESS_AUTO));
+    int luxIndex  = constrain(LISENS::State.Lux, 1, 4) - 1;
+    int luxOffset = LUX_BRIGHTNESS_OFFSET[luxIndex];
     return (uint8_t)constrain(baseBr + luxOffset, 0, 255);
 }
 
@@ -694,6 +705,14 @@ void setDualColorMapping(uint8_t r1, uint8_t g1, uint8_t b1, uint8_t r2, uint8_t
         { LED_START_I_UCOM, LED_UCOM_NUM, EE_TV_BR_UCOM },
         { LED_START_I_BED,  LED_BED_NUM,  EE_TV_BR_BED  },
         { LED_START_I_LAMP, LED_LAMP_NUM, EE_TV_BR_LAMP },
+        // HB's own dual-color brightness (id 45, "HEARTBEAT" on the app's
+        // Dual Color tab). Only the fake placeholder slot (count=1) gets
+        // written here - T_DUAL_COLOR/T_SHAKE_DUAL_COLOR read it back via
+        // StoredBrightness[LED_START_I_HB] for every real HB pixel; the
+        // StoredColor write below is harmless/unused for HB (its actual
+        // rendered colour is set separately, split red/blue by both
+        // callers), same as every other zone's write here.
+        { LED_START_I_HB,   LED_HB_NUM_FAKE, EE_HB_BRIGHTNESS },
     };
     static const int NUM_ZONES = sizeof(zones) / sizeof(zones[0]);
 
