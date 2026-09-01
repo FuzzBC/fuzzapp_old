@@ -1,8 +1,22 @@
+<!--
+  File: LEDsTools.hta
+  Description: Static HTML shell for the FuZz LEDs Tools HTA (mshta.exe).
+               Declares the HTA application chrome, loads app.css, and lays
+               out every top-level UI region (topbar, hero, category tiles,
+               console, quick-test/activity panels, command sheet, raw-send
+               row) as empty containers that controls.js/result-view.js/
+               ui.js populate at runtime. No inline logic of its own beyond
+               the one-time window resize/center on load; every real
+               behavior lives in the loaded scripts, in the load order
+               comment further down (protocol_opcodes.js must load first).
+  Author: FuzzBC
+  Date: 2026-08-27
+-->
 <!doctype html>
 <html>
 <head>
-<meta charset="utf-8">
-<meta http-equiv="X-UA-Compatible" content="IE=edge">
+<meta charset="utf-8"> <!-- UTF-8 so degree/middot/etc. glyphs below render correctly -->
+<meta http-equiv="X-UA-Compatible" content="IE=edge"> <!-- forces mshta's Trident engine into its newest standards mode -->
 <title>FuZz LEDs Tools (rmk)</title>
 <hta:application
   id="LEDsToolsHTA"
@@ -20,91 +34,92 @@
   contextmenu="no"
   selection="yes"
   navigable="no"
-/>
-<link rel="stylesheet" href=".res/app.css">
+/> <!-- singleinstance=yes so a second launch just focuses the existing window instead of opening a duplicate -->
+<link rel="stylesheet" href=".res/app.css"> <!-- dark-theme stylesheet for every element below -->
 </head>
 <body onload="window.resizeTo(1180,860); window.moveTo(Math.max(0,(screen.availWidth-1180)/2), Math.max(0,(screen.availHeight-860)/2));">
+<!-- one-time on-load sizing: fixed 1180x860 window, centered on the current screen (clamped to 0 so it never moves off-screen on a small display) -->
 
-<div class="topbar">
-  <div class="brand">FuZz LEDs Tools (rmk) &middot; v1 binary protocol</div>
-  <div class="devswitch">
-    <button id="dev-diffuser" class="on">Diffuser</button>
+<div class="topbar"> <!-- fixed top bar: brand, device switch, connection status, keep-alive toggle -->
+  <div class="brand">FuZz LEDs Tools (rmk) &middot; v1 binary protocol</div> <!-- app name + protocol version label -->
+  <div class="devswitch"> <!-- Diffuser/SmartTV toggle, wired by ui.js's switchDevice() -->
+    <button id="dev-diffuser" class="on">Diffuser</button> <!-- Diffuser starts as the active device -->
     <button id="dev-smarttv">SmartTV</button>
   </div>
-  <div class="topbar-right">
-    <span id="conn-ip" class="conn-ip"></span>
-    <button id="keepalive-btn" class="pill-btn">Keep-alive: off</button>
+  <div class="topbar-right"> <!-- right-aligned connection info -->
+    <span id="conn-ip" class="conn-ip"></span> <!-- filled with the active device's IP by ui.js -->
+    <button id="keepalive-btn" class="pill-btn">Keep-alive: off</button> <!-- toggles protocol.js's periodic keep-alive sender -->
   </div>
 </div>
 
-<div class="page">
-  <div id="hero" class="hero"></div>
+<div class="page"> <!-- main scrollable content column -->
+  <div id="hero" class="hero"></div> <!-- populated by ui.js's renderHero() - status/action panel + compiler column -->
 
   <div class="section-title">Categories</div>
-  <div id="tile-grid" class="tile-grid"></div>
+  <div id="tile-grid" class="tile-grid"></div> <!-- populated by ui.js's renderTileGrid() - one tile per command category -->
 
-  <div class="console-head">
+  <div class="console-head"> <!-- console section header with its own action buttons -->
     <div class="section-title">Console</div>
     <div class="console-head-actions">
-      <button id="monitor-telnet-btn" class="pill-btn small">Connect Telnet</button>
-      <button id="monitor-serial-btn" class="pill-btn small">Connect Serial</button>
-      <button id="console-clear-btn" class="pill-btn small">Clear</button>
+      <button id="monitor-telnet-btn" class="pill-btn small">Connect Telnet</button> <!-- toggled by ui.js's toggleMonitor('telnet') -->
+      <button id="monitor-serial-btn" class="pill-btn small">Connect Serial</button> <!-- toggled by ui.js's toggleMonitor('serial') -->
+      <button id="console-clear-btn" class="pill-btn small">Clear</button> <!-- clears #dashboard-console -->
     </div>
   </div>
-  <div id="dashboard-console" class="res-console-box dashboard-console"></div>
+  <div id="dashboard-console" class="res-console-box dashboard-console"></div> <!-- live serial/telnet monitor output, filled by ui.js -->
 </div>
 
-<button id="quicktest-fab" class="fab-left hidden">&#9889;</button>
-<div id="activity-fab-wrap" class="fab-wrap">
+<button id="quicktest-fab" class="fab-left hidden">&#9889;</button> <!-- floating quick-test-mode button, shown only while a test mode is active -->
+<div id="activity-fab-wrap" class="fab-wrap"> <!-- floating activity-log launcher + unread badge -->
   <button id="activity-fab" class="fab">&#9776;</button>
-  <span id="activity-badge" class="fab-badge hidden">0</span>
+  <span id="activity-badge" class="fab-badge hidden">0</span> <!-- unread-count badge, toggled/updated by ui.js's updateBadge() -->
 </div>
 
-<div id="quicktest-panel" class="quicktest-panel">
+<div id="quicktest-panel" class="quicktest-panel"> <!-- slide-out panel listing quick-test-mode command buttons -->
   <div class="sheet-head">
     <div class="sheet-title">Quick commands</div>
     <button id="quicktest-close" class="icon-btn">&#10005;</button>
   </div>
-  <div id="quicktest-row" class="quicktest-list"></div>
+  <div id="quicktest-row" class="quicktest-list"></div> <!-- populated by ui.js's renderQuickTestRow() -->
 </div>
 
-<div id="sheet-scrim" class="scrim hidden"></div>
-<div id="sheet" class="sheet">
+<div id="sheet-scrim" class="scrim hidden"></div> <!-- dimming backdrop shown behind the command-list bottom sheet -->
+<div id="sheet" class="sheet"> <!-- generic bottom sheet - reused for every category's command list (ui.js's openSheet()) -->
   <div class="sheet-head">
-    <div id="sheet-title" class="sheet-title"></div>
+    <div id="sheet-title" class="sheet-title"></div> <!-- set to the active category's name -->
     <button id="sheet-close" class="icon-btn">&#10005;</button>
   </div>
-  <div id="sheet-body" class="sheet-body"></div>
+  <div id="sheet-body" class="sheet-body"></div> <!-- populated with one command row per spec in the open category -->
 </div>
 
-<div id="activity-panel" class="activity-panel">
+<div id="activity-panel" class="activity-panel"> <!-- slide-out panel showing the full send/receive log, plus a raw-send row -->
   <div class="sheet-head">
     <div class="sheet-title">Activity</div>
     <div class="sheet-head-actions">
-      <button id="activity-savelog" class="pill-btn small">SaveLog</button>
+      <button id="activity-savelog" class="pill-btn small">SaveLog</button> <!-- writes the full log to disk via protocol.js's saveLog() -->
       <button id="activity-close" class="icon-btn">&#10005;</button>
     </div>
   </div>
-  <div id="activity-log" class="activity-log"></div>
-  <div class="raw-row">
+  <div id="activity-log" class="activity-log"></div> <!-- populated by ui.js's renderActivityLog()/appendActivityLine() -->
+  <div class="raw-row"> <!-- manual raw-frame sender, for debugging/edge cases the UI doesn't cover -->
     <label>Raw</label>
-    <select id="raw-transport"></select>
-    <select id="raw-opcode" title="Opcode (UDP only - ignored for Telnet)"></select>
+    <select id="raw-transport"></select> <!-- UDP/Telnet choice, populated by ui.js's renderRawTransport() -->
+    <select id="raw-opcode" title="Opcode (UDP only - ignored for Telnet)"></select> <!-- opcode picker for the UDP path -->
     <input id="raw-payload" type="text" placeholder="UDP: hex payload bytes, e.g. 01 for HELLO proto_version=1 / Telnet: plain text">
-    <label><input id="raw-envelope" type="checkbox" checked> framed</label>
-    <button id="raw-send-btn" class="pill-btn small">Send</button>
+    <label><input id="raw-envelope" type="checkbox" checked> framed</label> <!-- whether to wrap the payload in a full v1 frame -->
+    <button id="raw-send-btn" class="pill-btn small">Send</button> <!-- triggers ui.js's sendRaw() -->
   </div>
 </div>
 
 <!-- protocol_opcodes.js (GENERATED - see gen_protocol.py) must load before
      data.js, which calls Proto.packSetAmbientMode()/packSetTelnetEnable()
      while building the direct_buttons byte payloads at parse time. -->
-<script src=".res/protocol_opcodes.js"></script>
-<script src=".res/data.js"></script>
-<script src=".res/protocol.js"></script>
-<script src=".res/net.js"></script>
-<script src=".res/controls.js"></script>
-<script src=".res/result-view.js"></script>
-<script src=".res/ui.js"></script>
+<script src=".res/protocol_opcodes.js"></script> <!-- generated wire-protocol constants + pack/unpack codecs -->
+<script src=".res/data.js"></script> <!-- command specs/category metadata, built using protocol_opcodes.js at parse time -->
+<script src=".res/protocol.js"></script> <!-- frame build/parse, send(), activity log -->
+<script src=".res/net.js"></script> <!-- HTA-side transport: relay HTTP calls, process launch/shutdown -->
+<script src=".res/controls.js"></script> <!-- reusable form-field widgets (color picker, LED-zone mask, etc.) -->
+<script src=".res/result-view.js"></script> <!-- renders decoded reply payloads as readable cards/tables -->
+<script src=".res/ui.js"></script> <!-- wires every element above together; boot() runs on load -->
 </body>
 </html>

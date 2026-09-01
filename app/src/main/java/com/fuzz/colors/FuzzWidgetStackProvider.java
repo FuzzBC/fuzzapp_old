@@ -1,153 +1,210 @@
-package com.fuzz.colors;
+package com.fuzz.colors;                                              // shared package for all FuZz app screens/managers
 
-/*
- * ============================================================
- *  FuzzWidgetStackProvider.java
- * ============================================================
- *  Home-screen widget (1x4 stack): temp / hum / diffuser refill %, one
- *  row under another, a connection-status icon badged top-right with a
- *  refresh button right under it, and the last-refresh time under the
- *  diffuser row. Shares FuzzWidgetProvider's data cache and background-
- *  refresh job (WidgetScheduling/WidgetUpdateWorker) - this is just a
- *  second, narrower shape of the same numbers.
+/**
+ * File:        FuzzWidgetStackProvider.java
+ * Description: Home-screen widget (1x4 stack): temp / hum / diffuser
+ *              refill %, one row under another, a connection-status icon
+ *              badged top-right with a refresh button right under it, and
+ *              the last-refresh time under the diffuser row. Shares
+ *              FuzzWidgetProvider's data cache and background-refresh job
+ *              (WidgetScheduling/WidgetUpdateWorker) - this is just a
+ *              second, narrower shape of the same numbers.
  *
- *  Tapping the widget body opens the app; tapping the refresh glyph
- *  instead fires ACTION_REFRESH back at this receiver - same two-step
- *  "show Refreshing… immediately, then enqueue the real fetch" pattern
- *  as FuzzWidgetProvider, see that class's doc comment for why.
- * ============================================================
+ *              Tapping the widget body opens the app; tapping the refresh
+ *              glyph instead fires ACTION_REFRESH back at this receiver -
+ *              same two-step "show Refreshing... immediately, then
+ *              enqueue the real fetch" pattern as FuzzWidgetProvider, see
+ *              that class's doc comment for why.
+ * Author:      FuzzBC
+ * Date:        2026-08-23
  */
 
-import android.app.PendingIntent;
-import android.appwidget.AppWidgetManager;
-import android.appwidget.AppWidgetProvider;
-import android.content.ComponentName;
-import android.content.Context;
-import android.content.Intent;
-import android.content.SharedPreferences;
-import android.os.Build;
-import android.util.Log;
-import android.widget.RemoteViews;
+import android.app.PendingIntent;                                     // click intents for open-app and refresh actions
+import android.appwidget.AppWidgetManager;                            // updates/queries placed widget instances
+import android.appwidget.AppWidgetProvider;                           // base class this widget receiver extends
+import android.content.ComponentName;                                 // identifies this widget provider for id lookups
+import android.content.Context;                                       // Android context for services/prefs
+import android.content.Intent;                                        // open-app and refresh broadcast intents
+import android.content.SharedPreferences;                             // cached telemetry read by buildViews()
+import android.os.Build;                                              // SDK version check for PendingIntent immutability flag
+import android.util.Log;                                              // diagnostic logging throughout the lifecycle
+import android.widget.RemoteViews;                                    // the widget's remote view tree
 
-import androidx.core.content.ContextCompat;
+import androidx.core.content.ContextCompat;                           // resolves color resources for widget text
 
-import java.text.SimpleDateFormat;
-import java.util.Date;
-import java.util.Locale;
+import java.text.SimpleDateFormat;                                    // formats the last-update timestamp
+import java.util.Date;                                                 // wraps the epoch millis for formatting
+import java.util.Locale;                                               // locale used by the time formatter
 
-public class FuzzWidgetStackProvider extends AppWidgetProvider {
+public class FuzzWidgetStackProvider extends AppWidgetProvider {     // 1x4 stacked home-screen widget
 
-    private static final String TAG = "WIDGET_STACK";
+    private static final String TAG = "WIDGET_STACK";                // log tag for this class
 
+    /**
+     * Called by the system to refresh one or more placed widget instances.
+     *
+     * @param context   Widget host context.
+     * @param manager   AppWidgetManager for updating instances.
+     * @param widgetIds Ids of the instances to refresh.
+     * @returns void — re-arms the periodic job and updates each instance.
+     */
     @Override
-    public void onUpdate(Context context, AppWidgetManager manager, int[] widgetIds) {
+    public void onUpdate(Context context, AppWidgetManager manager, int[] widgetIds) { // system-triggered refresh of placed widgets
         // Re-affirms the periodic job (idempotent, KEEP policy) on every system-triggered
         // update, not just the one-time onEnabled() transition - the OS (Doze, OEM battery
         // managers, "unused apps" hibernation) can silently drop the WorkManager job, and
         // onEnabled() alone never notices, leaving the widget stuck showing stale data.
-        Log.d(TAG, "onUpdate(" + widgetIds.length + " widgets)");
-        WidgetScheduling.ensurePeriodicRefresh(context);
-        for (int id : widgetIds) _safeUpdate(context, manager, id, false);
+        Log.d(TAG, "onUpdate(" + widgetIds.length + " widgets)");       // log the update trigger and widget count
+        WidgetScheduling.ensurePeriodicRefresh(context);                // re-arm the periodic refresh job defensively
+        for (int id : widgetIds) _safeUpdate(context, manager, id, false); // refresh every placed instance
     }
 
+    /**
+     * Called once when the first widget instance is placed.
+     *
+     * @param context Widget host context.
+     * @returns void — arms the periodic refresh job.
+     */
     @Override
-    public void onEnabled(Context context) {
-        Log.d(TAG, "onEnabled()");
-        WidgetScheduling.ensurePeriodicRefresh(context);
+    public void onEnabled(Context context) {                        // fires when the first instance is placed
+        Log.d(TAG, "onEnabled()");                                     // log the enable event
+        WidgetScheduling.ensurePeriodicRefresh(context);                // arm the periodic refresh job
     }
 
+    /**
+     * Called once when the last widget instance is removed.
+     *
+     * @param context Widget host context.
+     * @returns void — cancels the periodic job if nothing remains placed.
+     */
     @Override
-    public void onDisabled(Context context) {
-        Log.d(TAG, "onDisabled()");
-        WidgetScheduling.cancelIfNothingPlaced(context);
+    public void onDisabled(Context context) {                       // fires when the last instance is removed
+        Log.d(TAG, "onDisabled()");                                    // log the disable event
+        WidgetScheduling.cancelIfNothingPlaced(context);                // cancel the periodic job if no widgets remain
     }
 
+    /**
+     * Handles all broadcasts to this provider, including the custom
+     * ACTION_REFRESH sent by the widget's own refresh glyph.
+     *
+     * @param context Widget host context.
+     * @param intent  The received broadcast intent.
+     * @returns void — triggers a manual refresh if ACTION_REFRESH was received.
+     */
     @Override
-    public void onReceive(Context context, Intent intent) {
-        super.onReceive(context, intent);
-        if (!WidgetScheduling.ACTION_REFRESH.equals(intent.getAction())) return;
-        Log.d(TAG, "onReceive(ACTION_REFRESH)");
+    public void onReceive(Context context, Intent intent) {         // handles ACTION_REFRESH, triggers manual fetch
+        super.onReceive(context, intent);                              // let AppWidgetProvider handle standard actions first
+        if (!WidgetScheduling.ACTION_REFRESH.equals(intent.getAction())) return; // ignore anything but our own refresh action
+        Log.d(TAG, "onReceive(ACTION_REFRESH)");                       // log the manual refresh trigger
 
-        AppWidgetManager manager = AppWidgetManager.getInstance(context);
-        int[] ids = manager.getAppWidgetIds(new ComponentName(context, FuzzWidgetStackProvider.class));
+        AppWidgetManager manager = AppWidgetManager.getInstance(context); // resolve the widget manager
+        int[] ids = manager.getAppWidgetIds(new ComponentName(context, FuzzWidgetStackProvider.class)); // every placed instance of this widget
         for (int id : ids) _safeUpdate(context, manager, id, true);   // "Refreshing…" immediately, values unchanged
 
-        WidgetScheduling.triggerManualRefresh(context);
+        WidgetScheduling.triggerManualRefresh(context);                 // kick a one-off background fetch
     }
 
-    /** Called by WidgetUpdateWorker once a fetch attempt finishes, to push the fresh (or still-stale) cache onto every placed instance. */
-    static void updateAllWidgets(Context context) {
-        AppWidgetManager manager = AppWidgetManager.getInstance(context);
-        int[] ids = manager.getAppWidgetIds(new ComponentName(context, FuzzWidgetStackProvider.class));
-        Log.v(TAG, "updateAllWidgets(" + ids.length + " placed)");
-        for (int id : ids) _safeUpdate(context, manager, id, false);
+    /**
+     * Called by WidgetUpdateWorker once a fetch attempt finishes, to push
+     * the fresh (or still-stale) cache onto every placed instance.
+     *
+     * @param context Widget host context.
+     * @returns void — refreshes every placed instance.
+     */
+    static void updateAllWidgets(Context context) {                  // pushes cached data to every placed instance
+        AppWidgetManager manager = AppWidgetManager.getInstance(context); // resolve the widget manager
+        int[] ids = manager.getAppWidgetIds(new ComponentName(context, FuzzWidgetStackProvider.class)); // every placed instance of this widget
+        Log.v(TAG, "updateAllWidgets(" + ids.length + " placed)");     // verbose log of the refresh sweep
+        for (int id : ids) _safeUpdate(context, manager, id, false);  // refresh every placed instance
     }
 
-    /** updateAppWidget(), guarded - see FuzzWidgetProvider._safeUpdate() for why. */
-    private static void _safeUpdate(Context context, AppWidgetManager manager, int widgetId, boolean refreshing) {
+    /**
+     * updateAppWidget(), guarded - see FuzzWidgetProvider._safeUpdate() for
+     * why.
+     *
+     * @param context    Widget host context.
+     * @param manager    AppWidgetManager for updating the instance.
+     * @param widgetId   Id of the instance to update.
+     * @param refreshing True to show the "Refreshing..." state instead of cached values.
+     * @returns void — updates the widget instance, falling back to an error view on failure.
+     */
+    private static void _safeUpdate(Context context, AppWidgetManager manager, int widgetId, boolean refreshing) { // guarded widget update with error fallback
         try {
-            manager.updateAppWidget(widgetId, buildViews(context, refreshing));
-        } catch (Throwable t) {
-            Log.e("FuzzWidget", "buildViews() failed for stack widget " + widgetId, t);
-            RemoteViews fallback = new RemoteViews(context.getPackageName(), android.R.layout.simple_list_item_1);
-            fallback.setTextViewText(android.R.id.text1, "FuZz widget error: " + t.getClass().getSimpleName());
-            manager.updateAppWidget(widgetId, fallback);
+            manager.updateAppWidget(widgetId, buildViews(context, refreshing)); // build and push the real widget views
+        } catch (Throwable t) {                                         // anything went wrong building/pushing the views
+            Log.e("FuzzWidget", "buildViews() failed for stack widget " + widgetId, t); // log the failure with stack trace
+            RemoteViews fallback = new RemoteViews(context.getPackageName(), android.R.layout.simple_list_item_1); // minimal fallback layout
+            fallback.setTextViewText(android.R.id.text1, "FuZz widget error: " + t.getClass().getSimpleName()); // show the failure type
+            manager.updateAppWidget(widgetId, fallback);                // push the fallback view instead
         }
     }
 
-    private static RemoteViews buildViews(Context context, boolean refreshing) {
-        RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_fuzz_stack);
-        SharedPreferences prefs = context.getSharedPreferences(WidgetScheduling.PREFS_NAME, Context.MODE_PRIVATE);
+    /**
+     * Builds this widget's RemoteViews tree from the cached telemetry.
+     *
+     * @param context    Widget host context.
+     * @param refreshing True to show the "Refreshing..." state instead of the cached timestamp.
+     * @returns The built RemoteViews tree.
+     */
+    private static RemoteViews buildViews(Context context, boolean refreshing) { // builds stacked-layout RemoteViews
+        RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_fuzz_stack); // inflate the 1x4 stacked layout
+        SharedPreferences prefs = context.getSharedPreferences(WidgetScheduling.PREFS_NAME, Context.MODE_PRIVATE); // open the widget cache prefs
 
-        int temp = prefs.getInt(WidgetScheduling.KEY_TEMP, Integer.MIN_VALUE);
-        int hum  = prefs.getInt(WidgetScheduling.KEY_HUM, Integer.MIN_VALUE);
-        int pct  = prefs.getInt(WidgetScheduling.KEY_DIFFUSER_PCT, Integer.MIN_VALUE);
-        boolean noWater = prefs.getBoolean(WidgetScheduling.KEY_NO_WATER, false);
-        String transport = prefs.getString(WidgetScheduling.KEY_TRANSPORT, null);
-        long lastUpdate  = prefs.getLong(WidgetScheduling.KEY_LAST_UPDATE, 0L);
-        boolean lastFetchFailed = prefs.getBoolean(WidgetScheduling.KEY_LAST_FETCH_FAILED, false);
+        int temp = prefs.getInt(WidgetScheduling.KEY_TEMP, Integer.MIN_VALUE); // cached temperature, sentinel if unknown
+        int hum  = prefs.getInt(WidgetScheduling.KEY_HUM, Integer.MIN_VALUE); // cached humidity, sentinel if unknown
+        int pct  = prefs.getInt(WidgetScheduling.KEY_DIFFUSER_PCT, Integer.MIN_VALUE); // cached diffuser refill percent, sentinel if unknown
+        boolean noWater = prefs.getBoolean(WidgetScheduling.KEY_NO_WATER, false); // cached out-of-water flag
+        String transport = prefs.getString(WidgetScheduling.KEY_TRANSPORT, null); // cached transport used for the last successful fetch
+        long lastUpdate  = prefs.getLong(WidgetScheduling.KEY_LAST_UPDATE, 0L); // timestamp of the last successful update
+        boolean lastFetchFailed = prefs.getBoolean(WidgetScheduling.KEY_LAST_FETCH_FAILED, false); // whether the most recent fetch attempt failed
 
-        views.setTextViewText(R.id.widget_stack_temp, temp == Integer.MIN_VALUE ? "--°" : temp + "°c");
-        views.setTextViewText(R.id.widget_stack_hum,  hum  == Integer.MIN_VALUE ? "--%" : hum + "%");
-        WidgetScheduling.applyDiffuserState(views, R.id.widget_stack_diffuser_icon, R.id.widget_stack_diffuser, context, pct, noWater);
+        views.setTextViewText(R.id.widget_stack_temp, temp == Integer.MIN_VALUE ? "--°" : temp + "°c"); // temperature text, placeholder if unknown
+        views.setTextViewText(R.id.widget_stack_hum,  hum  == Integer.MIN_VALUE ? "--%" : hum + "%");   // humidity text, placeholder if unknown
+        WidgetScheduling.applyDiffuserState(views, R.id.widget_stack_diffuser_icon, R.id.widget_stack_diffuser, context, pct, noWater); // apply diffuser icon/text state
         // Both the real icon AND its offset shadow copy must switch
         // together - see FuzzWidgetProvider.buildViews() for why.
-        int connIconRes = "CLOUD".equals(transport) ? R.drawable.ic_widget_cloud : R.drawable.ic_wifi_4;
-        views.setImageViewResource(R.id.widget_stack_conn_icon, connIconRes);
-        views.setImageViewResource(R.id.widget_stack_conn_icon_shadow, connIconRes);
+        int connIconRes = "CLOUD".equals(transport) ? R.drawable.ic_widget_cloud : R.drawable.ic_wifi_4; // pick icon by last-used transport
+        views.setImageViewResource(R.id.widget_stack_conn_icon, connIconRes); // apply the real connection icon
+        views.setImageViewResource(R.id.widget_stack_conn_icon_shadow, connIconRes); // apply the matching shadow icon
 
         // See FuzzWidgetProvider.buildViews() for why refreshing/error/timestamp are mutually exclusive here.
-        if (refreshing) {
-            views.setTextViewText(R.id.widget_stack_last_update, context.getString(R.string.widget_refreshing));
-            views.setTextColor(R.id.widget_stack_last_update, ContextCompat.getColor(context, R.color.widget_text_color));
-        } else if (lastFetchFailed) {
-            views.setTextViewText(R.id.widget_stack_last_update, context.getString(R.string.widget_error));
-            views.setTextColor(R.id.widget_stack_last_update, ContextCompat.getColor(context, R.color.status_off_red));
-        } else {
-            views.setTextViewText(R.id.widget_stack_last_update, context.getString(R.string.widget_updated_fmt, _formatTime(lastUpdate)));
-            views.setTextColor(R.id.widget_stack_last_update, ContextCompat.getColor(context, R.color.widget_text_color));
+        if (refreshing) {                                                // manual refresh just triggered, still in flight
+            views.setTextViewText(R.id.widget_stack_last_update, context.getString(R.string.widget_refreshing)); // show refreshing text
+            views.setTextColor(R.id.widget_stack_last_update, ContextCompat.getColor(context, R.color.widget_text_color)); // normal text color
+        } else if (lastFetchFailed) {                                    // most recent fetch attempt failed
+            views.setTextViewText(R.id.widget_stack_last_update, context.getString(R.string.widget_error)); // show error text
+            views.setTextColor(R.id.widget_stack_last_update, ContextCompat.getColor(context, R.color.status_off_red)); // red error color
+        } else {                                                          // normal state: show the last successful update time
+            views.setTextViewText(R.id.widget_stack_last_update, context.getString(R.string.widget_updated_fmt, _formatTime(lastUpdate))); // formatted "Updated HH:mm" text
+            views.setTextColor(R.id.widget_stack_last_update, ContextCompat.getColor(context, R.color.widget_text_color)); // normal text color
         }
 
         int flags = PendingIntent.FLAG_UPDATE_CURRENT
-                | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+                | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0); // required immutability flag on API 23+
 
         // Tap the widget body -> open the app, same as the launcher icon.
-        Intent openApp = new Intent(context, MainActivity.class);
-        openApp.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        Intent openApp = new Intent(context, MainActivity.class);       // intent to launch MainActivity
+        openApp.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP); // launch cleanly from outside an activity context
         views.setOnClickPendingIntent(R.id.widget_stack_root,
-                PendingIntent.getActivity(context, 0, openApp, flags));
+                PendingIntent.getActivity(context, 0, openApp, flags)); // wire the whole widget body to open the app
 
         // Tap the refresh glyph -> ACTION_REFRESH back at this receiver (handled in onReceive() above), not the open-app intent above.
-        Intent refresh = new Intent(context, FuzzWidgetStackProvider.class);
-        refresh.setAction(WidgetScheduling.ACTION_REFRESH);
+        Intent refresh = new Intent(context, FuzzWidgetStackProvider.class); // intent targeting this same provider
+        refresh.setAction(WidgetScheduling.ACTION_REFRESH);              // tag it with the refresh action
         views.setOnClickPendingIntent(R.id.widget_stack_refresh_btn,
-                PendingIntent.getBroadcast(context, 0, refresh, flags));
+                PendingIntent.getBroadcast(context, 0, refresh, flags)); // wire the refresh glyph to send this broadcast
 
-        return views;
+        return views;                                                    // return the fully built widget views
     }
 
-    private static String _formatTime(long millis) {
-        if (millis <= 0) return "--:--";
-        return new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date(millis));
+    /**
+     * Formats a timestamp as HH:mm.
+     *
+     * @param millis Epoch milliseconds, or &lt;= 0 for "never updated".
+     * @returns The formatted time string, or "--:--" if {@code millis <= 0}.
+     */
+    private static String _formatTime(long millis) {                // formats a timestamp as HH:mm
+        if (millis <= 0) return "--:--";                                // never updated yet
+        return new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date(millis)); // format as local HH:mm
     }
 }

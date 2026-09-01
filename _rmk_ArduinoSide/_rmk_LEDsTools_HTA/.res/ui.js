@@ -7,23 +7,78 @@
  * commands, and both custom panels (refill-history manager, write-one-
  * setting) now build binary frames (DIFFUSER_HISTORY_QUERY/_REMOVE,
  * SETTINGS_READ_ONE/_WRITE) instead of ASCII 'Dh'/'Dy'/'S' commands.
+ *
+ * File: ui.js
+ * Description: Wires every element in LEDsTools.hta together - device
+ *              switching, the hero status/compiler card, the category
+ *              tile grid and command-list bottom sheet, the grouped Log
+ *              flags sheet, the refill-history and write-one-setting
+ *              custom panels, the live Serial/Telnet monitor and
+ *              compile/flash job polling (both file-based, since a
+ *              timer-driven XHR never completes in this mshta/JScript
+ *              hosting - see the relevant functions' own comments), the
+ *              activity panel/badge, and the raw-send box. boot() is the
+ *              single entry point, run on DOMContentLoaded.
+ * Author: FuzzBC
+ * Date: 2026-08-27
  */
-(function () {
+(function () {                                                          // IIFE - everything here is private to this file
   'use strict';
-  function $(id) { return document.getElementById(id); }
-  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
-  function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); }
-  function addClass(e, c) { if ((' ' + e.className + ' ').indexOf(' ' + c + ' ') === -1) e.className = (e.className + ' ' + c).replace(/^\s+/, ''); }
-  function removeClass(e, c) { e.className = (' ' + e.className + ' ').replace(' ' + c + ' ', ' ').replace(/^\s+|\s+$/g, ''); }
-  function hasClass(e, c) { return (' ' + e.className + ' ').indexOf(' ' + c + ' ') !== -1; }
+  /**
+   * getElementById shorthand.
+   * @param {string} id - the element's id.
+   * @returns {HTMLElement} the matching element.
+   */
+  function $(id) { return document.getElementById(id); }               // shorthand for the single most common DOM lookup in this file
+  /**
+   * Creates a DOM element with an optional class and text content.
+   * @param {string} tag - element tag name.
+   * @param {string} [cls] - CSS class name to assign.
+   * @param {string} [text] - text content to set.
+   * @returns {HTMLElement} the created element.
+   */
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; } // create, class, text, return
+  /**
+   * Removes all children of a node.
+   * @param {Node} n - the node to clear.
+   * @returns {void}
+   */
+  function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); } // repeatedly remove the first child until none remain
+  /**
+   * Adds a CSS class (IE11-safe).
+   * @param {HTMLElement} e - the element to modify.
+   * @param {string} c - the class name to add.
+   * @returns {void}
+   */
+  function addClass(e, c) { if ((' ' + e.className + ' ').indexOf(' ' + c + ' ') === -1) e.className = (e.className + ' ' + c).replace(/^\s+/, ''); } // only add if not already present, avoiding duplicate classes
+  /**
+   * Removes a CSS class (IE11-safe).
+   * @param {HTMLElement} e - the element to modify.
+   * @param {string} c - the class name to remove.
+   * @returns {void}
+   */
+  function removeClass(e, c) { e.className = (' ' + e.className + ' ').replace(' ' + c + ' ', ' ').replace(/^\s+|\s+$/g, ''); } // remove the space-padded token, then trim
+  /**
+   * Checks for a CSS class.
+   * @param {HTMLElement} e - the element to check.
+   * @param {string} c - the class name to look for.
+   * @returns {boolean} true if the class is present.
+   */
+  function hasClass(e, c) { return (' ' + e.className + ' ').indexOf(' ' + c + ' ') !== -1; } // pad both sides so a substring match can't false-positive on partial names
+  /**
+   * Converts a hex color to an rgba() string.
+   * @param {string} hex - 6-character hex string (with or without leading '#').
+   * @param {number} alpha - alpha value, [0,1].
+   * @returns {string} the "rgba(r,g,b,a)" CSS string.
+   */
   function hexToRgba(hex, alpha) {
-    var h = (hex || '').replace('#', '');
-    var r = parseInt(h.substr(0, 2), 16) || 0, g = parseInt(h.substr(2, 2), 16) || 0, b = parseInt(h.substr(4, 2), 16) || 0;
-    return 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')';
+    var h = (hex || '').replace('#', '');                              // strip any leading '#'
+    var r = parseInt(h.substr(0, 2), 16) || 0, g = parseInt(h.substr(2, 2), 16) || 0, b = parseInt(h.substr(4, 2), 16) || 0; // parse each channel, defaulting to 0 on a bad value
+    return 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')';        // assemble the CSS rgba() string
   }
 
-  var state = { activeDevice: 'diffuser', keepAliveOn: false, unread: 0 };
-  var activityLines = [];
+  var state = { activeDevice: 'diffuser', keepAliveOn: false, unread: 0 }; // top-level UI state: which device tab is active, keep-alive toggle, unread activity count
+  var activityLines = [];                                               // every logged activity line, for the Activity panel/SaveLog
 
   // Global, not per-device - a real compile/flash job (like arduino-cli
   // itself, see compiler.py's ArduinoCompiler.running) can only ever be
@@ -46,13 +101,13 @@
   // progress: -1 (no percentage known - compile/serial-flash never report
   // one) or 0-100 (WiFi OTA). sinceSeq: the relay's /op/output cursor -
   // see pollCompiler().
-  var compilerState = { running: null, phase: null, stopping: false, device: null, progress: -1, sinceSeq: 0 };
+  var compilerState = { running: null, phase: null, stopping: false, device: null, progress: -1, sinceSeq: 0 }; // the single global compile/flash job state
 
   // Per-device, unlike compilerState above - "Last build" on each device's
   // own hero should keep showing THAT device's own last result even while
   // (or after) a job runs for the other one. Filled in by pollCompiler()
   // once a job's final result comes back.
-  var lastBuildText = { smarttv: 'Not run yet', diffuser: 'Not run yet' };
+  var lastBuildText = { smarttv: 'Not run yet', diffuser: 'Not run yet' }; // per-device "Last build" summary text
 
   // Live Serial (SmartTV)/Telnet (Diffuser) console monitor toggle buttons,
   // left of the dashboard console's Clear button - matches
@@ -66,7 +121,7 @@
   // is in flight - an automatic suspend/resume around a flash never touches
   // it, so the button free-runs (Connect <-> Disconnect) as the relay's own
   // state changes without looking "stuck" mid-flash.
-  var monitorState = {
+  var monitorState = {                                                  // per-transport live-monitor connection state
     serial: { connected: false, connecting: false, sinceSeq: 0 },
     telnet: { connected: false, connecting: false, sinceSeq: 0 }
   };
@@ -76,12 +131,12 @@
    * Called by absorbEntries() whenever a fresh TELEM_DEBUG_FLAGS lands,
    * same "optimistic tap, then correct on the real reply" pattern as the
    * Android app's applyDebugFlags(). Null while the sheet is closed. */
-  var debugFlagsRefresh = null;
+  var debugFlagsRefresh = null;                                         // set to a refresh function while the Log flags sheet is open, else null
 
   // What we actually know about each device right now, filled in only by
   // decoded TELEM_* frames as they arrive (nothing here is invented) - null
   // fields render as "—" until something tells us otherwise.
-  var lastKnown = {
+  var lastKnown = {                                                      // per-device cache of the most recently observed telemetry fields
     diffuser: { mode: null, strip: null, parfumMin: null, usageMin: null, avgMin: null, refillCount: null, totalRefills: null },
     smarttv: { tvOn: null, motion: null, ledsOn: null, udpraw: null, ambient: null, dif: null, debugNormalMask: null, debugVerboseMask: null }
   };
@@ -94,28 +149,32 @@
   // BUILD_TARGETS the relay's own ledstools_console.py keeps for actually
   // running arduino-cli - this copy is display-only (label/FQBN/target
   // text in the hero), the relay is what does the real work.
-  var COMPILER_INFO = {
+  var COMPILER_INFO = {                                                  // device key -> {sketch, fqbn, target} for the hero's compiler column
     smarttv: { sketch: '_rmk_SmartTV_R4/_rmk_SmartTV_R4.ino', fqbn: 'arduino:renesas_uno:unor4wifi', target: 'COM3 (serial)' },
     diffuser: { sketch: '_rmk_Diffuser/_rmk_Diffuser.ino', fqbn: 'esp8266:esp8266:d1_mini', target: '192.168.1.203:8266 (WiFi OTA)' }
   };
 
+  /**
+   * Wires all event listeners and starts polling/initial state.
+   * @returns {void}
+   */
   function boot() {
-    $('dev-diffuser').addEventListener('click', function () { switchDevice('diffuser'); });
-    $('dev-smarttv').addEventListener('click', function () { switchDevice('smarttv'); });
-    $('keepalive-btn').addEventListener('click', toggleKeepAlive);
-    $('sheet-close').addEventListener('click', closeSheet);
-    $('sheet-scrim').addEventListener('click', closeSheet);
-    $('quicktest-fab').addEventListener('click', openQuickCommands);
-    $('quicktest-close').addEventListener('click', closeQuickCommands);
-    $('activity-fab').addEventListener('click', openActivity);
-    $('activity-close').addEventListener('click', closeActivity);
-    $('activity-savelog').addEventListener('click', function () { Engine.saveLog(); });
-    $('raw-send-btn').addEventListener('click', sendRaw);
-    $('console-clear-btn').addEventListener('click', renderDashboardConsole);
-    $('monitor-telnet-btn').addEventListener('click', function () { toggleMonitor('telnet'); });
-    $('monitor-serial-btn').addEventListener('click', function () { toggleMonitor('serial'); });
+    $('dev-diffuser').addEventListener('click', function () { switchDevice('diffuser'); }); // Diffuser tab click
+    $('dev-smarttv').addEventListener('click', function () { switchDevice('smarttv'); }); // SmartTV tab click
+    $('keepalive-btn').addEventListener('click', toggleKeepAlive);     // keep-alive toggle button
+    $('sheet-close').addEventListener('click', closeSheet);            // command-sheet close button
+    $('sheet-scrim').addEventListener('click', closeSheet);            // clicking the dimmed backdrop also closes the sheet
+    $('quicktest-fab').addEventListener('click', openQuickCommands);   // floating quick-test button
+    $('quicktest-close').addEventListener('click', closeQuickCommands); // quick-test panel close button
+    $('activity-fab').addEventListener('click', openActivity);         // floating activity-log button
+    $('activity-close').addEventListener('click', closeActivity);      // activity panel close button
+    $('activity-savelog').addEventListener('click', function () { Engine.saveLog(); }); // SaveLog button
+    $('raw-send-btn').addEventListener('click', sendRaw);              // raw-send box's Send button
+    $('console-clear-btn').addEventListener('click', renderDashboardConsole); // Clear button just re-renders the empty console state
+    $('monitor-telnet-btn').addEventListener('click', function () { toggleMonitor('telnet'); }); // Telnet monitor toggle
+    $('monitor-serial-btn').addEventListener('click', function () { toggleMonitor('serial'); }); // Serial monitor toggle
 
-    Engine.subscribeLog(recordActivityLine);
+    Engine.subscribeLog(recordActivityLine);                           // mirror every protocol log line into the Activity panel/badge
 
     // window's 'resize' event covers a drag-border resize, but NOT clicking
     // the window's own Maximize button - confirmed live: mshta's HTA host
@@ -123,8 +182,8 @@
     // missed the single most common way to resize the window. Polling
     // (below) is the actual fix; the listener stays as a same-tick response
     // for the cases that do fire it, so there's no visible lag then.
-    window.addEventListener('resize', resizeDashboardConsole);
-    window.setInterval(resizeDashboardConsole, 400);
+    window.addEventListener('resize', resizeDashboardConsole);         // immediate response for the resize events that do fire
+    window.setInterval(resizeDashboardConsole, 400);                   // polling fallback for the ones that don't (e.g. Maximize)
 
     // ONE interval, set up once here at load time, same as
     // resizeDashboardConsole's above - not a fresh window.setTimeout
@@ -136,14 +195,14 @@
     // killing the poll chain after exactly one hop every time. A no-op
     // most ticks (see compilerPollTick()), same "always running, cheap
     // when idle" shape as the resize-polling fix right above it.
-    window.setInterval(compilerPollTick, 300);
+    window.setInterval(compilerPollTick, 300);                         // single always-on poll tick for both compiler and monitor status
 
-    adoptStaleFileState();
-    renderDashboardConsole();
-    renderMonitorButtons();
-    switchDevice('diffuser');
-    Engine.logSys('LEDs Tools (rmk) started - binary v1 protocol.');
-    Engine.logSys('Diffuser -> ' + Engine.devices.diffuser.ip + ':' + Engine.devices.diffuser.udpPort +
+    adoptStaleFileState();                                              // adopt cursors from an already-running relay's status files, if any
+    renderDashboardConsole();                                           // start the console in its empty state
+    renderMonitorButtons();                                             // paint the initial Serial/Telnet monitor button states
+    switchDevice('diffuser');                                           // select the default device tab and render everything for it
+    Engine.logSys('LEDs Tools (rmk) started - binary v1 protocol.');   // startup banner line
+    Engine.logSys('Diffuser -> ' + Engine.devices.diffuser.ip + ':' + Engine.devices.diffuser.udpPort + // connection-defaults banner line
       '   SmartTV -> ' + Engine.devices.smarttv.ip + ':' + Engine.devices.smarttv.udpPort);
   }
 
@@ -163,15 +222,19 @@
   // everywhere else in this file. No render call needed here: boot() calls
   // renderMonitorButtons() right after this, and pollCompiler() only ever
   // runs once compilerState.running is set by an actual click.
+  /**
+   * Adopts an already-running relay's file cursors on startup.
+   * @returns {void}
+   */
   function adoptStaleFileState() {
-    var op = Net.opStatusFromFile();
-    if (op && op.lines.length) compilerState.sinceSeq = op.lines[op.lines.length - 1].seq;
-    var mon = Net.monitorStatusFromFile();
-    if (mon) {
-      if (mon.serial.lines.length) monitorState.serial.sinceSeq = mon.serial.lines[mon.serial.lines.length - 1].seq;
-      if (mon.telnet.lines.length) monitorState.telnet.sinceSeq = mon.telnet.lines[mon.telnet.lines.length - 1].seq;
-      monitorState.serial.connected = mon.serial.connected;
-      monitorState.telnet.connected = mon.telnet.connected;
+    var op = Net.opStatusFromFile();                                    // whatever compiler-status the relay already has on disk
+    if (op && op.lines.length) compilerState.sinceSeq = op.lines[op.lines.length - 1].seq; // start from the latest existing line, not 0
+    var mon = Net.monitorStatusFromFile();                              // whatever monitor-status the relay already has on disk
+    if (mon) {                                                          // a status file exists
+      if (mon.serial.lines.length) monitorState.serial.sinceSeq = mon.serial.lines[mon.serial.lines.length - 1].seq; // adopt the serial cursor
+      if (mon.telnet.lines.length) monitorState.telnet.sinceSeq = mon.telnet.lines[mon.telnet.lines.length - 1].seq; // adopt the telnet cursor
+      monitorState.serial.connected = mon.serial.connected;            // adopt the current serial connection state
+      monitorState.telnet.connected = mon.telnet.connected;            // adopt the current telnet connection state
     }
   }
 
@@ -180,10 +243,15 @@
   // land in the same Activity panel/badge/SaveLog history, so a build's
   // events are part of the session record exactly like a device command's
   // are, not a separate silo.
+  /**
+   * Records a line into activity history/badge.
+   * @param {Object} line - the log line ({ts, tag, cls, text}).
+   * @returns {void}
+   */
   function recordActivityLine(line) {
-    activityLines.push(line);
-    if (hasClass($('activity-panel'), 'open')) appendActivityLine(line);
-    else { state.unread++; updateBadge(); }
+    activityLines.push(line);                                          // always keep it in the full history, for SaveLog
+    if (hasClass($('activity-panel'), 'open')) appendActivityLine(line); // panel is open - show it immediately
+    else { state.unread++; updateBadge(); }                            // panel is closed - just bump the unread badge
   }
 
   // Fills whatever vertical space is actually left below the console down
@@ -195,36 +263,49 @@
   // LEDsTools.hta). Skips the style write when the height hasn't actually
   // changed, since this also runs on a timer (see boot()) - no point
   // forcing a reflow every 400ms when nothing moved.
-  var lastConsoleHeight = null;
+  var lastConsoleHeight = null;                                         // last applied height, to skip redundant style writes
+  /**
+   * Recomputes console box height to fill window.
+   * @returns {void}
+   */
   function resizeDashboardConsole() {
-    var host = $('dashboard-console');
-    var bottomGap = 24;
-    var minHeight = 120;
-    var h = document.documentElement.clientHeight - host.getBoundingClientRect().top - bottomGap;
-    if (h < minHeight) h = minHeight;
-    if (h === lastConsoleHeight) return;
-    lastConsoleHeight = h;
-    host.style.height = h + 'px';
+    var host = $('dashboard-console');                                  // the console element being resized
+    var bottomGap = 24;                                                 // small gap kept above the window's bottom edge
+    var minHeight = 120;                                                // never shrink smaller than this
+    var h = document.documentElement.clientHeight - host.getBoundingClientRect().top - bottomGap; // remaining space below the console's current top
+    if (h < minHeight) h = minHeight;                                   // clamp to the floor
+    if (h === lastConsoleHeight) return;                                // nothing changed - skip the redundant style write
+    lastConsoleHeight = h;                                              // remember the newly-applied height
+    host.style.height = h + 'px';                                       // apply it
   }
 
+  /**
+   * Updates unread activity badge display.
+   * @returns {void}
+   */
   function updateBadge() {
-    var b = $('activity-badge');
-    if (state.unread > 0) { b.textContent = String(state.unread); removeClass(b, 'hidden'); } else addClass(b, 'hidden');
+    var b = $('activity-badge');                                        // the badge element
+    if (state.unread > 0) { b.textContent = String(state.unread); removeClass(b, 'hidden'); } else addClass(b, 'hidden'); // show the count, or hide entirely when zero
   }
 
+  /**
+   * Switches active device and re-renders UI.
+   * @param {string} key - 'diffuser' or 'smarttv'.
+   * @returns {void}
+   */
   function switchDevice(key) {
-    state.activeDevice = key;
-    if (key === 'diffuser') { addClass($('dev-diffuser'), 'on'); removeClass($('dev-smarttv'), 'on'); }
-    else { addClass($('dev-smarttv'), 'on'); removeClass($('dev-diffuser'), 'on'); }
-    $('conn-ip').textContent = Engine.devices[key].ip;
-    renderHero();
-    renderQuickTestRow();
-    renderTileGrid();
-    renderRawTransport();
-    closeSheet();
-    closeQuickCommands();
-    resizeDashboardConsole();
-    autoConnect(key);
+    state.activeDevice = key;                                          // record the new active device
+    if (key === 'diffuser') { addClass($('dev-diffuser'), 'on'); removeClass($('dev-smarttv'), 'on'); } // highlight the Diffuser tab
+    else { addClass($('dev-smarttv'), 'on'); removeClass($('dev-diffuser'), 'on'); } // highlight the SmartTV tab
+    $('conn-ip').textContent = Engine.devices[key].ip;                 // show this device's IP in the topbar
+    renderHero();                                                       // rebuild the status/compiler hero card
+    renderQuickTestRow();                                               // rebuild the quick-test-mode button row
+    renderTileGrid();                                                   // rebuild the category tile grid
+    renderRawTransport();                                               // rebuild the raw-send transport/opcode dropdowns
+    closeSheet();                                                       // close any open command sheet from the previous device
+    closeQuickCommands();                                               // close the quick-commands panel too
+    resizeDashboardConsole();                                           // the hero/tile-grid height may have changed
+    autoConnect(key);                                                   // eagerly refresh this device's status
   }
 
   // Eagerly refreshes the hero on every tab switch instead of waiting for a
@@ -234,20 +315,29 @@
   // on "no data yet" until you noticed the differently-labelled "Check
   // status" button was the equivalent action. Firing the real status query
   // here removes that asymmetry instead of just documenting it.
+  /**
+   * Auto-fires a status query on device switch.
+   * @param {string} key - 'diffuser' or 'smarttv'.
+   * @returns {void}
+   */
   function autoConnect(key) {
-    if (key === 'diffuser') {
+    if (key === 'diffuser') {                                          // diffuser's HELLO doesn't push telemetry - use a real status query
       fire(findSpec('DifStatus'), Proto.packDiffuserStatusQuery(0), {});
-    } else {
+    } else {                                                            // SmartTV's HELLO does trigger a full telemetry burst
       fire(findSpec('Hello'), Proto.packHello(1), {});
     }
   }
 
+  /**
+   * Toggles keep-alive ping on/off.
+   * @returns {void}
+   */
   function toggleKeepAlive() {
-    state.keepAliveOn = !state.keepAliveOn;
-    if (state.keepAliveOn) addClass($('keepalive-btn'), 'on'); else removeClass($('keepalive-btn'), 'on');
-    $('keepalive-btn').textContent = 'Keep-alive: ' + (state.keepAliveOn ? 'on' : 'off');
-    if (state.keepAliveOn) Engine.startKeepAlive(function () { return state.activeDevice; });
-    else Engine.stopKeepAlive();
+    state.keepAliveOn = !state.keepAliveOn;                            // flip the toggle state
+    if (state.keepAliveOn) addClass($('keepalive-btn'), 'on'); else removeClass($('keepalive-btn'), 'on'); // reflect it visually
+    $('keepalive-btn').textContent = 'Keep-alive: ' + (state.keepAliveOn ? 'on' : 'off'); // update the button label
+    if (state.keepAliveOn) Engine.startKeepAlive(function () { return state.activeDevice; }); // start pinging whichever device is currently active
+    else Engine.stopKeepAlive();                                       // stop the recurring keep-alive timer
   }
 
   /* ------------------------------------------------- absorb real state */
@@ -255,26 +345,32 @@
   // status-shaped TELEM_* ones into lastKnown, regardless of which command
   // triggered them - a HELLO handshake, a direct status query, or an async
   // push riding along with something else all update the same cache.
+  /**
+   * Folds decoded TELEM frames into lastKnown state.
+   * @param {string} deviceKey - 'diffuser' or 'smarttv'.
+   * @param {Array} entries - every reply entry from a send.
+   * @returns {void}
+   */
   function absorbEntries(deviceKey, entries) {
-    var k = lastKnown[deviceKey];
-    for (var i = 0; i < entries.length; i++) {
-      var p = entries[i].parsed;
-      if (!p || !p.ok) continue;
-      var name = p.opcodeName;
-      if (deviceKey === 'diffuser' && name === 'TELEM_DIFFUSER_STATUS') {
-        var ds = Proto.unpackTelemDiffuserStatus(p.payload);
-        k.mode = ds.mode; k.strip = ds.strip; k.parfumMin = ds.parfum_min; k.usageMin = ds.usage_min;
+    var k = lastKnown[deviceKey];                                      // this device's cached telemetry state
+    for (var i = 0; i < entries.length; i++) {                          // walk every reply entry
+      var p = entries[i].parsed;                                        // this entry's parsed frame
+      if (!p || !p.ok) continue;                                        // skip malformed frames
+      var name = p.opcodeName;                                          // this frame's opcode name
+      if (deviceKey === 'diffuser' && name === 'TELEM_DIFFUSER_STATUS') { // diffuser status telemetry
+        var ds = Proto.unpackTelemDiffuserStatus(p.payload);            // decode the status fields
+        k.mode = ds.mode; k.strip = ds.strip; k.parfumMin = ds.parfum_min; k.usageMin = ds.usage_min; // adopt the decoded fields
         k.avgMin = ds.avg_min; k.refillCount = ds.refill_count; k.totalRefills = ds.lifetime_refills;
-      } else if (deviceKey === 'smarttv' && name === 'TELEM_STATUS') {
-        var st = Proto.unpackTelemStatus(p.payload);
-        k.tvOn = !!st.tv; k.motion = st.motion; k.udpraw = !!st.udpraw; k.ambient = st.ambient; k.dif = st.diffuser_summary;
-      } else if (deviceKey === 'smarttv' && name === 'TELEM_ENABLE') {
-        var en = Proto.unpackTelemEnable(p.payload);
-        k.ledsOn = !!en.value;
-      } else if (deviceKey === 'smarttv' && name === 'TELEM_DEBUG_FLAGS') {
-        var df = Proto.unpackTelemDebugFlags(p.payload);
-        k.debugNormalMask = df.normal_mask; k.debugVerboseMask = df.verbose_mask;
-        if (debugFlagsRefresh) debugFlagsRefresh();
+      } else if (deviceKey === 'smarttv' && name === 'TELEM_STATUS') {  // SmartTV overall status telemetry
+        var st = Proto.unpackTelemStatus(p.payload);                    // decode the status fields
+        k.tvOn = !!st.tv; k.motion = st.motion; k.udpraw = !!st.udpraw; k.ambient = st.ambient; k.dif = st.diffuser_summary; // adopt the decoded fields
+      } else if (deviceKey === 'smarttv' && name === 'TELEM_ENABLE') {  // LED enable-state telemetry
+        var en = Proto.unpackTelemEnable(p.payload);                    // decode the enable field
+        k.ledsOn = !!en.value;                                          // adopt it
+      } else if (deviceKey === 'smarttv' && name === 'TELEM_DEBUG_FLAGS') { // debug-flag mask telemetry
+        var df = Proto.unpackTelemDebugFlags(p.payload);                // decode the mask fields
+        k.debugNormalMask = df.normal_mask; k.debugVerboseMask = df.verbose_mask; // adopt them
+        if (debugFlagsRefresh) debugFlagsRefresh();                    // repaint the Log flags sheet, if it's currently open
       }
     }
   }
@@ -282,7 +378,7 @@
   /* ------------------------------------------------------------- hero */
   // MOTION_LABEL/AMBIENT_LABEL/DIF_SUMMARY_LABEL now live in data.js,
   // shared with result-view.js's generic entry cards.
-  var DIF_MODE_LABEL = ['OFF', 'CONT', '10 SEC', '2H AFTER SLEEP', '4H AFTER SLEEP'];
+  var DIF_MODE_LABEL = ['OFF', 'CONT', '10 SEC', '2H AFTER SLEEP', '4H AFTER SLEEP']; // diffuser mode id -> display label
   // Not a 6th real mode - ProtoLink.cpp's cmdStatusQuery() substitutes this
   // sentinel for the real mode byte whenever g_outOfWater is set
   // (_rmk_Diffuser_DEF.h's STATUS_MODE_OUT_OF_WATER, "synthetic mode value
@@ -290,53 +386,62 @@
   // this particular reply once that's happened, only "out of water" is.
   // DIF_MODE_LABEL[5] was silently falling through to modeText's own '?'
   // fallback since the array only ever had indices 0-4.
-  var DIF_STATUS_MODE_OUT_OF_WATER = 5;
-  function dash(v) { return v == null ? '—' : v; }
+  var DIF_STATUS_MODE_OUT_OF_WATER = 5;                                 // sentinel mode value meaning "out of water", not a real mode
+  /**
+   * Returns an em-dash for null values.
+   * @param {*} v - the value to check.
+   * @returns {*} '—' if v is null/undefined, otherwise v unchanged.
+   */
+  function dash(v) { return v == null ? '—' : v; }                    // simple null-coalescing display helper
 
+  /**
+   * Renders the hero status/action panel.
+   * @returns {void}
+   */
   function renderHero() {
-    var host = $('hero'); clear(host);
-    var columns = el('div', 'hero-columns');
+    var host = $('hero'); clear(host);                                 // start from an empty hero
+    var columns = el('div', 'hero-columns');                            // holds the left (status) and right (compiler) columns
 
-    var leftCol = el('div', 'hero-left');
-    var top = el('div', 'hero-top');
-    var topLeft = el('div', '');
-    topLeft.appendChild(el('div', 'hero-label', state.activeDevice.toUpperCase()));
-    var stats = el('div', 'hero-stats');
-    var actions = el('div', 'hero-actions');
+    var leftCol = el('div', 'hero-left');                               // status column
+    var top = el('div', 'hero-top');                                    // title/subtitle row
+    var topLeft = el('div', '');                                        // holds the device label + title + subtitle
+    topLeft.appendChild(el('div', 'hero-label', state.activeDevice.toUpperCase())); // device name label
+    var stats = el('div', 'hero-stats');                                // holds the stat tiles
+    var actions = el('div', 'hero-actions');                            // holds the action buttons
 
-    if (state.activeDevice === 'diffuser') {
-      var d = lastKnown.diffuser;
-      var modeText = d.mode == null ? 'no data yet'
-        : d.mode === DIF_STATUS_MODE_OUT_OF_WATER ? 'OUT OF WATER'
-        : ('M' + d.mode + ' · ' + (DIF_MODE_LABEL[d.mode] || '?'));
-      topLeft.appendChild(el('div', 'hero-title', modeText));
-      topLeft.appendChild(el('div', 'hero-sub', d.mode == null ? 'Press "Check status" to read the device' : (d.parfumMin ? ('Parfum running — ' + d.parfumMin + ' min left') : 'Parfum idle')));
-      [['Usage', d.usageMin != null ? d.usageMin + 'm' : '—'], ['Avg cycle', d.avgMin != null ? d.avgMin + 'm' : '—'],
-       ['Refills', d.refillCount != null ? d.refillCount + '/10' : '—'], ['Total', dash(d.totalRefills)]].forEach(function (s) {
-        var st = el('div', 'hero-stat'); st.appendChild(el('div', 'lab', s[0])); st.appendChild(el('div', 'val', String(s[1]))); stats.appendChild(st);
+    if (state.activeDevice === 'diffuser') {                            // Diffuser-specific hero content
+      var d = lastKnown.diffuser;                                       // diffuser's cached telemetry
+      var modeText = d.mode == null ? 'no data yet'                    // no data read yet
+        : d.mode === DIF_STATUS_MODE_OUT_OF_WATER ? 'OUT OF WATER'     // out-of-water sentinel
+        : ('M' + d.mode + ' · ' + (DIF_MODE_LABEL[d.mode] || '?'));    // normal mode display
+      topLeft.appendChild(el('div', 'hero-title', modeText));          // main title
+      topLeft.appendChild(el('div', 'hero-sub', d.mode == null ? 'Press "Check status" to read the device' : (d.parfumMin ? ('Parfum running — ' + d.parfumMin + ' min left') : 'Parfum idle'))); // subtitle
+      [['Usage', d.usageMin != null ? d.usageMin + 'm' : '—'], ['Avg cycle', d.avgMin != null ? d.avgMin + 'm' : '—'], // stat tiles: usage, avg cycle
+       ['Refills', d.refillCount != null ? d.refillCount + '/10' : '—'], ['Total', dash(d.totalRefills)]].forEach(function (s) { // stat tiles: refills, total
+        var st = el('div', 'hero-stat'); st.appendChild(el('div', 'lab', s[0])); st.appendChild(el('div', 'val', String(s[1]))); stats.appendChild(st); // build and append this stat tile
       });
-      addAction(actions, 'Check status', function () { fire(findSpec('DifStatus'), Proto.packDiffuserStatusQuery(0), {}); });
-      addAction(actions, 'Cancel parfum', function () { fire(findSpec('DifParfumCancel'), '', {}); });
-      addAction(actions, 'Shut down', function () { fire(findSpec('DifShutdown'), '', {}); });
-    } else {
-      var t = lastKnown.smarttv;
-      topLeft.appendChild(el('div', 'hero-title', t.tvOn == null ? 'no data yet' : (t.tvOn ? 'TV is on' : 'TV is off')));
-      topLeft.appendChild(el('div', 'hero-sub', t.tvOn == null ? 'Press "Connect" to read the device' :
+      addAction(actions, 'Check status', function () { fire(findSpec('DifStatus'), Proto.packDiffuserStatusQuery(0), {}); }); // status refresh action
+      addAction(actions, 'Cancel parfum', function () { fire(findSpec('DifParfumCancel'), '', {}); }); // cancel-parfum action
+      addAction(actions, 'Shut down', function () { fire(findSpec('DifShutdown'), '', {}); }); // shutdown action
+    } else {                                                            // SmartTV-specific hero content
+      var t = lastKnown.smarttv;                                        // smarttv's cached telemetry
+      topLeft.appendChild(el('div', 'hero-title', t.tvOn == null ? 'no data yet' : (t.tvOn ? 'TV is on' : 'TV is off'))); // main title
+      topLeft.appendChild(el('div', 'hero-sub', t.tvOn == null ? 'Press "Connect" to read the device' :          // subtitle
         ('Motion: ' + (MOTION_LABEL[t.motion] || t.motion) + ' · LEDs ' + (t.ledsOn == null ? '—' : (t.ledsOn ? 'on' : 'off')))));
-      [['Ambilight', t.udpraw == null ? '—' : (t.udpraw ? 'on' : 'off')],
+      [['Ambilight', t.udpraw == null ? '—' : (t.udpraw ? 'on' : 'off')],                                         // stat tiles: ambilight, ambient mode
        ['Ambient mode', t.ambient == null ? '—' : (AMBIENT_LABEL[t.ambient] || t.ambient)],
-       ['Diffuser', t.dif == null ? '—' : (DIF_SUMMARY_LABEL[t.dif] || t.dif)],
+       ['Diffuser', t.dif == null ? '—' : (DIF_SUMMARY_LABEL[t.dif] || t.dif)],                                    // stat tiles: diffuser, LEDs
        ['LEDs', t.ledsOn == null ? '—' : (t.ledsOn ? 'on' : 'off')]].forEach(function (s) {
-        var st = el('div', 'hero-stat'); st.appendChild(el('div', 'lab', s[0])); st.appendChild(el('div', 'val', String(s[1]))); stats.appendChild(st);
+        var st = el('div', 'hero-stat'); st.appendChild(el('div', 'lab', s[0])); st.appendChild(el('div', 'val', String(s[1]))); stats.appendChild(st); // build and append this stat tile
       });
-      addAction(actions, 'Connect (HELLO)', function () { fire(findSpec('Hello'), Proto.packHello(1), {}); });
-      addAction(actions, 'Toggle LEDs', function () { fire(findSpec('LedSetEnable'), '', {}); });
+      addAction(actions, 'Connect (HELLO)', function () { fire(findSpec('Hello'), Proto.packHello(1), {}); }); // handshake action
+      addAction(actions, 'Toggle LEDs', function () { fire(findSpec('LedSetEnable'), '', {}); }); // LED toggle action
     }
     top.appendChild(topLeft);
-    leftCol.appendChild(top); leftCol.appendChild(stats); leftCol.appendChild(actions);
+    leftCol.appendChild(top); leftCol.appendChild(stats); leftCol.appendChild(actions); // assemble the left column
 
-    columns.appendChild(leftCol);
-    columns.appendChild(buildHeroCompilerColumn(state.activeDevice));
+    columns.appendChild(leftCol);                                       // add the status column
+    columns.appendChild(buildHeroCompilerColumn(state.activeDevice));  // add the compiler column
     host.appendChild(columns);
   }
 
@@ -345,14 +450,19 @@
   // the values differ. "Last build" reflects THIS device's own last result
   // (lastBuildText), not whichever device a job happens to be running for
   // right now - see lastBuildText's own comment.
+  /**
+   * Builds hero's compiler status/controls column.
+   * @param {string} deviceKey - 'diffuser' or 'smarttv'.
+   * @returns {HTMLElement} the fully-built compiler column element.
+   */
   function buildHeroCompilerColumn(deviceKey) {
-    var info = COMPILER_INFO[deviceKey];
-    var col = el('div', 'hero-right');
-    col.appendChild(el('div', 'hero-label', 'COMPILER'));
-    col.appendChild(el('div', 'hero-title', info.sketch.split('/').pop()));
-    col.appendChild(el('div', 'hero-sub', info.fqbn + ' · ' + info.target));
-    var stats = el('div', 'hero-stats');
-    var st = el('div', 'hero-stat'); st.appendChild(el('div', 'lab', 'Last build')); st.appendChild(el('div', 'val', lastBuildText[deviceKey])); stats.appendChild(st);
+    var info = COMPILER_INFO[deviceKey];                                // this device's sketch/fqbn/target info
+    var col = el('div', 'hero-right');                                  // the compiler column itself
+    col.appendChild(el('div', 'hero-label', 'COMPILER'));               // section label
+    col.appendChild(el('div', 'hero-title', info.sketch.split('/').pop())); // sketch filename (basename only)
+    col.appendChild(el('div', 'hero-sub', info.fqbn + ' · ' + info.target)); // board + upload target
+    var stats = el('div', 'hero-stats');                                // holds the "Last build" stat tile
+    var st = el('div', 'hero-stat'); st.appendChild(el('div', 'lab', 'Last build')); st.appendChild(el('div', 'val', lastBuildText[deviceKey])); stats.appendChild(st); // build and append the tile
     col.appendChild(stats);
 
     // Compile/Stop is one toggling slot; Flash is a second, separate one -
@@ -365,29 +475,29 @@
     // _begin_operation()'s single flash_btn.state(['disabled']) that
     // doesn't get lifted until the whole thing (compile AND, for Flash,
     // the upload after it) is over.
-    var actions = el('div', 'hero-actions');
-    var canStopNow = compilerState.phase === 'compile' || compilerState.phase === 'core_install';
-    if (compilerState.running && canStopNow) {
-      if (compilerState.stopping) {
-        var stoppingBtn = el('button', 'stop', 'Stopping…');
+    var actions = el('div', 'hero-actions');                            // holds Compile/Stop and Flash
+    var canStopNow = compilerState.phase === 'compile' || compilerState.phase === 'core_install'; // Stop only applies during these phases
+    if (compilerState.running && canStopNow) {                          // a stoppable phase is currently running
+      if (compilerState.stopping) {                                     // a Stop click is already in flight
+        var stoppingBtn = el('button', 'stop', 'Stopping…');           // disabled placeholder button
         stoppingBtn.disabled = true;
         actions.appendChild(stoppingBtn);
-      } else {
+      } else {                                                          // not yet stopping - offer the real Stop button
         addAction(actions, 'Stop', stopCompiler, 'stop');
       }
-    } else {
+    } else {                                                            // no stoppable phase running - show Compile instead
       var compileBtn = addAction(actions, 'Compile', function () { startCompiler('compile'); });
       // Busy but not in a stoppable phase - e.g. a Flash's own upload
       // sub-phase, where interrupting isn't offered at all (see this
       // block's own comment on why). Disabled rather than a silent no-op.
-      if (compilerState.running) compileBtn.disabled = true;
+      if (compilerState.running) compileBtn.disabled = true;           // disable rather than silently no-op while busy elsewhere
     }
-    var flashBtn = addAction(actions, 'Flash', function () { startCompiler('flash'); });
-    if (compilerState.running) flashBtn.disabled = true;
+    var flashBtn = addAction(actions, 'Flash', function () { startCompiler('flash'); }); // Flash is always its own separate button
+    if (compilerState.running) flashBtn.disabled = true;                // disabled for the whole duration of any running job
     col.appendChild(actions);
 
-    var progress = el('div', 'hero-progress' + (compilerState.running ? ' on' : ''));
-    var fill = el('div', 'hero-progress-fill');
+    var progress = el('div', 'hero-progress' + (compilerState.running ? ' on' : '')); // progress bar, only "on" while a job is running
+    var fill = el('div', 'hero-progress-fill');                         // the actual fill element
     fill.id = 'hero-progress-fill';   // pollCompiler() updates this element directly - see its own comment on why
     // WiFi OTA reports a real percentage (espota.py -r); compile/serial
     // flash get a continuously-updating elapsed-time ESTIMATE instead (see
@@ -396,11 +506,11 @@
     // the indeterminate CSS sweep (.hero-progress-fill's own default
     // animation), which is only still used for the brief gap before the
     // first heartbeat lands.
-    if (compilerState.progress !== -1) { addClass(fill, 'determinate'); fill.style.width = compilerState.progress + '%'; }
+    if (compilerState.progress !== -1) { addClass(fill, 'determinate'); fill.style.width = compilerState.progress + '%'; } // show a real width once a percentage is known
     progress.appendChild(fill);
     col.appendChild(progress);
 
-    return col;
+    return col;                                                         // hand back the fully-built compiler column
   }
 
   // op-endpoint driven now (see net.js's opCompile/opFlash/opStop/opOutput)
@@ -451,19 +561,28 @@
   // instead (Net.opStatusFromFile(), see its own comment) - the same COM
   // mechanism the old pre-relay udp_send.ps1/tcp_send.ps1 path already
   // proved reliable from inside a timer, for as long as this tool existed.
+  /**
+   * Interval tick driving compiler/monitor polling.
+   * @returns {void}
+   */
   function compilerPollTick() {
-    if (compilerState.running) pollCompiler();
-    pollMonitor();
+    if (compilerState.running) pollCompiler();                          // only poll the compiler status while a job is actually running
+    pollMonitor();                                                       // always poll monitor status - a flash can drop/restore it silently
   }
+  /**
+   * Starts a compile or flash job via relay.
+   * @param {string} kind - 'compile' or 'flash'.
+   * @returns {void}
+   */
   function startCompiler(kind) {
     if (compilerState.running) return;   // guard a double-click while the start request is in flight
-    var device = state.activeDevice;
-    Net.debugLog('startCompiler: kind=' + kind + ' device=' + device);
-    var startFn = kind === 'compile' ? Net.opCompile : Net.opFlash;
+    var device = state.activeDevice;                                    // which device to build for
+    Net.debugLog('startCompiler: kind=' + kind + ' device=' + device); // trace the attempt
+    var startFn = kind === 'compile' ? Net.opCompile : Net.opFlash;    // pick the right relay endpoint
     startFn(device, function (result) {
-      if (!result || !result.ok) {
-        var msg = (result && result.message) || ('Could not start ' + kind + ' - relay unavailable.');
-        if (result && /already running/i.test(result.message) && !compilerState.running) {
+      if (!result || !result.ok) {                                      // the start request itself failed
+        var msg = (result && result.message) || ('Could not start ' + kind + ' - relay unavailable.'); // best available failure message
+        if (result && /already running/i.test(result.message) && !compilerState.running) { // the relay thinks a job is active that we don't know about
           // The relay thinks a job is active that this client doesn't know
           // about - most likely a Stop's race (see this section's own
           // comment) left an earlier job genuinely still running after
@@ -471,37 +590,41 @@
           // a guess - the relay doesn't say which - but /op/output's own
           // lines make clear soon enough what's actually happening)
           // instead of just erroring and leaving Compile/Flash both dead.
-          appendCompilerLine('info', 'A job is already running on the relay - resuming...');
-          compilerState.running = kind;
+          appendCompilerLine('info', 'A job is already running on the relay - resuming...'); // tell the user what's happening
+          compilerState.running = kind;                                  // adopt the (guessed) kind as running
           compilerState.phase = null;   // unknown until the next poll - corrects itself within 300ms
-          compilerState.device = device;
-          compilerState.progress = -1;
+          compilerState.device = device;                                 // adopt the device
+          compilerState.progress = -1;                                   // no percentage known yet
           renderHero();   // compilerPollTick() (already running, see boot()) picks up polling on its next tick
-          return;
+          return;                                                        // done - polling takes over from here
         }
-        appendCompilerLine('err', msg);
-        return;
+        appendCompilerLine('err', msg);                                  // a genuine failure - report it
+        return;                                                          // nothing more to do
       }
-      compilerState.running = kind;
+      compilerState.running = kind;                                     // the job genuinely started
       // Both Compile and Flash start with a compile phase (see
       // ledstools_console.py's _compile_then_flash_serial/_ota()) - set
       // optimistically so Stop is offered immediately rather than waiting
       // ~300ms for the first poll to confirm what's already certain.
-      compilerState.phase = 'compile';
-      compilerState.device = device;
-      compilerState.progress = -1;
-      compilerState.sinceSeq = 0;
-      appendCompilerLine('info', (kind === 'compile' ? 'Compile' : 'Flash') + ' started for ' + Engine.devices[device].name + '...');
+      compilerState.phase = 'compile';                                   // optimistic initial phase
+      compilerState.device = device;                                     // record which device this job targets
+      compilerState.progress = -1;                                       // no percentage known yet
+      compilerState.sinceSeq = 0;                                        // fresh job - restart the output-line cursor
+      appendCompilerLine('info', (kind === 'compile' ? 'Compile' : 'Flash') + ' started for ' + Engine.devices[device].name + '...'); // announce the start
       renderHero();   // compilerPollTick() (already running, see boot()) picks up polling on its next tick
     });
   }
+  /**
+   * Requests stop of the running compiler job.
+   * @returns {void}
+   */
   function stopCompiler() {
-    if (compilerState.stopping) return;
-    compilerState.stopping = true;
-    Net.debugLog('stopCompiler: requesting stop');
+    if (compilerState.stopping) return;                                 // already stopping - ignore a repeat click
+    compilerState.stopping = true;                                      // mark the stop as in flight
+    Net.debugLog('stopCompiler: requesting stop');                     // trace the attempt
     renderHero();   // button becomes the disabled "Stopping…" state
     Net.opStop(function (result) {
-      appendCompilerLine('info', (result && result.message) || 'Stop requested.');
+      appendCompilerLine('info', (result && result.message) || 'Stop requested.'); // report whatever the relay said
       // Deliberately not reverting anything else here - see this
       // section's own comment on why only /op/output's running:false is
       // trusted to mean the job is actually over. The poll loop (already
@@ -516,14 +639,18 @@
   // not the XHR-based Net.opOutput() net.js still keeps around for direct,
   // click-triggered use. See net.js's own comment on opStatusFromFile()
   // for why: this is the fix for the actual bug, confirmed live.
+  /**
+   * Polls compiler status file and updates UI.
+   * @returns {void}
+   */
   function pollCompiler() {
-    var result = Net.opStatusFromFile();
+    var result = Net.opStatusFromFile();                                // read the relay's current on-disk compiler status
     if (!result) return;   // relay hasn't written a status yet, or compilerPollTick()'s next tick just tries again
     // The file has every line ever produced (it has nowhere to take a
     // "since" request parameter the way GET /op/output's query string
     // does) - filter locally against sinceSeq instead, same idea.
-    var newLines = result.lines.filter(function (l) { return l.seq > compilerState.sinceSeq; });
-    if (newLines.length) compilerState.sinceSeq = newLines[newLines.length - 1].seq;
+    var newLines = result.lines.filter(function (l) { return l.seq > compilerState.sinceSeq; }); // only lines newer than our cursor
+    if (newLines.length) compilerState.sinceSeq = newLines[newLines.length - 1].seq; // advance the cursor past whatever we just saw
     // Only re-render on an ACTUAL phase change (e.g. compile -> flash,
     // once a Flash's compile sub-phase hands off to the real upload) -
     // that's the one thing about mid-run polling that needs a real
@@ -543,43 +670,58 @@
     // of fast job. Keep the last KNOWN phase until a real one replaces
     // it; finishCompilerJob() is still what clears it for good once the
     // job is confirmed over.
-    var phaseChanged = false;
-    if (result.phase && result.phase !== compilerState.phase) {
+    var phaseChanged = false;                                           // whether a real phase transition happened this poll
+    if (result.phase && result.phase !== compilerState.phase) {        // a genuine, non-null phase reading that actually differs
       phaseChanged = true;
-      compilerState.phase = result.phase;
+      compilerState.phase = result.phase;                               // adopt the new phase
     }
-    if (result.progress !== -1) {
-      compilerState.progress = result.progress;
-      var fill = $('hero-progress-fill');
-      if (fill) { addClass(fill, 'determinate'); fill.style.width = result.progress + '%'; }
+    if (result.progress !== -1) {                                       // a real percentage is now known
+      compilerState.progress = result.progress;                         // adopt it
+      var fill = $('hero-progress-fill');                                // the progress bar's fill element, if the hero is currently showing one
+      if (fill) { addClass(fill, 'determinate'); fill.style.width = result.progress + '%'; } // update it directly, without a full re-render
     }
-    newLines.forEach(function (line) { appendCompilerLine(line.kind, line.message); });
+    newLines.forEach(function (line) { appendCompilerLine(line.kind, line.message); }); // append every new output line
 
-    if (!result.running && compilerState.running) {
-      finishCompilerJob(result.device || compilerState.device, result.final ? (result.final.ok ? 'OK' : 'Failed') : 'Stopped');
-      return;
+    if (!result.running && compilerState.running) {                    // the relay confirms the job is genuinely over
+      finishCompilerJob(result.device || compilerState.device, result.final ? (result.final.ok ? 'OK' : 'Failed') : 'Stopped'); // revert to idle with the final label
+      return;                                                           // nothing more to do this tick
     }
-    if (phaseChanged) renderHero();
+    if (phaseChanged) renderHero();                                     // only re-render for a real phase transition
   }
   // The one place compilerState actually reverts to idle - see this
   // section's own comment on why pollCompiler() (the only caller that
   // matters) and nothing else drives this. Setting running back to null
   // is what stops compilerPollTick()'s always-on interval from calling
   // pollCompiler() again - no timer of its own to tear down here.
+  /**
+   * Reverts compiler state to idle.
+   * @param {string} deviceKey - which device the finished job was for.
+   * @param {string} label - the final status label ('OK'/'Failed'/'Stopped').
+   * @returns {void}
+   */
   function finishCompilerJob(deviceKey, label) {
-    Net.debugLog('finishCompilerJob: device=' + deviceKey + ' label=' + label);
-    if (deviceKey) lastBuildText[deviceKey] = label + ' · ' + hhmmss();
-    compilerState.running = null;
-    compilerState.phase = null;
-    compilerState.stopping = false;
-    compilerState.device = null;
-    compilerState.progress = -1;
-    renderHero();
+    Net.debugLog('finishCompilerJob: device=' + deviceKey + ' label=' + label); // trace the completion
+    if (deviceKey) lastBuildText[deviceKey] = label + ' · ' + hhmmss(); // record this device's "Last build" summary
+    compilerState.running = null;                                       // no job running anymore
+    compilerState.phase = null;                                         // no phase either
+    compilerState.stopping = false;                                     // clear any pending stop flag
+    compilerState.device = null;                                        // clear the target device
+    compilerState.progress = -1;                                        // no percentage known
+    renderHero();                                                        // rebuild the hero to reflect idle state
   }
-  function pad2(n) { return n < 10 ? '0' + n : String(n); }
+  /**
+   * Zero-pads a number to 2 digits.
+   * @param {number} n - the value to pad.
+   * @returns {string} the zero-padded 2-character string.
+   */
+  function pad2(n) { return n < 10 ? '0' + n : String(n); }             // left-pad a single digit with a zero
+  /**
+   * Formats current time as HH:MM:SS.
+   * @returns {string} the current local time, formatted.
+   */
   function hhmmss() {
-    var d = new Date();
-    return pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
+    var d = new Date();                                                 // current local time
+    return pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds()); // zero-padded HH:MM:SS
   }
   // Dual home: the dashboard console (see renderDashboardConsole()'s own
   // comment on why that one's scoped to compiler/serial-telnet, not the
@@ -594,42 +736,57 @@
   // same [TAG] + highlightTokens() treatment as appendMonitorLine(), so a
   // percentage/byte count/error word reads as itself instead of one flat
   // gray line.
+  /**
+   * Appends a compiler output line to console.
+   * @param {string} kind - 'info', 'ok', or 'err'.
+   * @param {string} message - the line's text.
+   * @returns {void}
+   */
   function appendCompilerLine(kind, message) {
-    var host = $('dashboard-console');
-    if (host.firstChild && hasClass(host.firstChild, 'result-empty')) clear(host);
-    var ts = hhmmss();
-    if (kind === 'info') {
-      var stick = isNearBottom(host);
-      var row = el('div', 'log-line');
-      row.appendChild(el('span', 'log-ts', ts));
-      row.appendChild(el('span', 'mon-tag build', '[BUILD] '));
-      appendHighlighted(row, message);
+    var host = $('dashboard-console');                                  // the live console element
+    if (host.firstChild && hasClass(host.firstChild, 'result-empty')) clear(host); // clear the placeholder empty-state on first real line
+    var ts = hhmmss();                                                  // timestamp for this line
+    if (kind === 'info') {                                               // ordinary build/flash chatter - gets token highlighting
+      var stick = isNearBottom(host);                                   // was the view already scrolled to the bottom?
+      var row = el('div', 'log-line');                                  // this line's row
+      row.appendChild(el('span', 'log-ts', ts));                       // timestamp span
+      row.appendChild(el('span', 'mon-tag build', '[BUILD] '));        // source tag
+      appendHighlighted(row, message);                                  // token-highlighted message text
       host.appendChild(row);
-      if (stick) host.scrollTop = host.scrollHeight;
-      recordActivityLine({ ts: ts, tag: 'BUILD', cls: 'recv', text: message });
-    } else {
-      var cls = kind === 'ok' ? 'send' : 'err';
-      var line = { ts: ts, tag: 'BUILD', cls: cls, text: message };
-      appendLogLineTo(host, line);
-      recordActivityLine(line);
+      if (stick) host.scrollTop = host.scrollHeight;                   // keep pinned to the bottom if it already was
+      recordActivityLine({ ts: ts, tag: 'BUILD', cls: 'recv', text: message }); // mirror into the Activity panel/badge
+    } else {                                                             // 'ok'/'err' - a job's own final outcome, whole-line coloured
+      var cls = kind === 'ok' ? 'send' : 'err';                        // green for success, red for failure
+      var line = { ts: ts, tag: 'BUILD', cls: cls, text: message };    // structured line object
+      appendLogLineTo(host, line);                                      // append via the shared plain-line renderer
+      recordActivityLine(line);                                         // mirror into the Activity panel/badge
     }
   }
-  function monitorButtonEl(kind) { return kind === 'telnet' ? $('monitor-telnet-btn') : $('monitor-serial-btn'); }
+  /**
+   * Returns serial/telnet monitor button element.
+   * @param {string} kind - 'serial' or 'telnet'.
+   * @returns {HTMLElement} the corresponding button.
+   */
+  function monitorButtonEl(kind) { return kind === 'telnet' ? $('monitor-telnet-btn') : $('monitor-serial-btn'); } // pick the right button by kind
+  /**
+   * Renders monitor connect/disconnect button states.
+   * @returns {void}
+   */
   function renderMonitorButtons() {
-    ['serial', 'telnet'].forEach(function (kind) {
-      var btn = monitorButtonEl(kind);
-      var st = monitorState[kind];
-      var label = kind === 'telnet' ? 'Telnet' : 'Serial';
-      removeClass(btn, 'on');
-      if (st.connecting) {
-        btn.textContent = label + '…';
-        btn.disabled = true;
-      } else if (st.connected) {
-        btn.textContent = 'Disconnect ' + label;
+    ['serial', 'telnet'].forEach(function (kind) {                      // update both buttons the same way
+      var btn = monitorButtonEl(kind);                                  // this kind's button
+      var st = monitorState[kind];                                       // this kind's connection state
+      var label = kind === 'telnet' ? 'Telnet' : 'Serial';             // human-readable label
+      removeClass(btn, 'on');                                           // start from the neutral state, then re-apply below if needed
+      if (st.connecting) {                                               // a click is currently in flight
+        btn.textContent = label + '…';                                 // show a pending ellipsis
+        btn.disabled = true;                                             // prevent a double-click while in flight
+      } else if (st.connected) {                                         // currently connected
+        btn.textContent = 'Disconnect ' + label;                        // offer to disconnect
         btn.disabled = false;
-        addClass(btn, 'on');
-      } else {
-        btn.textContent = 'Connect ' + label;
+        addClass(btn, 'on');                                             // highlight as active
+      } else {                                                           // currently disconnected
+        btn.textContent = 'Connect ' + label;                           // offer to connect
         btn.disabled = false;
       }
     });
@@ -642,23 +799,28 @@
   // state settled - pollMonitor() picks up the real state within one 300ms
   // tick either way, including the case where suspend_for_flash() drops
   // this same connection again moments later.
+  /**
+   * Connects/disconnects a live monitor.
+   * @param {string} kind - 'serial' or 'telnet'.
+   * @returns {void}
+   */
   function toggleMonitor(kind) {
-    var st = monitorState[kind];
-    if (st.connecting) return;
-    st.connecting = true;
-    renderMonitorButtons();
-    if (st.connected) {
+    var st = monitorState[kind];                                        // this kind's connection state
+    if (st.connecting) return;                                          // ignore a click while one is already in flight
+    st.connecting = true;                                               // mark the request as in flight
+    renderMonitorButtons();                                              // reflect the pending state immediately
+    if (st.connected) {                                                  // currently connected - request a disconnect
       Net.monitorDisconnect(kind, function (result) {
-        st.connecting = false;
-        appendMonitorLine(kind, (result && result.message) || 'Disconnect failed.');
-        renderMonitorButtons();
+        st.connecting = false;                                           // request has resolved either way
+        appendMonitorLine(kind, (result && result.message) || 'Disconnect failed.'); // report the outcome
+        renderMonitorButtons();                                          // reflect the resolved state (pollMonitor() confirms the real one)
       });
-    } else {
+    } else {                                                              // currently disconnected - request a connect
       Net.monitorConnect(kind, function (result) {
-        st.connecting = false;
-        if (result && result.ok) { st.connected = true; st.sinceSeq = 0; }
-        appendMonitorLine(kind, (result && result.message) || 'Connect failed.');
-        renderMonitorButtons();
+        st.connecting = false;                                           // request has resolved either way
+        if (result && result.ok) { st.connected = true; st.sinceSeq = 0; } // optimistically adopt success, resetting the line cursor
+        appendMonitorLine(kind, (result && result.message) || 'Connect failed.'); // report the outcome
+        renderMonitorButtons();                                          // reflect the resolved state (pollMonitor() confirms the real one)
       });
     }
   }
@@ -668,19 +830,23 @@
   // side (see MonitorManager.suspend_for_flash()/resume_after_flash()), so
   // this is what notices either half of that without the user having
   // touched a button at all.
+  /**
+   * Polls monitor status file and updates UI.
+   * @returns {void}
+   */
   function pollMonitor() {
-    var result = Net.monitorStatusFromFile();
-    if (!result) return;
-    ['serial', 'telnet'].forEach(function (kind) {
-      var data = result[kind];
-      var st = monitorState[kind];
+    var result = Net.monitorStatusFromFile();                           // read the relay's current on-disk monitor status
+    if (!result) return;                                                 // nothing written yet - try again next tick
+    ['serial', 'telnet'].forEach(function (kind) {                       // process both transports the same way
+      var data = result[kind];                                          // this kind's decoded status block
+      var st = monitorState[kind];                                       // this kind's local state
       if (data.connected && !st.connected) st.sinceSeq = 0;   // fresh connection - relay's own seq restarts from 1 too
-      var newLines = data.lines.filter(function (l) { return l.seq > st.sinceSeq; });
-      if (newLines.length) st.sinceSeq = newLines[newLines.length - 1].seq;
-      newLines.forEach(function (line) { appendMonitorLine(kind, line.message); });
-      if (data.connected !== st.connected && !st.connecting) {
-        st.connected = data.connected;
-        renderMonitorButtons();
+      var newLines = data.lines.filter(function (l) { return l.seq > st.sinceSeq; }); // only lines newer than our cursor
+      if (newLines.length) st.sinceSeq = newLines[newLines.length - 1].seq; // advance the cursor past whatever we just saw
+      newLines.forEach(function (line) { appendMonitorLine(kind, line.message); }); // append every new line
+      if (data.connected !== st.connected && !st.connecting) {          // the relay's connection state changed, and we're not mid-click ourselves
+        st.connected = data.connected;                                  // adopt the real state
+        renderMonitorButtons();                                          // reflect it
       }
     });
   }
@@ -695,7 +861,7 @@
   // _rmk_Diffuser's Log.cpp/Strip.cpp/_rmk_Diffuser_DEF.h - both boards'
   // on/off wording is inconsistent case (some "ON", some "on"), hence the
   // case-insensitive 'i' flag on those).
-  var HIGHLIGHT_PATTERNS = [
+  var HIGHLIGHT_PATTERNS = [                                             // ordered list of {re, flags, style} token patterns, most specific first
     // IPv4 address, e.g. "192.168.1.202"
     { re: '\\b\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\b', flags: 'g', style: function (m) { return { cls: 'tok-ip' }; } },
     // "#RRGGBB" hex color (Diffuser's Log.cpp/Strip.cpp dumps, e.g. "dual ->
@@ -704,9 +870,9 @@
     // "[r,g,b]" bracketed triplet (AppLink.cpp's DiagLed dump / MOTION_SetColor)
     { re: '\\[\\s*(\\d{1,3})\\s*,\\s*(\\d{1,3})\\s*,\\s*(\\d{1,3})\\s*\\]', flags: 'g',
       style: function (m) {
-        var r = parseInt(m[1], 10), g = parseInt(m[2], 10), b = parseInt(m[3], 10);
-        if (r > 255 || g > 255 || b > 255) return null;
-        return { color: 'rgb(' + r + ',' + g + ',' + b + ')' };
+        var r = parseInt(m[1], 10), g = parseInt(m[2], 10), b = parseInt(m[3], 10); // parse each channel
+        if (r > 255 || g > 255 || b > 255) return null;                 // implausible values - not actually a colour triplet, don't style it
+        return { color: 'rgb(' + r + ',' + g + ',' + b + ')' };        // style with the parsed colour
       } },
     // "r=[N(N)] g=[N(N)] b=[N(N)]" per-channel trace (Led.cpp) - commanded value first
     { re: 'r=\\[(\\d{1,3})(?:\\(\\d{1,3}\\))?\\]\\s*g=\\[(\\d{1,3})(?:\\(\\d{1,3}\\))?\\]\\s*b=\\[(\\d{1,3})(?:\\(\\d{1,3}\\))?\\]', flags: 'gi',
@@ -738,39 +904,56 @@
     // real firmware log lines before this shipped.
     { re: '\\b\\d+(\\.\\d+)?', flags: 'g', style: function () { return { cls: 'tok-num' }; } }
   ];
+  /**
+   * Splits text segments by a highlight pattern.
+   * @param {Array} segments - current {text, cls?, color?} segments.
+   * @param {Object} pattern - one entry from HIGHLIGHT_PATTERNS.
+   * @returns {Array} the updated segment list, with this pattern's matches split out and styled.
+   */
   function splitHighlight(segments, pattern) {
-    var out = [];
+    var out = [];                                                       // the updated segment list being built
     segments.forEach(function (seg) {
       if (seg.cls || seg.color) { out.push(seg); return; }   // already claimed by an earlier, more specific pattern
-      var text = seg.text;
-      var rx = new RegExp(pattern.re, pattern.flags);
-      var last = 0, m;
-      while ((m = rx.exec(text))) {
-        var styled = pattern.style(m);
-        if (styled) {
-          if (m.index > last) out.push({ text: text.slice(last, m.index) });
-          styled.text = m[0];
-          out.push(styled);
-          last = m.index + m[0].length;
+      var text = seg.text;                                              // this (still-unclaimed) segment's raw text
+      var rx = new RegExp(pattern.re, pattern.flags);                  // fresh regex instance (regexes with 'g' carry state, so build one per call)
+      var last = 0, m;                                                   // position after the last match, and the current match
+      while ((m = rx.exec(text))) {                                      // walk every match of this pattern in the segment
+        var styled = pattern.style(m);                                   // let the pattern decide how (or whether) to style this match
+        if (styled) {                                                     // the pattern accepted this match
+          if (m.index > last) out.push({ text: text.slice(last, m.index) }); // unclaimed text before this match
+          styled.text = m[0];                                             // attach the matched text to the styled segment
+          out.push(styled);                                               // record the styled segment
+          last = m.index + m[0].length;                                  // advance past this match
         }
         if (m[0].length === 0) rx.lastIndex++;   // defensive - none of the patterns above can actually zero-match
       }
-      if (last < text.length) out.push({ text: text.slice(last) });
-      else if (last === 0 && text.length === 0) out.push({ text: '' });
+      if (last < text.length) out.push({ text: text.slice(last) });     // trailing unclaimed text after the last match
+      else if (last === 0 && text.length === 0) out.push({ text: '' }); // preserve a genuinely empty segment
     });
-    return out;
+    return out;                                                         // hand back the updated segment list
   }
+  /**
+   * Applies all highlight patterns to text.
+   * @param {string} text - the raw line text.
+   * @returns {Array} the final list of {text, cls?, color?} segments.
+   */
   function highlightTokens(text) {
-    var segments = [{ text: text }];
-    HIGHLIGHT_PATTERNS.forEach(function (p) { segments = splitHighlight(segments, p); });
-    return segments;
+    var segments = [{ text: text }];                                    // start as one unclaimed segment covering the whole text
+    HIGHLIGHT_PATTERNS.forEach(function (p) { segments = splitHighlight(segments, p); }); // apply each pattern in order, most specific first
+    return segments;                                                    // hand back the fully-split, styled segment list
   }
+  /**
+   * Appends syntax-highlighted text spans.
+   * @param {HTMLElement} host - where to append the spans.
+   * @param {string} text - the raw line text to highlight.
+   * @returns {void}
+   */
   function appendHighlighted(host, text) {
-    highlightTokens(text).forEach(function (seg) {
-      if (!seg.text) return;
-      if (seg.cls) { host.appendChild(el('span', seg.cls, seg.text)); }
-      else if (seg.color) { var span = el('span', 'tok-color', seg.text); span.style.color = seg.color; host.appendChild(span); }
-      else { host.appendChild(document.createTextNode(seg.text)); }
+    highlightTokens(text).forEach(function (seg) {                      // walk every highlighted segment
+      if (!seg.text) return;                                             // skip genuinely empty segments
+      if (seg.cls) { host.appendChild(el('span', seg.cls, seg.text)); } // a class-styled token
+      else if (seg.color) { var span = el('span', 'tok-color', seg.text); span.style.color = seg.color; host.appendChild(span); } // a colour-styled token
+      else { host.appendChild(document.createTextNode(seg.text)); }    // plain, unstyled text
     });
   }
   // Only the [TAG] itself carries the source color (orange/cyan, same as
@@ -781,120 +964,166 @@
   // old whole-line tint (.log-line.serial/.telnet in app.css) - that view
   // is a compact history, not meant to be read token-by-token the way the
   // live console is.
+  /**
+   * Appends a live monitor line to console.
+   * @param {string} kind - 'serial' or 'telnet'.
+   * @param {string} message - the line's text.
+   * @returns {void}
+   */
   function appendMonitorLine(kind, message) {
-    var host = $('dashboard-console');
-    if (host.firstChild && hasClass(host.firstChild, 'result-empty')) clear(host);
-    var stick = isNearBottom(host);
-    var ts = hhmmss();
-    var row = el('div', 'log-line');
-    row.appendChild(el('span', 'log-ts', ts));
-    row.appendChild(el('span', 'mon-tag ' + kind, '[' + (kind === 'telnet' ? 'TELNET' : 'SERIAL') + '] '));
-    appendHighlighted(row, message);
+    var host = $('dashboard-console');                                  // the live console element
+    if (host.firstChild && hasClass(host.firstChild, 'result-empty')) clear(host); // clear the placeholder empty-state on first real line
+    var stick = isNearBottom(host);                                     // was the view already scrolled to the bottom?
+    var ts = hhmmss();                                                  // timestamp for this line
+    var row = el('div', 'log-line');                                    // this line's row
+    row.appendChild(el('span', 'log-ts', ts));                         // timestamp span
+    row.appendChild(el('span', 'mon-tag ' + kind, '[' + (kind === 'telnet' ? 'TELNET' : 'SERIAL') + '] ')); // source tag, coloured by kind
+    appendHighlighted(row, message);                                    // token-highlighted message text
     host.appendChild(row);
-    if (stick) host.scrollTop = host.scrollHeight;
-    recordActivityLine({ ts: ts, tag: kind === 'telnet' ? 'TELNET' : 'SERIAL', cls: kind, text: message });
+    if (stick) host.scrollTop = host.scrollHeight;                     // keep pinned to the bottom if it already was
+    recordActivityLine({ ts: ts, tag: kind === 'telnet' ? 'TELNET' : 'SERIAL', cls: kind, text: message }); // mirror into the Activity panel/badge
   }
-  function addAction(container, label, fn, cls) { var b = el('button', cls || '', label); b.addEventListener('click', fn); container.appendChild(b); return b; }
-  function findSpec(id) { var t = COMMAND_TABLES[state.activeDevice]; for (var i = 0; i < t.length; i++) if (t[i].id === id) return t[i]; return null; }
+  /**
+   * Creates and appends an action button.
+   * @param {HTMLElement} container - where to append the button.
+   * @param {string} label - the button's text.
+   * @param {Function} fn - the click handler.
+   * @param {string} [cls] - optional extra CSS class.
+   * @returns {HTMLElement} the created button.
+   */
+  function addAction(container, label, fn, cls) { var b = el('button', cls || '', label); b.addEventListener('click', fn); container.appendChild(b); return b; } // build, wire, append, return
+  /**
+   * Looks up a command spec by id in active device's table.
+   * @param {string} id - the spec's id.
+   * @returns {Object|null} the matching spec, or null if not found.
+   */
+  function findSpec(id) { var t = COMMAND_TABLES[state.activeDevice]; for (var i = 0; i < t.length; i++) if (t[i].id === id) return t[i]; return null; } // linear search by id
+  /**
+   * Sends a command spec and absorbs the result.
+   * @param {Object} spec - the command spec to send.
+   * @param {string} payload - the payload byte-string to send.
+   * @param {Object} vals - the raw form values used to build the payload.
+   * @returns {void}
+   */
   function fire(spec, payload, vals) {
     if (!spec) return;
-    if (spec.confirm && !window.confirm(spec.confirm)) return;
-    var dk = state.activeDevice;
+    if (spec.confirm && !window.confirm(spec.confirm)) return;         // confirm destructive/impactful commands before sending
+    var dk = state.activeDevice;                                        // which device to send to
     Engine.send(dk, spec, payload, vals, function (result) {
-      absorbEntries(dk, result.entries || []);
-      renderHero();
+      absorbEntries(dk, result.entries || []);                          // fold any status telemetry into lastKnown
+      renderHero();                                                      // reflect the (possibly) updated state
     });
   }
 
   /* -------------------------------------------------------- quick test row */
+  /**
+   * Renders quick-test-mode button row.
+   * @returns {void}
+   */
   function renderQuickTestRow() {
-    var host = $('quicktest-row'); clear(host);
-    var specs = COMMAND_TABLES[state.activeDevice].filter(function (s) { return s.section.toLowerCase().indexOf('test mode') !== -1; });
-    var any = false;
+    var host = $('quicktest-row'); clear(host);                        // start from an empty row
+    var specs = COMMAND_TABLES[state.activeDevice].filter(function (s) { return s.section.toLowerCase().indexOf('test mode') !== -1; }); // only test-mode commands
+    var any = false;                                                    // whether any button was actually rendered
     specs.forEach(function (spec) {
-      var options = spec.direct_buttons ? spec.direct_buttons :
-        (spec.params && spec.params.length === 1 && spec.params[0].type === 'enum' ?
+      var options = spec.direct_buttons ? spec.direct_buttons :        // pre-built direct-button options, if any
+        (spec.params && spec.params.length === 1 && spec.params[0].type === 'enum' ? // or synthesize one button per enum option for a single-enum-param spec
           spec.params[0].options.map(function (opt) { var v = {}; v[spec.params[0].key] = opt[0]; return [spec.build(v), opt[1]]; }) : null);
-      if (!options) return;
+      if (!options) return;                                             // this spec doesn't fit the quick-button shape - skip it
       options.forEach(function (opt) {
-        any = true;
-        var b = el('button', '', spec.label.replace(/[^A-Za-z0-9_]/g, '').slice(0, 18) + ' ' + opt[1]);
-        b.addEventListener('click', function () { fire(spec, opt[0], {}); });
+        any = true;                                                      // at least one button was rendered
+        var b = el('button', '', spec.label.replace(/[^A-Za-z0-9_]/g, '').slice(0, 18) + ' ' + opt[1]); // compact label: sanitised opcode name + option label
+        b.addEventListener('click', function () { fire(spec, opt[0], {}); }); // fire this option's payload directly
         host.appendChild(b);
       });
     });
-    if (any) removeClass($('quicktest-fab'), 'hidden'); else { addClass($('quicktest-fab'), 'hidden'); closeQuickCommands(); }
+    if (any) removeClass($('quicktest-fab'), 'hidden'); else { addClass($('quicktest-fab'), 'hidden'); closeQuickCommands(); } // hide the FAB entirely if this device has no test-mode commands
   }
 
   /* -------------------------------------------------------------- tiles */
+  /**
+   * Renders category tile grid.
+   * @returns {void}
+   */
   function renderTileGrid() {
-    var host = $('tile-grid'); clear(host);
-    var list = COMMAND_TABLES[state.activeDevice];
-    var bySection = {}, order = [];
+    var host = $('tile-grid'); clear(host);                            // start from an empty grid
+    var list = COMMAND_TABLES[state.activeDevice];                     // this device's full command list
+    var bySection = {}, order = [];                                     // group specs by section, preserving first-seen order
     list.forEach(function (spec) {
-      if (spec.section.toLowerCase().indexOf('test mode') !== -1) return;
+      if (spec.section.toLowerCase().indexOf('test mode') !== -1) return; // test-mode commands live in the quick-test row instead
       if (spec.id === 'DebugFlagsQuery') return;   // internal-only - fired directly by openDebugFlagsSheet(), not its own tile
-      if (!bySection[spec.section]) { bySection[spec.section] = []; order.push(spec.section); }
+      if (!bySection[spec.section]) { bySection[spec.section] = []; order.push(spec.section); } // first time seeing this section - start its bucket
       bySection[spec.section].push(spec);
     });
     order.forEach(function (sec) {
-      var meta = categoryMeta(sec);
-      var hex = categoryColorHex(meta.color);
-      var tile = el('button', 'tile');
-      tile.type = 'button';
-      var badgeEl = el('div', 'tile-badge', meta.badge);
+      var meta = categoryMeta(sec);                                     // this section's display title/color/badge/icon
+      var hex = categoryColorHex(meta.color);                          // resolved hex accent colour
+      var tile = el('button', 'tile');                                  // the category tile button
+      tile.type = 'button';                                             // prevent accidental form submission semantics
+      var badgeEl = el('div', 'tile-badge', meta.badge);               // short badge text (e.g. "LED", "SET")
       badgeEl.style.color = hex;
       badgeEl.style.background = hexToRgba(hex, 0.18);
       tile.appendChild(badgeEl);
-      var iconEl = el('div', 'icon', meta.icon);
+      var iconEl = el('div', 'icon', meta.icon);                        // category icon glyph
       iconEl.style.color = hex;
       tile.appendChild(iconEl);
-      tile.appendChild(el('div', 'name', meta.title));
-      var isDebugFlags = sec === 'UDP :8472 - debug flags';
+      tile.appendChild(el('div', 'name', meta.title));                 // category title
+      var isDebugFlags = sec === 'UDP :8472 - debug flags';            // the Log flags tile gets the special grouped sheet
       tile.addEventListener('click', function () {
-        if (isDebugFlags) openDebugFlagsSheet(bySection[sec]);
-        else openSheet(meta.title, bySection[sec], hex, meta.icon);
+        if (isDebugFlags) openDebugFlagsSheet(bySection[sec]);         // grouped Off/Normal/Verbose sheet
+        else openSheet(meta.title, bySection[sec], hex, meta.icon);    // generic command-list sheet
       });
       host.appendChild(tile);
     });
   }
 
   /* --------------------------------------------------------------- sheet */
+  /**
+   * Opens the command-list bottom sheet.
+   * @param {string} title - the sheet's title text.
+   * @param {Array} specs - the command specs to list.
+   * @param {string} [colorHex] - accent colour for the sheet title and item icons.
+   * @param {string} [icon] - icon glyph for each item's icon chip.
+   * @returns {void}
+   */
   function openSheet(title, specs, colorHex, icon) {
-    $('sheet-title').textContent = title;
-    $('sheet-title').style.borderLeft = colorHex ? ('4px solid ' + colorHex) : '';
-    $('sheet-title').style.paddingLeft = colorHex ? '10px' : '';
-    var body = $('sheet-body'); clear(body);
-    var allItems = [];
+    $('sheet-title').textContent = title;                               // sheet header text
+    $('sheet-title').style.borderLeft = colorHex ? ('4px solid ' + colorHex) : ''; // accent-coloured left border, if given
+    $('sheet-title').style.paddingLeft = colorHex ? '10px' : '';       // matching padding so text doesn't touch the border
+    var body = $('sheet-body'); clear(body);                           // start from an empty sheet body
+    var allItems = [];                                                  // every rendered command-item element, for the accordion behaviour
     specs.forEach(function (spec) {
-      var item = el('div', 'cmd-item');
-      if (colorHex) item.style.borderLeft = '3px solid ' + colorHex;
-      var head = el('div', 'cmd-item-head');
-      if (icon) {
-        var iconChip = el('div', 'cmd-item-icon', icon);
-        if (colorHex) { iconChip.style.color = colorHex; iconChip.style.background = hexToRgba(colorHex, 0.14); }
+      var item = el('div', 'cmd-item');                                 // one command's collapsible item
+      if (colorHex) item.style.borderLeft = '3px solid ' + colorHex;  // accent-coloured left border on each item too
+      var head = el('div', 'cmd-item-head');                            // the always-visible clickable header
+      if (icon) {                                                        // an icon was given - show it on each item
+        var iconChip = el('div', 'cmd-item-icon', icon);                // icon chip
+        if (colorHex) { iconChip.style.color = colorHex; iconChip.style.background = hexToRgba(colorHex, 0.14); } // tint it to match
         head.appendChild(iconChip);
       }
-      var textWrap = el('div', 'cmd-item-text');
-      textWrap.appendChild(el('span', 'name', spec.name || spec.label));
-      textWrap.appendChild(el('span', 'label', spec.label));
+      var textWrap = el('div', 'cmd-item-text');                        // holds the name + opcode label
+      textWrap.appendChild(el('span', 'name', spec.name || spec.label)); // human-readable name, falling back to the opcode label
+      textWrap.appendChild(el('span', 'label', spec.label));           // opcode/command label
       head.appendChild(textWrap);
-      var body2 = el('div', 'cmd-item-body');
-      var built = false;
+      var body2 = el('div', 'cmd-item-body');                           // the expandable body, built lazily below
+      var built = false;                                                // whether buildCommandBody() has run yet for this item
       head.addEventListener('click', function () {
-        var willOpen = !hasClass(item, 'open');
-        allItems.forEach(function (other) { if (other !== item) removeClass(other, 'open'); });
-        if (willOpen) addClass(item, 'open'); else removeClass(item, 'open');
-        if (willOpen && !built) { built = true; buildCommandBody(body2, spec); }
+        var willOpen = !hasClass(item, 'open');                        // toggling: currently closed means this click opens it
+        allItems.forEach(function (other) { if (other !== item) removeClass(other, 'open'); }); // close every other item (accordion behaviour)
+        if (willOpen) addClass(item, 'open'); else removeClass(item, 'open'); // apply the new open/closed state
+        if (willOpen && !built) { built = true; buildCommandBody(body2, spec); } // build the body lazily, only the first time it's opened
       });
       item.appendChild(head); item.appendChild(body2);
       body.appendChild(item);
       allItems.push(item);
     });
-    addClass($('sheet'), 'open');
-    removeClass($('sheet-scrim'), 'hidden');
+    addClass($('sheet'), 'open');                                       // slide the sheet into view
+    removeClass($('sheet-scrim'), 'hidden');                            // show the dimming backdrop
   }
-  function closeSheet() { removeClass($('sheet'), 'open'); addClass($('sheet-scrim'), 'hidden'); debugFlagsRefresh = null; }
+  /**
+   * Closes the bottom sheet.
+   * @returns {void}
+   */
+  function closeSheet() { removeClass($('sheet'), 'open'); addClass($('sheet-scrim'), 'hidden'); debugFlagsRefresh = null; } // hide the sheet+backdrop, clear any active debug-flags refresh hook
 
   /* ------------------------------------------------------ log flags sheet */
   // Mirrors the Android app's single "LOG FLAGS" popup: one row per module,
@@ -902,11 +1131,16 @@
   // Off/Normal/Verbose segmented control instead of the generic collapsible
   // command-list openSheet() uses for every other category - a module's
   // state is one tap, not "expand this row, then pick a button".
+  /**
+   * Opens the grouped Log flags sheet.
+   * @param {Array} specs - the per-module SET_DEBUG_FLAGS specs (from data.js's DEBUG_FLAG_ENTRIES).
+   * @returns {void}
+   */
   function openDebugFlagsSheet(specs) {
-    $('sheet-title').textContent = 'Log flags';
-    $('sheet-title').style.borderLeft = '';
+    $('sheet-title').textContent = 'Log flags';                        // sheet header text
+    $('sheet-title').style.borderLeft = '';                            // no per-category accent for this special sheet
     $('sheet-title').style.paddingLeft = '';
-    var body = $('sheet-body'); clear(body);
+    var body = $('sheet-body'); clear(body);                           // start from an empty sheet body
 
     // Banner pinned above the rows - shows what's in flight / what just
     // happened. locked disables every segment (pointer-events + JS guard,
@@ -915,90 +1149,105 @@
     // opens (loading current state) and from the moment any single tap
     // fires a command, until that specific request's outcome is known -
     // one change confirmed before the next one can start, same as asked.
-    var banner = el('div', 'dbgflag-banner');
+    var banner = el('div', 'dbgflag-banner');                           // status banner above every row
     body.appendChild(banner);
-    var locked = false;
+    var locked = false;                                                 // true while a request is in flight (initial load or any single tap)
+    /**
+     * Locks/unlocks segmented controls.
+     * @param {boolean} v - true to lock (disable interaction), false to unlock.
+     * @returns {void}
+     */
     function setLocked(v) {
-      locked = v;
-      rows.forEach(function (r) {
+      locked = v;                                                        // update the JS-level guard
+      rows.forEach(function (r) {                                        // also disable/dim every rendered row's segments visually
         r.segs.forEach(function (s) { s.style.pointerEvents = v ? 'none' : ''; s.style.opacity = v ? '0.4' : ''; });
       });
     }
-    function showBanner(kind, text) { banner.className = 'dbgflag-banner ' + kind; banner.textContent = text; }
+    /**
+     * Updates status banner.
+     * @param {string} kind - CSS state class (e.g. 'wait', 'ok', 'fail').
+     * @param {string} text - the banner's message text.
+     * @returns {void}
+     */
+    function showBanner(kind, text) { banner.className = 'dbgflag-banner ' + kind; banner.textContent = text; } // recolour and relabel the banner
 
-    var byGroup = {}, order = ['network', 'visual', 'sensor', 'system'];
+    var byGroup = {}, order = ['network', 'visual', 'sensor', 'system']; // fixed display order for the 4 groups
     specs.forEach(function (spec) {
-      if (!byGroup[spec.module_group]) byGroup[spec.module_group] = [];
+      if (!byGroup[spec.module_group]) byGroup[spec.module_group] = []; // first time seeing this group - start its bucket
       byGroup[spec.module_group].push(spec);
     });
 
     var rows = [];   // {spec, segs: [offEl, normEl, verbEl], hex}
-    var SEG_LABEL = ['Off', 'Normal', 'Verbose'];
+    var SEG_LABEL = ['Off', 'Normal', 'Verbose'];                       // segment index -> display label, for the "what" log message
     order.forEach(function (g) {
-      if (!byGroup[g]) return;
-      var meta = DBG_FLAG_GROUP_META[g];
-      var hex = categoryColorHex(meta.color);
-      var header = el('div', 'dbgflag-group-header', meta.label);
+      if (!byGroup[g]) return;                                          // no modules in this group for this device - skip it
+      var meta = DBG_FLAG_GROUP_META[g];                                // this group's label/colour metadata
+      var hex = categoryColorHex(meta.color);                          // resolved hex accent colour
+      var header = el('div', 'dbgflag-group-header', meta.label);      // group section header
       header.style.color = hex;
       body.appendChild(header);
 
       byGroup[g].forEach(function (spec) {
-        var row = el('div', 'dbgflag-row');
-        row.appendChild(el('span', 'dbgflag-name', spec.module_name));
-        var segWrap = el('span', 'dbgflag-segs');
-        var segs = ['off', 'norm', 'verb'].map(function (label) { return el('span', 'dbgflag-seg', label); });
+        var row = el('div', 'dbgflag-row');                             // one module's row
+        row.appendChild(el('span', 'dbgflag-name', spec.module_name)); // module name label
+        var segWrap = el('span', 'dbgflag-segs');                       // holds the 3-way segmented control
+        var segs = ['off', 'norm', 'verb'].map(function (label) { return el('span', 'dbgflag-seg', label); }); // one segment element per level
         segs.forEach(function (segEl, segState) {
           segEl.addEventListener('click', function () {
-            if (locked) return;
-            var normal = segState >= 1 ? 1 : 0, verbose = segState >= 2 ? 1 : 0;
-            var what = spec.module_name + ' -> ' + SEG_LABEL[segState];
+            if (locked) return;                                          // ignore taps while another request is still in flight
+            var normal = segState >= 1 ? 1 : 0, verbose = segState >= 2 ? 1 : 0; // derive the wire normal/verbose bits from the segment index
+            var what = spec.module_name + ' -> ' + SEG_LABEL[segState]; // human-readable description, for the banner
             renderSegState(segs, segState, hex);   // optimistic - confirmed/corrected below
-            setLocked(true);
-            showBanner('wait', what + '...');
-            var payload = Proto.packSetDebugFlags(spec.module_idx, normal, verbose);
+            setLocked(true);                                             // block further taps until this one resolves
+            showBanner('wait', what + '...');                           // show the pending state
+            var payload = Proto.packSetDebugFlags(spec.module_idx, normal, verbose); // build the SET_DEBUG_FLAGS payload
             Engine.send('smarttv', spec, payload, {}, function (result) {
-              absorbEntries('smarttv', result.entries || []);
-              renderHero();
-              if (result.ackKind === 'ok') showBanner('ok', what + ' - accepted');
-              else showBanner('fail', what + ' - ' + (result.ackKind || 'no reply').toUpperCase());
-              setLocked(false);
+              absorbEntries('smarttv', result.entries || []);           // fold any telemetry into lastKnown
+              renderHero();                                              // reflect the (possibly) updated state
+              if (result.ackKind === 'ok') showBanner('ok', what + ' - accepted'); // success
+              else showBanner('fail', what + ' - ' + (result.ackKind || 'no reply').toUpperCase()); // failure, with the ack kind
+              setLocked(false);                                          // allow further taps again
             });
           });
           segWrap.appendChild(segEl);
         });
         row.appendChild(segWrap);
         body.appendChild(row);
-        rows.push({ spec: spec, segs: segs, hex: hex });
+        rows.push({ spec: spec, segs: segs, hex: hex });                // remember this row for setLocked()/refreshAll()
       });
     });
 
+    /**
+     * Re-renders rows from lastKnown masks.
+     * @returns {void}
+     */
     function refreshAll() {
-      var nMask = lastKnown.smarttv.debugNormalMask, vMask = lastKnown.smarttv.debugVerboseMask;
-      if (nMask == null || vMask == null) return;
+      var nMask = lastKnown.smarttv.debugNormalMask, vMask = lastKnown.smarttv.debugVerboseMask; // the latest known masks
+      if (nMask == null || vMask == null) return;                       // nothing known yet - nothing to refresh
       rows.forEach(function (r) {
-        var bit = r.spec.module_idx;
-        var st = ((vMask >> bit) & 1) ? 2 : (((nMask >> bit) & 1) ? 1 : 0);
-        renderSegState(r.segs, st, r.hex);
+        var bit = r.spec.module_idx;                                     // this row's bit position
+        var st = ((vMask >> bit) & 1) ? 2 : (((nMask >> bit) & 1) ? 1 : 0); // derive the segment state from the two masks
+        renderSegState(r.segs, st, r.hex);                              // repaint this row
       });
     }
-    debugFlagsRefresh = refreshAll;
+    debugFlagsRefresh = refreshAll;                                     // let absorbEntries() call this whenever a fresh mask arrives
 
-    addClass($('sheet'), 'open');
-    removeClass($('sheet-scrim'), 'hidden');
+    addClass($('sheet'), 'open');                                       // slide the sheet into view
+    removeClass($('sheet-scrim'), 'hidden');                            // show the dimming backdrop
 
     // Initial load is locked exactly like a per-row change - DEBUG_FLAGS_QUERY
     // is ack=NONE (see protocol_table.json), so success here means "a
     // TELEM_DEBUG_FLAGS reply actually came back", not a formal ACK -
     // same entries.length check buildDiffuserHistory() uses for its own
     // no-formal-ack query.
-    setLocked(true);
-    showBanner('wait', 'Loading current flags...');
+    setLocked(true);                                                    // block taps until the initial load resolves
+    showBanner('wait', 'Loading current flags...');                    // show the pending state
     Engine.send('smarttv', findSpec('DebugFlagsQuery'), '', {}, function (result) {
-      absorbEntries('smarttv', result.entries || []);
-      renderHero();
-      if ((result.entries || []).length) showBanner('ok', 'Flags loaded');
-      else showBanner('fail', 'Could not load flags - ' + (result.ackKind || 'no reply').toUpperCase());
-      setLocked(false);
+      absorbEntries('smarttv', result.entries || []);                  // fold any telemetry into lastKnown (this is how refreshAll() gets real data)
+      renderHero();                                                      // reflect the (possibly) updated state
+      if ((result.entries || []).length) showBanner('ok', 'Flags loaded'); // at least one reply arrived - treat as success
+      else showBanner('fail', 'Could not load flags - ' + (result.ackKind || 'no reply').toUpperCase()); // nothing came back
+      setLocked(false);                                                  // allow taps again
     });
   }
 
@@ -1006,59 +1255,84 @@
    * same intensity ramp as the app's _renderSegmentState() (MainActivity.java):
    * off = neutral grey, normal = group color at low alpha, verbose = group
    * color at higher alpha with near-white text. */
+  /**
+   * Highlights active Off/Normal/Verbose segment.
+   * @param {Array} segs - the 3 segment elements [off, normal, verbose].
+   * @param {number} segState - which one is active (0/1/2).
+   * @param {string} hex - the group's accent colour.
+   * @returns {void}
+   */
   function renderSegState(segs, segState, hex) {
     segs.forEach(function (segEl, i) {
-      if (i !== segState) { segEl.style.background = 'transparent'; segEl.style.color = '#8a8880'; return; }
-      if (segState === 0) { segEl.style.background = '#33312c'; segEl.style.color = '#b7b4ac'; return; }
-      if (segState === 1) { segEl.style.background = hexToRgba(hex, 0.27); segEl.style.color = hex; return; }
-      segEl.style.background = hexToRgba(hex, 0.75); segEl.style.color = '#f2f2ee';
+      if (i !== segState) { segEl.style.background = 'transparent'; segEl.style.color = '#8a8880'; return; } // every inactive segment dims to neutral grey
+      if (segState === 0) { segEl.style.background = '#33312c'; segEl.style.color = '#b7b4ac'; return; } // active Off - neutral grey, slightly lighter
+      if (segState === 1) { segEl.style.background = hexToRgba(hex, 0.27); segEl.style.color = hex; return; } // active Normal - group colour at low alpha
+      segEl.style.background = hexToRgba(hex, 0.75); segEl.style.color = '#f2f2ee'; // active Verbose - group colour at high alpha, near-white text
     });
   }
 
-  function openQuickCommands() { addClass($('quicktest-panel'), 'open'); }
-  function closeQuickCommands() { removeClass($('quicktest-panel'), 'open'); }
+  /**
+   * Opens quick-commands panel.
+   * @returns {void}
+   */
+  function openQuickCommands() { addClass($('quicktest-panel'), 'open'); } // slide the panel into view
+  /**
+   * Closes quick-commands panel.
+   * @returns {void}
+   */
+  function closeQuickCommands() { removeClass($('quicktest-panel'), 'open'); } // slide the panel out of view
 
+  /**
+   * Builds a command's expanded form/send UI.
+   * @param {HTMLElement} host - where to build the command body.
+   * @param {Object} spec - the command spec.
+   * @returns {void}
+   */
   function buildCommandBody(host, spec) {
-    var deviceKey = state.activeDevice;
-    host.appendChild(el('div', 'cmd-item-desc', spec.desc || ''));
+    var deviceKey = state.activeDevice;                                 // which device this command targets
+    host.appendChild(el('div', 'cmd-item-desc', spec.desc || ''));     // command description text
 
-    if (spec.custom_panel === 'diffuser_history') { buildDiffuserHistory(host, spec, deviceKey); return; }
-    if (spec.custom_panel === 'settings_write') { buildSettingsWrite(host, spec, deviceKey); return; }
+    if (spec.custom_panel === 'diffuser_history') { buildDiffuserHistory(host, spec, deviceKey); return; } // delegate to the refill-history manager
+    if (spec.custom_panel === 'settings_write') { buildSettingsWrite(host, spec, deviceKey); return; } // delegate to the write-one-setting panel
 
-    var controls = {}, previewEl;
-    var resultBox = el('div', 'result-box'); resultBox.appendChild(el('div', 'result-empty', '—'));
+    var controls = {}, previewEl;                                       // built form controls, and the hex-preview element
+    var resultBox = el('div', 'result-box'); resultBox.appendChild(el('div', 'result-empty', '—')); // where the reply gets rendered
 
+    /**
+     * Updates hex payload preview.
+     * @returns {void}
+     */
     function updatePreview() {
-      if (!previewEl || spec.direct_buttons) return;
-      try { previewEl.textContent = Engine.toHex(spec.build(Controls.collect(spec, controls))) || '(empty payload)'; } catch (e) { previewEl.textContent = '(invalid)'; }
+      if (!previewEl || spec.direct_buttons) return;                    // direct-button specs have no preview field to update
+      try { previewEl.textContent = Engine.toHex(spec.build(Controls.collect(spec, controls))) || '(empty payload)'; } catch (e) { previewEl.textContent = '(invalid)'; } // build+hex-encode the current form values
     }
 
-    if (spec.params && spec.params.length) controls = Controls.buildForm(host, spec, updatePreview);
+    if (spec.params && spec.params.length) controls = Controls.buildForm(host, spec, updatePreview); // build the param form, if this spec has params
 
-    var chip = el('span', 'chip-status', '—');
-    if (spec.direct_buttons) {
-      var row = el('div', 'direct-row');
+    var chip = el('span', 'chip-status', '—');                        // ack/status chip, updated after every send
+    if (spec.direct_buttons) {                                          // one-click preset buttons instead of a build+send flow
+      var row = el('div', 'direct-row');                                // holds every preset button
       spec.direct_buttons.forEach(function (opt) {
-        var b = el('button', '', opt[1]);
+        var b = el('button', '', opt[1]);                               // one button per preset option
         b.addEventListener('click', function () {
-          if (spec.confirm && !window.confirm(spec.confirm)) return;
-          doSend(spec, deviceKey, opt[0], {}, chip, resultBox);
+          if (spec.confirm && !window.confirm(spec.confirm)) return;   // confirm destructive/impactful commands before sending
+          doSend(spec, deviceKey, opt[0], {}, chip, resultBox);        // send the preset's exact payload
         });
         row.appendChild(b);
       });
       host.appendChild(row);
       host.appendChild(chip);
-    } else {
-      var pv = el('div', 'preview-box');
+    } else {                                                             // normal build-from-form-then-send flow
+      var pv = el('div', 'preview-box');                                // hex-preview box
       previewEl = el('span', '', ''); pv.appendChild(previewEl);
       host.appendChild(pv);
-      updatePreview();
-      var sendRow = el('div', 'send-row');
+      updatePreview();                                                  // seed the preview with the initial form values
+      var sendRow = el('div', 'send-row');                              // holds the Send button + status chip
       var sendBtn = el('button', 'send-btn', 'Send');
       sendBtn.addEventListener('click', function () {
-        if (spec.confirm && !window.confirm(spec.confirm)) return;
-        var vals = Controls.collect(spec, controls);
-        doSend(spec, deviceKey, spec.build(vals), vals, chip, resultBox);
+        if (spec.confirm && !window.confirm(spec.confirm)) return;     // confirm destructive/impactful commands before sending
+        var vals = Controls.collect(spec, controls);                   // current form values
+        doSend(spec, deviceKey, spec.build(vals), vals, chip, resultBox); // build the payload from them and send
       });
       sendRow.appendChild(sendBtn); sendRow.appendChild(chip);
       host.appendChild(sendRow);
@@ -1066,169 +1340,237 @@
     host.appendChild(resultBox);
   }
 
+  /**
+   * Sends a command and renders its result.
+   * @param {Object} spec - the command spec being sent.
+   * @param {string} deviceKey - 'diffuser' or 'smarttv'.
+   * @param {string} payload - the payload byte-string to send.
+   * @param {Object} vals - the raw form values used to build the payload.
+   * @param {HTMLElement} chip - the status chip to update.
+   * @param {HTMLElement} resultBox - where to render the decoded result.
+   * @returns {void}
+   */
   function doSend(spec, deviceKey, payload, vals, chip, resultBox) {
-    chip.textContent = 'sending…';
+    chip.textContent = 'sending…';                                     // immediate pending feedback
     Engine.send(deviceKey, spec, payload, vals, function (result) {
-      chip.textContent = result.ackKind || (result.text ? 'replied' : 'no reply');
-      ResultView.render(resultBox, spec, result, vals);
-      absorbEntries(deviceKey, result.entries || []);
-      renderHero();
+      chip.textContent = result.ackKind || (result.text ? 'replied' : 'no reply'); // resolve the chip to the actual outcome
+      ResultView.render(resultBox, spec, result, vals);                // render the decoded reply
+      absorbEntries(deviceKey, result.entries || []);                  // fold any status telemetry into lastKnown
+      renderHero();                                                      // reflect the (possibly) updated state
     });
   }
 
   /* ------------------------------------------------ refill history (real) */
+  /**
+   * Builds refill-history manager panel.
+   * @param {HTMLElement} host - where to build the panel.
+   * @param {Object} spec - the DifHistory/DifHistory_relay command spec (unused directly, kept for signature parity).
+   * @param {string} deviceKey - 'diffuser' or 'smarttv' (relay target).
+   * @returns {void}
+   */
   function buildDiffuserHistory(host, spec, deviceKey) {
-    var status = el('div', 'cmd-item-desc', 'Loading…');
+    var status = el('div', 'cmd-item-desc', 'Loading…');               // status line above the list
     host.appendChild(status);
-    var list = el('div', '');
+    var list = el('div', '');                                           // holds every history row
     host.appendChild(list);
 
-    var readSpec = { id: '__dh_read', opcode: 'DIFFUSER_HISTORY_QUERY', transport: 'udp', timeout_ms: 4500 };
-    var delSpec = { id: '__dh_del', opcode: 'DIFFUSER_HISTORY_REMOVE', transport: 'udp', timeout_ms: 4500 };
+    var readSpec = { id: '__dh_read', opcode: 'DIFFUSER_HISTORY_QUERY', transport: 'udp', timeout_ms: 4500 }; // ad-hoc spec for the read query
+    var delSpec = { id: '__dh_del', opcode: 'DIFFUSER_HISTORY_REMOVE', transport: 'udp', timeout_ms: 4500 }; // ad-hoc spec for entry removal
 
+    /**
+     * Fetches and renders history rows.
+     * @returns {void}
+     */
     function fetchAndRender() {
-      status.textContent = 'Loading…';
+      status.textContent = 'Loading…';                                 // show the pending state
       Engine.send(deviceKey, readSpec, '', {}, function (result) {
-        if (result.ackKind === 'timeout' || result.ackKind === 'error' || !(result.entries || []).length) {
-          status.textContent = 'Could not read history (' + result.ackKind + ')';
-          clear(list);
+        if (result.ackKind === 'timeout' || result.ackKind === 'error' || !(result.entries || []).length) { // no usable reply arrived
+          status.textContent = 'Could not read history (' + result.ackKind + ')'; // report the failure
+          clear(list);                                                   // clear any stale rows
           return;
         }
-        var minutes = ResultView.parseDiffuserHistory(result.entries[0].parsed.payload);
-        status.textContent = minutes.length + ' of 10 cycles';
-        renderRows(minutes);
+        var minutes = ResultView.parseDiffuserHistory(result.entries[0].parsed.payload); // decode the history payload
+        status.textContent = minutes.length + ' of 10 cycles';         // summary line
+        renderRows(minutes);                                            // render the decoded rows
       });
     }
+    /**
+     * Renders history row list.
+     * @param {number[]} minutes - decoded minutes-per-cycle values.
+     * @returns {void}
+     */
     function renderRows(minutes) {
-      clear(list);
-      if (!minutes.length) { list.appendChild(el('div', 'result-empty', 'No refill cycles recorded yet.')); return; }
+      clear(list);                                                      // start from an empty list
+      if (!minutes.length) { list.appendChild(el('div', 'result-empty', 'No refill cycles recorded yet.')); return; } // nothing recorded yet
       minutes.forEach(function (mins, i) {
-        var row = el('div', 'dh-row');
-        row.appendChild(el('div', 'dh-index', '#' + (i + 1)));
-        row.appendChild(el('div', 'dh-value', Engine.fmtDurationMin(mins)));
-        var del = el('button', 'dh-remove', 'Remove ✕');
+        var row = el('div', 'dh-row');                                  // one history entry's row
+        row.appendChild(el('div', 'dh-index', '#' + (i + 1)));         // 1-based entry index
+        row.appendChild(el('div', 'dh-value', Engine.fmtDurationMin(mins))); // formatted duration
+        var del = el('button', 'dh-remove', 'Remove ✕');               // per-row remove button
         del.addEventListener('click', function () {
-          if (!window.confirm("Remove entry #" + (i + 1) + ' (' + Engine.fmtDurationMin(mins) + ")? Everything after it shifts down to fill the gap. This can't be undone.")) return;
-          status.textContent = 'Removing #' + (i + 1) + '…';
-          Engine.send(deviceKey, delSpec, Proto.packDiffuserHistoryRemove(i), {}, function () { fetchAndRender(); });
+          if (!window.confirm("Remove entry #" + (i + 1) + ' (' + Engine.fmtDurationMin(mins) + ")? Everything after it shifts down to fill the gap. This can't be undone.")) return; // confirm before an irreversible removal
+          status.textContent = 'Removing #' + (i + 1) + '…';           // show the pending state
+          Engine.send(deviceKey, delSpec, Proto.packDiffuserHistoryRemove(i), {}, function () { fetchAndRender(); }); // remove, then refresh the whole list
         });
         row.appendChild(del);
         list.appendChild(row);
       });
     }
-    fetchAndRender();
+    fetchAndRender();                                                    // initial load
   }
 
   /* ------------------------------------------------- write setting (real) */
+  /**
+   * Builds write-one-setting panel.
+   * @param {HTMLElement} host - where to build the panel.
+   * @param {Object} spec - the SettingsWrite command spec (unused directly, kept for signature parity).
+   * @param {string} deviceKey - 'diffuser' or 'smarttv'.
+   * @returns {void}
+   */
   function buildSettingsWrite(host, spec, deviceKey) {
-    var byIdx = {}; EE_SETTINGS_TABLE.forEach(function (row) { byIdx[row[0]] = row; });
-    var select = document.createElement('select'); select.className = 'ctl-select';
-    EE_SETTINGS_TABLE.forEach(function (row) { select.appendChild(new Option(hexb(row[0], 2) + '  ' + row[6], String(row[0]))); });
-    var selRow = el('div', 'ctl-row'); selRow.appendChild(el('div', 'ctl-label', 'Setting'));
+    var byIdx = {}; EE_SETTINGS_TABLE.forEach(function (row) { byIdx[row[0]] = row; }); // setting id -> its table row, for quick lookup
+    var select = document.createElement('select'); select.className = 'ctl-select'; // the setting picker
+    EE_SETTINGS_TABLE.forEach(function (row) { select.appendChild(new Option(hexb(row[0], 2) + '  ' + row[6], String(row[0]))); }); // one option per setting
+    var selRow = el('div', 'ctl-row'); selRow.appendChild(el('div', 'ctl-label', 'Setting')); // labeled row for the picker
     var sw = el('div', 'ctl-widget'); sw.appendChild(select); selRow.appendChild(sw);
     host.appendChild(selRow);
 
-    var curRow = el('div', 'ctl-row'); curRow.appendChild(el('div', 'ctl-label', 'Current on device'));
+    var curRow = el('div', 'ctl-row'); curRow.appendChild(el('div', 'ctl-label', 'Current on device')); // labeled row for the read-back value
     var curWidget = el('div', 'ctl-widget');
-    var curVal = el('span', 'chip-status', 'reading…');
-    var refreshBtn = el('button', 'chip-status', 'Refresh ⟳');
+    var curVal = el('span', 'chip-status', 'reading…');                // current-value chip
+    var refreshBtn = el('button', 'chip-status', 'Refresh ⟳');         // manual re-read button
     curWidget.appendChild(curVal); curWidget.appendChild(document.createTextNode(' ')); curWidget.appendChild(refreshBtn);
     curRow.appendChild(curWidget);
     host.appendChild(curRow);
 
-    var valueHost = el('div', ''); host.appendChild(valueHost);
-    var pv = el('div', 'preview-box'); var previewEl = el('span', ''); pv.appendChild(previewEl); host.appendChild(pv);
-    var chip = el('span', 'chip-status', '—');
-    var sendRow = el('div', 'send-row'); var sendBtn = el('button', 'send-btn', 'Send');
+    var valueHost = el('div', ''); host.appendChild(valueHost);         // holds the dynamically-rebuilt value control
+    var pv = el('div', 'preview-box'); var previewEl = el('span', ''); pv.appendChild(previewEl); host.appendChild(pv); // payload preview
+    var chip = el('span', 'chip-status', '—');                        // ack/status chip
+    var sendRow = el('div', 'send-row'); var sendBtn = el('button', 'send-btn', 'Send'); // Send button row
     sendRow.appendChild(sendBtn); sendRow.appendChild(chip); host.appendChild(sendRow);
-    var resultBox = el('div', 'result-box'); resultBox.appendChild(el('div', 'result-empty', '—')); host.appendChild(resultBox);
+    var resultBox = el('div', 'result-box'); resultBox.appendChild(el('div', 'result-empty', '—')); host.appendChild(resultBox); // reply render target
 
-    function currentIdx() { return parseInt(select.value, 10); }
+    /**
+     * Returns selected setting index.
+     * @returns {number} the currently-selected setting id.
+     */
+    function currentIdx() { return parseInt(select.value, 10); }       // parse the picker's current selection
+    /**
+     * Formats current on-device value.
+     * @param {number} idx - the setting id.
+     * @param {number} val - the raw current value.
+     * @returns {string} a human-readable representation (ON/OFF, option label, or the raw number).
+     */
     function formatCur(idx, val) {
-      var row = byIdx[idx];
-      if (row[2] === 'switch') return val ? 'ON' : 'OFF';
-      if (row[2] === 'select') return val + '  ' + (row[7][val] != null ? row[7][val] : val);
-      return String(val);
+      var row = byIdx[idx];                                             // this setting's metadata row
+      if (row[2] === 'switch') return val ? 'ON' : 'OFF';              // boolean switch setting
+      if (row[2] === 'select') return val + '  ' + (row[7][val] != null ? row[7][val] : val); // enum setting - show value + option label
+      return String(val);                                               // bar/number setting - plain value
     }
 
-    var valueCtrl = null;
+    var valueCtrl = null;                                               // the currently-built value control's {get, setFromDevice}
+    /**
+     * Rebuilds value input control.
+     * @param {number|null} initial - initial value to seed the control with, or null to use the setting's default.
+     * @returns {void}
+     */
     function rebuildValueControl(initial) {
-      clear(valueHost);
-      var idx = currentIdx(), row = byIdx[idx];
-      var cur = initial != null ? initial : row[3];
-      var wrap = el('div', 'ctl-row'); wrap.appendChild(el('div', 'ctl-label', row[6]));
+      clear(valueHost);                                                 // discard the previous control
+      var idx = currentIdx(), row = byIdx[idx];                        // the newly-selected setting and its metadata
+      var cur = initial != null ? initial : row[3];                    // seed value: explicit initial, or the setting's own default
+      var wrap = el('div', 'ctl-row'); wrap.appendChild(el('div', 'ctl-label', row[6])); // labeled row for this setting's control
       var widget = el('div', 'ctl-widget'); wrap.appendChild(widget);
-      if (row[2] === 'switch') {
-        var btn = el('button', 'ctl-toggle', cur ? 'ON' : 'OFF'); var checked = !!cur;
+      if (row[2] === 'switch') {                                        // boolean switch control
+        var btn = el('button', 'ctl-toggle', cur ? 'ON' : 'OFF'); var checked = !!cur; // toggle button, seeded from the current value
         if (checked) addClass(btn, 'on');
-        btn.addEventListener('click', function () { checked = !checked; if (checked) addClass(btn, 'on'); else removeClass(btn, 'on'); btn.textContent = checked ? 'ON' : 'OFF'; updatePv(); });
+        btn.addEventListener('click', function () { checked = !checked; if (checked) addClass(btn, 'on'); else removeClass(btn, 'on'); btn.textContent = checked ? 'ON' : 'OFF'; updatePv(); }); // flip, repaint, relabel, update preview
         widget.appendChild(btn);
-        valueCtrl = { get: function () { return checked ? 1 : 0; }, setFromDevice: function (v) { checked = !!v; if (checked) addClass(btn, 'on'); else removeClass(btn, 'on'); btn.textContent = checked ? 'ON' : 'OFF'; } };
-      } else if (row[2] === 'select') {
-        var sel = document.createElement('select'); sel.className = 'ctl-select';
-        row[7].forEach(function (name, i) { sel.appendChild(new Option(i + '  ' + name, String(i))); });
-        sel.value = String(cur); sel.addEventListener('change', updatePv);
+        valueCtrl = { get: function () { return checked ? 1 : 0; }, setFromDevice: function (v) { checked = !!v; if (checked) addClass(btn, 'on'); else removeClass(btn, 'on'); btn.textContent = checked ? 'ON' : 'OFF'; } }; // getter + device-sync setter
+      } else if (row[2] === 'select') {                                 // enum dropdown control
+        var sel = document.createElement('select'); sel.className = 'ctl-select'; // the enum picker
+        row[7].forEach(function (name, i) { sel.appendChild(new Option(i + '  ' + name, String(i))); }); // one option per enum value
+        sel.value = String(cur); sel.addEventListener('change', updatePv); // seed the current value, update preview on change
         widget.appendChild(sel);
-        valueCtrl = { get: function () { return parseInt(sel.value, 10); }, setFromDevice: function (v) { sel.value = String(v); } };
-      } else {
-        var rw = el('div', 'ctl-range');
-        var input = document.createElement('input'); input.type = 'range'; input.min = row[4]; input.max = row[5]; input.value = cur;
-        var vl = el('span', 'ctl-range-value', String(cur));
+        valueCtrl = { get: function () { return parseInt(sel.value, 10); }, setFromDevice: function (v) { sel.value = String(v); } }; // getter + device-sync setter
+      } else {                                                           // bar/range control (the default for anything else)
+        var rw = el('div', 'ctl-range');                                // holds the slider + its live value label
+        var input = document.createElement('input'); input.type = 'range'; input.min = row[4]; input.max = row[5]; input.value = cur; // bounds and initial value
+        var vl = el('span', 'ctl-range-value', String(cur));           // live current-value label
         // Both 'input' and 'change' - Trident (IE11, which mshta hosts) can
         // fire 'input' on a range slider inconsistently while dragging; see
         // controls.js's buildField() for the same fix and full reasoning.
-        var onRangeInput = function () { vl.textContent = input.value; updatePv(); };
+        var onRangeInput = function () { vl.textContent = input.value; updatePv(); }; // shared handler for both events
         input.addEventListener('input', onRangeInput);
         input.addEventListener('change', onRangeInput);
         rw.appendChild(input); rw.appendChild(vl); widget.appendChild(rw);
-        valueCtrl = { get: function () { return parseInt(input.value, 10); }, setFromDevice: function (v) { input.value = v; vl.textContent = String(v); } };
+        valueCtrl = { get: function () { return parseInt(input.value, 10); }, setFromDevice: function (v) { input.value = v; vl.textContent = String(v); } }; // getter + device-sync setter
       }
       valueHost.appendChild(wrap);
-      updatePv();
+      updatePv();                                                        // seed the preview with the initial control value
     }
-    function updatePv() { previewEl.textContent = 'SETTINGS_WRITE  id=' + currentIdx() + ' val=' + valueCtrl.get(); }
+    /**
+     * Updates payload preview text.
+     * @returns {void}
+     */
+    function updatePv() { previewEl.textContent = 'SETTINGS_WRITE  id=' + currentIdx() + ' val=' + valueCtrl.get(); } // human-readable preview of the pending write
 
-    var readSpec = { id: '__setread', opcode: 'SETTINGS_READ_ONE', transport: 'udp', ack: false };
+    var readSpec = { id: '__setread', opcode: 'SETTINGS_READ_ONE', transport: 'udp', ack: false }; // ad-hoc spec for reading the current value
+    /**
+     * Reads current value from device.
+     * @returns {void}
+     */
     function fetchCurrent() {
-      var idx = currentIdx();
-      curVal.textContent = 'reading…';
+      var idx = currentIdx();                                           // the setting being read, captured before the async call resolves
+      curVal.textContent = 'reading…';                                 // show the pending state
       Engine.send(deviceKey, readSpec, Proto.packSettingsReadOne(idx), {}, function (result) {
         if (idx !== currentIdx()) return; // setting changed while this read was in flight
-        var entry = (result.entries || []).filter(function (e) { return e.parsed.ok && e.parsed.opcodeName === 'TELEM_SETTINGS_ONE'; })[0];
-        if (!entry) { curVal.textContent = 'read failed (' + result.ackKind + ')'; return; }
-        var d = Proto.unpackTelemSettingsOne(entry.parsed.payload);
-        if (d.id !== idx) { curVal.textContent = 'read failed (index mismatch)'; return; }
-        curVal.textContent = formatCur(idx, d.value);
-        if (valueCtrl) { valueCtrl.setFromDevice(d.value); updatePv(); }
+        var entry = (result.entries || []).filter(function (e) { return e.parsed.ok && e.parsed.opcodeName === 'TELEM_SETTINGS_ONE'; })[0]; // find the matching reply, if any
+        if (!entry) { curVal.textContent = 'read failed (' + result.ackKind + ')'; return; } // nothing usable came back
+        var d = Proto.unpackTelemSettingsOne(entry.parsed.payload);    // decode the reply
+        if (d.id !== idx) { curVal.textContent = 'read failed (index mismatch)'; return; } // defensive - reply doesn't match what we asked for
+        curVal.textContent = formatCur(idx, d.value);                  // show the human-readable current value
+        if (valueCtrl) { valueCtrl.setFromDevice(d.value); updatePv(); } // seed the value control from the real device value
       });
     }
-    refreshBtn.addEventListener('click', fetchCurrent);
-    select.addEventListener('change', function () { rebuildValueControl(null); fetchCurrent(); });
-    rebuildValueControl(null);
-    fetchCurrent();
+    refreshBtn.addEventListener('click', fetchCurrent);                // manual re-read
+    select.addEventListener('change', function () { rebuildValueControl(null); fetchCurrent(); }); // switching settings rebuilds the control and re-reads
+    rebuildValueControl(null);                                          // build the initial value control
+    fetchCurrent();                                                     // initial read
 
-    var writeSpec = { id: '__setwrite', opcode: 'SETTINGS_WRITE', transport: 'udp' };
+    var writeSpec = { id: '__setwrite', opcode: 'SETTINGS_WRITE', transport: 'udp' }; // ad-hoc spec for the actual write
     sendBtn.addEventListener('click', function () {
-      var idx = currentIdx(), val = valueCtrl.get();
-      chip.textContent = 'sending…';
+      var idx = currentIdx(), val = valueCtrl.get();                   // the setting id and value to write
+      chip.textContent = 'sending…';                                   // immediate pending feedback
       Engine.send(deviceKey, writeSpec, byteStr([idx, val]), {}, function (result) {
-        chip.textContent = result.ackKind;
-        ResultView.render(resultBox, {}, result, {});
-        window.setTimeout(fetchCurrent, 800);
+        chip.textContent = result.ackKind;                             // resolve the chip to the actual outcome
+        ResultView.render(resultBox, {}, result, {});                  // render the decoded reply
+        window.setTimeout(fetchCurrent, 800);                          // re-read shortly after, to confirm the write actually landed
       });
     });
   }
 
   /* --------------------------------------------------------- activity panel */
+  /**
+   * Opens the activity panel.
+   * @returns {void}
+   */
   function openActivity() {
-    addClass($('activity-panel'), 'open');
-    state.unread = 0; updateBadge();
-    renderActivityLog();
+    addClass($('activity-panel'), 'open');                              // slide the panel into view
+    state.unread = 0; updateBadge();                                    // opening the panel clears the unread count
+    renderActivityLog();                                                 // render the full history now that it's visible
   }
-  function closeActivity() { removeClass($('activity-panel'), 'open'); }
+  /**
+   * Closes the activity panel.
+   * @returns {void}
+   */
+  function closeActivity() { removeClass($('activity-panel'), 'open'); } // slide the panel out of view
+  /**
+   * Renders full activity line history.
+   * @returns {void}
+   */
   function renderActivityLog() {
-    var host = $('activity-log'); clear(host);
-    activityLines.forEach(appendActivityLine);
+    var host = $('activity-log'); clear(host);                         // start from an empty log
+    activityLines.forEach(appendActivityLine);                         // replay every recorded line in order
   }
   // Only re-pins to the bottom if the view was already there right before
   // this line landed - if the user's scrolled up reading something, a new
@@ -1237,16 +1579,32 @@
   // (text_widget.yview()[1] >= 0.999) before every insert; a few px of
   // slack here instead of an exact 0 since scrollHeight/clientHeight can be
   // off by a rounding pixel or two even while visually flush.
-  function isNearBottom(host) { return host.scrollHeight - host.scrollTop - host.clientHeight < 4; }
+  /**
+   * Checks if scroll position is near bottom.
+   * @param {HTMLElement} host - the scrollable element to check.
+   * @returns {boolean} true if within 4px of the bottom.
+   */
+  function isNearBottom(host) { return host.scrollHeight - host.scrollTop - host.clientHeight < 4; } // small slack tolerance for rounding
+  /**
+   * Appends one log line element, auto-scrolls.
+   * @param {HTMLElement} host - the log container to append to.
+   * @param {Object} line - {ts, tag, cls, text}.
+   * @returns {void}
+   */
   function appendLogLineTo(host, line) {
-    var stick = isNearBottom(host);
-    var row = el('div', 'log-line ' + (line.cls || 'sys'));
-    row.appendChild(el('span', 'log-ts', line.ts));
-    row.appendChild(document.createTextNode('[' + line.tag + '] ' + line.text));
+    var stick = isNearBottom(host);                                     // was the view already scrolled to the bottom?
+    var row = el('div', 'log-line ' + (line.cls || 'sys'));           // this line's row, coloured by class
+    row.appendChild(el('span', 'log-ts', line.ts));                   // timestamp span
+    row.appendChild(document.createTextNode('[' + line.tag + '] ' + line.text)); // "[TAG] message" text
     host.appendChild(row);
-    if (stick) host.scrollTop = host.scrollHeight;
+    if (stick) host.scrollTop = host.scrollHeight;                     // keep pinned to the bottom if it already was
   }
-  function appendActivityLine(line) { appendLogLineTo($('activity-log'), line); }
+  /**
+   * Appends a line to the activity panel.
+   * @param {Object} line - {ts, tag, cls, text}.
+   * @returns {void}
+   */
+  function appendActivityLine(line) { appendLogLineTo($('activity-log'), line); } // delegate to the shared line renderer
 
   /* ------------------------------------------------------ dashboard console */
   // Always-visible mirror of the same Engine.subscribeLog() feed the
@@ -1261,9 +1619,13 @@
   // now rather than showing traffic it isn't actually meant to carry.
   // Also serves as the Clear button's handler (see boot()) - just wipes
   // back to this same empty state.
+  /**
+   * Resets dashboard console to empty state.
+   * @returns {void}
+   */
   function renderDashboardConsole() {
-    var host = $('dashboard-console'); clear(host);
-    host.appendChild(el('div', 'result-empty', 'No compiler or console output yet.'));
+    var host = $('dashboard-console'); clear(host);                    // start from an empty console
+    host.appendChild(el('div', 'result-empty', 'No compiler or console output yet.')); // placeholder empty-state text
   }
 
   /* --------------------------------------------------------------- raw box */
@@ -1272,59 +1634,72 @@
   // can't express a frame. "envelope" here means "wrap with a real v1 frame
   // header/CRC" (checked) vs. "fire the hex bytes onto the wire completely
   // unwrapped" (unchecked) - useful for testing malformed-frame handling.
+  /**
+   * Populates raw-send transport/opcode dropdowns.
+   * @returns {void}
+   */
   function renderRawTransport() {
-    var device = Engine.devices[state.activeDevice];
-    var sel = $('raw-transport'); clear(sel);
-    sel.appendChild(new Option('UDP :' + device.udpPort, 'udp'));
-    if (device.hasConsole) sel.appendChild(new Option('Telnet :' + device.telnetPort, 'telnet'));
-    var opSel = $('raw-opcode');
+    var device = Engine.devices[state.activeDevice];                   // the active device's connection defaults
+    var sel = $('raw-transport'); clear(sel);                          // start from an empty transport dropdown
+    sel.appendChild(new Option('UDP :' + device.udpPort, 'udp'));     // UDP is always available
+    if (device.hasConsole) sel.appendChild(new Option('Telnet :' + device.telnetPort, 'telnet')); // Telnet only for devices that expose a console
+    var opSel = $('raw-opcode');                                        // the opcode dropdown (UDP-only)
     if (opSel) {
-      clear(opSel);
-      var names = []; for (var k in Proto.Opcode) if (Proto.Opcode.hasOwnProperty(k)) names.push(k);
-      names.sort();
-      names.forEach(function (n) { opSel.appendChild(new Option(n + ' (0x' + hexb(Proto.Opcode[n], 2) + ')', n)); });
+      clear(opSel);                                                     // start from an empty opcode dropdown
+      var names = []; for (var k in Proto.Opcode) if (Proto.Opcode.hasOwnProperty(k)) names.push(k); // every known opcode name
+      names.sort();                                                     // alphabetical order for easy scanning
+      names.forEach(function (n) { opSel.appendChild(new Option(n + ' (0x' + hexb(Proto.Opcode[n], 2) + ')', n)); }); // name + hex value
     }
   }
+  /**
+   * Converts a hex string to a byte-string.
+   * @param {string} hex - the hex-encoded text (non-hex characters are stripped).
+   * @returns {string} the decoded byte-string.
+   */
   function hexToByteStr(hex) {
-    hex = (hex || '').replace(/[^0-9A-Fa-f]/g, '');
-    var s = '';
-    for (var i = 0; i + 1 < hex.length; i += 2) s += String.fromCharCode(parseInt(hex.substr(i, 2), 16));
-    return s;
+    hex = (hex || '').replace(/[^0-9A-Fa-f]/g, '');                    // strip anything that isn't a hex digit (spaces, etc.)
+    var s = '';                                                         // accumulator byte-string
+    for (var i = 0; i + 1 < hex.length; i += 2) s += String.fromCharCode(parseInt(hex.substr(i, 2), 16)); // decode each 2-char hex pair
+    return s;                                                           // hand back the decoded bytes
   }
+  /**
+   * Sends the raw hex payload box's contents.
+   * @returns {void}
+   */
   function sendRaw() {
-    var deviceKey = state.activeDevice, device = Engine.devices[deviceKey];
-    var payloadHex = $('raw-payload').value;
-    var transport = $('raw-transport').value;
-    var tag = deviceKey === 'diffuser' ? 'DIF' : 'TV';
-    if (transport === 'udp') {
-      var envelope = $('raw-envelope').checked;
-      var opcodeName = $('raw-opcode') ? $('raw-opcode').value : 'HELLO';
-      var payload = hexToByteStr(payloadHex);
-      var wire;
-      if (envelope) {
-        var s = Engine.nextSeq();
-        wire = Engine.buildFrame(Proto.Opcode[opcodeName], s, Proto.Flag.ACK_REQ, payload);
-        Engine.logAppend(tag, 'send', 'UDP(raw) > ' + device.ip + ' [' + opcodeName + '] seq=' + s + ' ' + Engine.toHex(payload) + ' [framed]');
-      } else {
-        wire = payload;
-        Engine.logAppend(tag, 'send', 'UDP(raw) > ' + device.ip + ' ' + Engine.toHex(payload) + ' [unframed bytes]');
+    var deviceKey = state.activeDevice, device = Engine.devices[deviceKey]; // target device and its connection defaults
+    var payloadHex = $('raw-payload').value;                           // the raw hex text typed into the box
+    var transport = $('raw-transport').value;                          // 'udp' or 'telnet'
+    var tag = deviceKey === 'diffuser' ? 'DIF' : 'TV';                // log tag for this device
+    if (transport === 'udp') {                                          // UDP raw send
+      var envelope = $('raw-envelope').checked;                        // whether to wrap in a real v1 frame
+      var opcodeName = $('raw-opcode') ? $('raw-opcode').value : 'HELLO'; // chosen opcode name, defaulting to HELLO
+      var payload = hexToByteStr(payloadHex);                          // decode the typed hex into raw bytes
+      var wire;                                                         // the final bytes actually put on the wire
+      if (envelope) {                                                   // wrap in a full v1 frame
+        var s = Engine.nextSeq();                                       // sequence number for this frame
+        wire = Engine.buildFrame(Proto.Opcode[opcodeName], s, Proto.Flag.ACK_REQ, payload); // build the complete frame
+        Engine.logAppend(tag, 'send', 'UDP(raw) > ' + device.ip + ' [' + opcodeName + '] seq=' + s + ' ' + Engine.toHex(payload) + ' [framed]'); // log the framed send
+      } else {                                                          // send the raw bytes completely unwrapped
+        wire = payload;                                                  // no frame header/CRC at all
+        Engine.logAppend(tag, 'send', 'UDP(raw) > ' + device.ip + ' ' + Engine.toHex(payload) + ' [unframed bytes]'); // log the unframed send
       }
       Net.sendUdp(device.ip, device.udpPort, wire, device.timeoutMs, function (result) {
-        if (result.status === 'OK') {
-          for (var i = 0; i < result.replies.length; i++) Engine.logAppend(tag, 'recv', 'UDP(raw) < ' + Engine.describeFrame(Engine.parseFrame(result.replies[i])));
-        } else {
-          Engine.logAppend(tag, 'err', 'UDP(raw) < ' + result.status + (result.message ? (': ' + result.message) : ''));
+        if (result.status === 'OK') {                                    // at least one reply arrived
+          for (var i = 0; i < result.replies.length; i++) Engine.logAppend(tag, 'recv', 'UDP(raw) < ' + Engine.describeFrame(Engine.parseFrame(result.replies[i]))); // log each decoded reply
+        } else {                                                          // TIMEOUT or ERROR
+          Engine.logAppend(tag, 'err', 'UDP(raw) < ' + result.status + (result.message ? (': ' + result.message) : '')); // log the failure
         }
       });
-    } else {
-      var text = $('raw-payload').value;
-      Engine.logAppend(tag, 'send', 'TCP(raw) > ' + device.ip + ':' + device.telnetPort + ' ' + text);
+    } else {                                                            // Telnet raw send
+      var text = $('raw-payload').value;                                // plain text, sent as-is (no hex decoding for Telnet)
+      Engine.logAppend(tag, 'send', 'TCP(raw) > ' + device.ip + ':' + device.telnetPort + ' ' + text); // log the outgoing line
       Net.sendTcp(device.ip, device.telnetPort, text, device.timeoutMs + 300, function (result) {
-        if (result.status === 'OK') Engine.logAppend(tag, 'recv', 'TCP(raw) < ' + (result.replies[0] || '(empty)'));
-        else Engine.logAppend(tag, 'err', 'TCP(raw) < ' + result.status + (result.message ? (': ' + result.message) : ''));
+        if (result.status === 'OK') Engine.logAppend(tag, 'recv', 'TCP(raw) < ' + (result.replies[0] || '(empty)')); // log the reply
+        else Engine.logAppend(tag, 'err', 'TCP(raw) < ' + result.status + (result.message ? (': ' + result.message) : '')); // log the failure
       });
     }
   }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot(); // run boot() once the DOM is ready (or immediately if it already is)
 })();

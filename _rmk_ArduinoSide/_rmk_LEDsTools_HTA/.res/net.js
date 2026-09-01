@@ -30,13 +30,25 @@
  * engine) has no native JSON object at all, confirmed live: JSON.parse/
  * JSON.stringify throw "'JSON' is undefined" rather than just being slow
  * or quirky.
+ *
+ * File: net.js
+ * Description: HTA-side transport layer - every command actually reaches
+ *              the wire through the local ledstools_console.py HTTP
+ *              relay (mshta/JScript has no socket API of its own). Also
+ *              owns the relay's own lifecycle (probe/auto-launch/
+ *              shutdown), compiler/monitor job control, %TEMP%-file
+ *              polling for the two things a timer-driven XHR can't
+ *              reliably do here, and small file-I/O helpers for the
+ *              activity log.
+ * Author: FuzzBC
+ * Date: 2026-08-27
  */
 
-var Net = (function () {
+var Net = (function () {                                                // IIFE module exposing the transport API on window.Net
   'use strict';
 
-  var shell = new ActiveXObject('WScript.Shell');
-  var fso = new ActiveXObject('Scripting.FileSystemObject');
+  var shell = new ActiveXObject('WScript.Shell');                      // for ExpandEnvironmentStrings/Run (process launch, env vars)
+  var fso = new ActiveXObject('Scripting.FileSystemObject');           // for file/folder I/O (no such API in plain JScript)
 
   // Client-side half of a debug trail for diagnosing exactly this class of
   // "something's stuck and nobody can tell why" bug without needing screen
@@ -46,17 +58,22 @@ var Net = (function () {
   // both be read back after the fact from plain text files. Append-only,
   // one line per call, wrapped in try/catch - this must never itself be a
   // new way for something to hang or throw.
+  /**
+   * Appends a timestamped line to the client debug log file.
+   * @param {string} msg - the message to log.
+   * @returns {void}
+   */
   function debugLog(msg) {
-    try {
-      var path = shell.ExpandEnvironmentStrings('%TEMP%') + '\\ledstools_client_debug.log';
-      var stream = fso.OpenTextFile(path, 8, true, 0); // 8 = ForAppending, create if missing, ASCII
-      var d = new Date();
-      var hh = d.getHours(), mm = d.getMinutes(), ss = d.getSeconds(), ms = d.getMilliseconds();
-      var ts = (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm + ':' + (ss < 10 ? '0' : '') + ss +
-        '.' + (ms < 100 ? (ms < 10 ? '00' : '0') : '') + ms;
-      stream.WriteLine(ts + ' ' + msg);
-      stream.Close();
-    } catch (e) { /* must never be the thing that breaks - best effort only */ }
+    try {                                                                // this must never itself be the thing that breaks
+      var path = shell.ExpandEnvironmentStrings('%TEMP%') + '\\ledstools_client_debug.log'; // fixed log path under the user's temp folder
+      var stream = fso.OpenTextFile(path, 8, true, 0); // 8 = ForAppending, create if missing, ASCII # open (or create) the log for appending
+      var d = new Date();                                                // current time for the timestamp prefix
+      var hh = d.getHours(), mm = d.getMinutes(), ss = d.getSeconds(), ms = d.getMilliseconds(); // extract each time component
+      var ts = (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm + ':' + (ss < 10 ? '0' : '') + ss + // zero-pad hours/minutes/seconds
+        '.' + (ms < 100 ? (ms < 10 ? '00' : '0') : '') + ms;            // zero-pad milliseconds to 3 digits
+      stream.WriteLine(ts + ' ' + msg);                                // write the timestamped line
+      stream.Close();                                                    // release the file handle
+    } catch (e) { /* must never be the thing that breaks - best effort only */ } // swallow any failure - logging is best-effort only
   }
 
   // This .hta's own folder, so script paths work no matter what the
@@ -64,24 +81,33 @@ var Net = (function () {
   // "Run as administrator", ...). Computed up front, before probeRelay()/
   // tryLaunchRelay() run below - they need RES_DIR immediately, not after
   // the rest of this IIFE has finished executing.
+  /**
+   * Derives the HTA's own folder from location.href.
+   * @returns {string} the HTA's containing directory as a Windows-style path.
+   */
   function computeBaseDir() {
-    var p = location.href;
-    p = p.replace(/^file:\/\/\//, '');
-    try { p = decodeURIComponent(p); } catch (e) { /* leave as-is */ }
-    p = p.replace(/\//g, '\\');
-    var i = p.lastIndexOf('\\');
-    return i === -1 ? p : p.substring(0, i);
+    var p = location.href;                                              // the HTA's own file:// URL
+    p = p.replace(/^file:\/\/\//, '');                                 // strip the file:// scheme prefix
+    try { p = decodeURIComponent(p); } catch (e) { /* leave as-is */ } // undo URL-encoding (e.g. spaces as %20), tolerating a malformed sequence
+    p = p.replace(/\//g, '\\');                                        // normalise to Windows-style backslashes
+    var i = p.lastIndexOf('\\');                                        // find the last path separator
+    return i === -1 ? p : p.substring(0, i);                           // return everything before the filename (or the whole string if no separator)
   }
-  var BASE_DIR = computeBaseDir();
-  var RES_DIR = BASE_DIR + '\\.res';
+  var BASE_DIR = computeBaseDir();                                      // this HTA's own directory
+  var RES_DIR = BASE_DIR + '\\.res';                                    // the .res subfolder holding every script/resource
 
+  /**
+   * Quotes a string for Win32 command-line use.
+   * @param {string} s - the value to quote (typically a file path).
+   * @returns {string} the value wrapped in double quotes, with embedded quotes escaped.
+   */
   function q(s) {
     // Win32/CreateProcess argument quoting (what WshShell.Run's command
     // line expects) - wrap in quotes, escape any embedded quote as \" .
     // Only ever used on file paths here (the relay script, a saved log),
     // which shouldn't legitimately contain a quote, but this covers the
     // (unlikely) case a folder got renamed to something containing one.
-    return '"' + String(s).replace(/"/g, '\\"') + '"';
+    return '"' + String(s).replace(/"/g, '\\"') + '"';                 // wrap in quotes, escaping any embedded quote
   }
 
   // ---------------------------------------------------------- HTTP relay
@@ -92,22 +118,26 @@ var Net = (function () {
   // spawn) - this is the only way a send reaches the wire. Callers
   // (protocol.js, ui.js) just get back a {status, replies} result either
   // way, whether the relay answered or the call failed outright.
-  var RELAY_HOST = '127.0.0.1';
-  var RELAY_PORT = 8765;
-  var RELAY_BASE = 'http://' + RELAY_HOST + ':' + RELAY_PORT;
+  var RELAY_HOST = '127.0.0.1';                                         // the relay always runs on this machine
+  var RELAY_PORT = 8765;                                                // fixed local port the relay listens on
+  var RELAY_BASE = 'http://' + RELAY_HOST + ':' + RELAY_PORT;          // base URL for every relay HTTP call
   // 'unknown' until the startup probe resolves (or times out) - treated the
   // same as 'unavailable' so nothing blocks waiting on it.
-  var relayState = 'unknown';
+  var relayState = 'unknown';                                           // 'unknown' | 'available' | 'unavailable'
 
+  /**
+   * Creates an XMLHTTP object (ActiveX or native), whichever is available.
+   * @returns {Object|null} a usable XHR-like object, or null if neither constructor is available.
+   */
   function newXhr() {
-    try { return new ActiveXObject('Msxml2.XMLHTTP.6.0'); } catch (e) { /* try next */ }
-    try { return new XMLHttpRequest(); } catch (e2) { return null; }
+    try { return new ActiveXObject('Msxml2.XMLHTTP.6.0'); } catch (e) { /* try next */ } // preferred: modern MSXML XHR implementation
+    try { return new XMLHttpRequest(); } catch (e2) { return null; }   // fallback: native XHR, or give up entirely
   }
 
   // Set once the auto-launch has been attempted this session, so a still-
   // starting relay (or one that genuinely isn't installed) doesn't get a
   // fresh `python ... --serve` spawned on every single failed probe/send.
-  var relayLaunchAttempted = false;
+  var relayLaunchAttempted = false;                                     // guards tryLaunchRelay() to at most one attempt per session
 
   // Every relay call is SYNCHRONOUS (xhr.open(..., false)), not async with
   // onreadystatechange - an earlier async version left commands silently
@@ -121,17 +151,21 @@ var Net = (function () {
   // running) fails near-instantly rather than hanging on a slow network
   // timeout, and a live relay answers in low tens of ms (which the
   // "Command" UI already waits on today regardless).
+  /**
+   * Checks relay health, triggers auto-launch if down.
+   * @returns {void}: sets the module-level relayState as a side effect.
+   */
   function probeRelay() {
-    var xhr = newXhr();
-    if (!xhr) { relayState = 'unavailable'; return; }
-    try {
-      xhr.open('GET', RELAY_BASE + '/health', false);
-      xhr.send();
-      relayState = (xhr.status === 200) ? 'available' : 'unavailable';
+    var xhr = newXhr();                                                 // acquire a usable XHR object
+    if (!xhr) { relayState = 'unavailable'; return; }                  // no XHR implementation available at all - give up
+    try {                                                                // the request itself can throw (connection refused, etc.)
+      xhr.open('GET', RELAY_BASE + '/health', false);                  // synchronous health-check request
+      xhr.send();                                                        // fire it
+      relayState = (xhr.status === 200) ? 'available' : 'unavailable'; // 200 means the relay answered and is healthy
     } catch (e) {
-      relayState = 'unavailable';
+      relayState = 'unavailable';                                       // the request itself failed (relay not listening)
     }
-    if (relayState === 'unavailable') tryLaunchRelay();
+    if (relayState === 'unavailable') tryLaunchRelay();                // not running - attempt to start it
   }
 
   // Bare "python.exe" resolves through Windows' App Execution Alias stub
@@ -147,21 +181,25 @@ var Net = (function () {
   // break this), falling back to the bare command only if that layout
   // isn't found - matches degrading gracefully to a clear ERROR per send
   // if python genuinely isn't installed at all.
+  /**
+   * Locates the real python.exe under LOCALAPPDATA.
+   * @returns {string} a fully-qualified path to python.exe if found, otherwise the bare command name as a fallback.
+   */
   function findPythonExe() {
-    try {
-      var pyRoot = shell.ExpandEnvironmentStrings('%LOCALAPPDATA%') + '\\Python';
-      if (fso.FolderExists(pyRoot)) {
-        var folders = new Enumerator(fso.GetFolder(pyRoot).SubFolders);
-        for (; !folders.atEnd(); folders.moveNext()) {
-          var f = folders.item();
-          if (/^pythoncore-/i.test(f.Name)) {
-            var exe = f.Path + '\\python.exe';
-            if (fso.FileExists(exe)) return exe;
+    try {                                                                // any step here can fail on an unusual install layout
+      var pyRoot = shell.ExpandEnvironmentStrings('%LOCALAPPDATA%') + '\\Python'; // the python.org installer's install root
+      if (fso.FolderExists(pyRoot)) {                                   // that layout actually exists on this machine
+        var folders = new Enumerator(fso.GetFolder(pyRoot).SubFolders); // every version folder under it
+        for (; !folders.atEnd(); folders.moveNext()) {                 // walk each version folder
+          var f = folders.item();                                       // this folder's File/Folder object
+          if (/^pythoncore-/i.test(f.Name)) {                          // matches the "pythoncore-<version>" naming pattern
+            var exe = f.Path + '\\python.exe';                         // expected interpreter path inside it
+            if (fso.FileExists(exe)) return exe;                       // found a real interpreter - use it
           }
         }
       }
-    } catch (e) { /* fall through to the bare command below */ }
-    return 'python.exe';
+    } catch (e) { /* fall through to the bare command below */ }        // any failure just falls through to the generic fallback
+    return 'python.exe';                                                // last resort: hope the bare command resolves correctly
   }
 
   // The relay (ledstools_console.py --serve) is a separate process nobody
@@ -170,15 +208,19 @@ var Net = (function () {
   // no separate manual step, while still degrading gracefully (a clear
   // ERROR per send, see sendUdp/sendTcp) if python isn't on PATH or the
   // script has been moved/deleted.
+  /**
+   * Hidden-launches the relay process once per session.
+   * @returns {void}
+   */
   function tryLaunchRelay() {
-    if (relayLaunchAttempted) return;
-    relayLaunchAttempted = true;
-    var script = RES_DIR + '\\ledstools_console.py';
-    if (!fso.FileExists(script)) return;
-    try {
-      shell.Run(q(findPythonExe()) + ' ' + q(script) + ' --serve --no-hello', 0, false);
+    if (relayLaunchAttempted) return;                                  // already tried this session - don't spawn another
+    relayLaunchAttempted = true;                                        // mark the attempt as made, regardless of outcome
+    var script = RES_DIR + '\\ledstools_console.py';                  // the relay server script's path
+    if (!fso.FileExists(script)) return;                               // script missing/moved - nothing to launch
+    try {                                                                // launching can fail (python not found, permissions)
+      shell.Run(q(findPythonExe()) + ' ' + q(script) + ' --serve --no-hello', 0, false); // launch hidden (windowStyle 0), don't wait
     } catch (e) {
-      return;   // python not on PATH, or launch failed - sends will report ERROR
+      return;   // python not on PATH, or launch failed - sends will report ERROR # nothing more to do - later sends will surface the failure
     }
     // Give it a moment to bind its sockets and start listening before the
     // next probe - a UDP socket + HTTP server start in well under a
@@ -186,7 +228,7 @@ var Net = (function () {
     // keep reporting ERROR a little longer until the relay actually comes
     // up. window.setTimeout itself is a plain DOM timer (not a COM async
     // event), so this part isn't the same unverified risk as async XHR.
-    window.setTimeout(probeRelay, 1800);
+    window.setTimeout(probeRelay, 1800);                                 // re-probe after giving the relay time to start listening
   }
 
   // The relay was auto-launched detached from this window (WshShell.Run,
@@ -200,17 +242,21 @@ var Net = (function () {
   // the POST just fails near-instantly (same refused-localhost-connection
   // behaviour probeRelay()'s comment describes) and there's nothing to
   // clean up anyway.
+  /**
+   * POSTs /shutdown to the relay on window unload.
+   * @returns {void}
+   */
   function shutdownRelay() {
-    var xhr = newXhr();
-    if (!xhr) return;
-    try {
-      xhr.open('POST', RELAY_BASE + '/shutdown', false);
-      xhr.send();
-    } catch (e) { /* relay wasn't running - nothing to do */ }
+    var xhr = newXhr();                                                 // acquire a usable XHR object
+    if (!xhr) return;                                                   // no XHR available - nothing we can do
+    try {                                                                // the relay may not even be running
+      xhr.open('POST', RELAY_BASE + '/shutdown', false);                // synchronous shutdown request
+      xhr.send();                                                        // fire it
+    } catch (e) { /* relay wasn't running - nothing to do */ }          // failure just means there was nothing to shut down
   }
-  window.addEventListener('beforeunload', shutdownRelay);
+  window.addEventListener('beforeunload', shutdownRelay);               // fire the shutdown request as the window is closing
 
-  probeRelay();
+  probeRelay();                                                          // check relay health (and auto-launch if needed) at startup
 
   // hex = the payload as a hex string (already what strToHex(payload)
   // produces), timeoutMs goes on the query string - the request body is
@@ -225,22 +271,36 @@ var Net = (function () {
   // socket per (ip, port) target (see ledstools_console.py's ConsolePool)
   // rather than one fixed socket for everything. Omitting them targets
   // whatever the relay process itself was started against.
+  /**
+   * Synchronous POST to relay, parses envelope.
+   * @param {string} path - the relay endpoint path (e.g. '/udp', '/tcp').
+   * @param {string} hex - the hex-encoded payload to send as the request body.
+   * @param {number} timeoutMs - reply-collection timeout, passed on the query string.
+   * @param {string} [ip] - target device IP, for /udp and /tcp requests.
+   * @param {number} [port] - target device port, for /udp and /tcp requests.
+   * @returns {{status:string, replies:string[]}|null} the parsed envelope on success, or null on any transport failure.
+   */
   function relayPost(path, hex, timeoutMs, ip, port) {
     // Returns {status, replies} on success, or null on any transport
     // failure - null means the caller should report the relay as unavailable.
-    var xhr = newXhr();
-    if (!xhr) { relayState = 'unavailable'; return null; }
-    try {
-      var url = RELAY_BASE + path + '?timeout_ms=' + parseInt(timeoutMs, 10);
-      if (ip) url += '&ip=' + encodeURIComponent(ip);
-      if (port) url += '&port=' + parseInt(port, 10);
-      xhr.open('POST', url, false);
-      xhr.send(hex);
-      if (xhr.status !== 200) { relayState = 'unavailable'; return null; }
-      return parseEnvelope(xhr.responseText);
+    var xhr = newXhr();                                                 // acquire a usable XHR object
+    if (!xhr) { debugLog('relayPost: newXhr() failed'); relayState = 'unavailable'; return null; } // no XHR available - report unavailable
+    try {                                                                // the request itself can throw (connection refused, etc.)
+      var url = RELAY_BASE + path + '?timeout_ms=' + parseInt(timeoutMs, 10); // base URL plus the timeout query param
+      if (ip) url += '&ip=' + encodeURIComponent(ip);                  // add the target IP, if given
+      if (port) url += '&port=' + parseInt(port, 10);                  // add the target port, if given
+      debugLog('relayPost -> ' + url + '  body=' + hex);               // trace the outgoing request, including which device it targets
+      xhr.open('POST', url, false);                                    // synchronous POST request
+      xhr.send(hex);                                                    // body is just the hex payload text
+      debugLog('relayPost <- ' + url + '  status=' + xhr.status);      // trace the response status
+      if (xhr.status !== 200) { relayState = 'unavailable'; return null; } // non-200 means something's wrong with the relay
+      var parsed = parseEnvelope(xhr.responseText);                    // decode the OK/TIMEOUT/ERROR envelope
+      debugLog('relayPost <- ' + url + '  envelope=' + (parsed ? parsed.status : 'null')); // trace the decoded outcome
+      return parsed;                                                     // hand back the decoded envelope
     } catch (e) {
-      relayState = 'unavailable';
-      return null;
+      debugLog('relayPost: exception ' + e.message);                  // trace the transport exception
+      relayState = 'unavailable';                                       // the request itself failed
+      return null;                                                       // report transport failure to the caller
     }
   }
 
@@ -253,76 +313,118 @@ var Net = (function () {
   // any byte that doesn't decode cleanly falls back to its raw code point
   // rather than throwing, since this is diagnostic console text, not a
   // strict protocol field.
+  /**
+   * Decodes a hex string as UTF-8 text.
+   * @param {string} hex - the hex-encoded bytes to decode.
+   * @returns {string} the decoded text, with malformed sequences falling back to raw code points.
+   */
   function hexToStr(hex) {
-    var bytes = [];
-    for (var i = 0; i + 1 < hex.length; i += 2) bytes.push(parseInt(hex.substr(i, 2), 16));
-    var out = '', n = bytes.length;
-    for (i = 0; i < n; i++) {
-      var b0 = bytes[i];
-      if (b0 < 0x80) {
-        out += String.fromCharCode(b0);
-      } else if ((b0 & 0xE0) === 0xC0 && i + 1 < n && (bytes[i + 1] & 0xC0) === 0x80) {
-        out += String.fromCharCode(((b0 & 0x1F) << 6) | (bytes[i + 1] & 0x3F));
-        i += 1;
-      } else if ((b0 & 0xF0) === 0xE0 && i + 2 < n && (bytes[i + 1] & 0xC0) === 0x80 && (bytes[i + 2] & 0xC0) === 0x80) {
-        out += String.fromCharCode(((b0 & 0x0F) << 12) | ((bytes[i + 1] & 0x3F) << 6) | (bytes[i + 2] & 0x3F));
-        i += 2;
-      } else if ((b0 & 0xF8) === 0xF0 && i + 3 < n && (bytes[i + 1] & 0xC0) === 0x80 && (bytes[i + 2] & 0xC0) === 0x80 && (bytes[i + 3] & 0xC0) === 0x80) {
+    var bytes = [];                                                     // decoded raw byte values
+    for (var i = 0; i + 1 < hex.length; i += 2) bytes.push(parseInt(hex.substr(i, 2), 16)); // decode each 2-char hex pair
+    var out = '', n = bytes.length;                                     // accumulator string and byte count
+    for (i = 0; i < n; i++) {                                            // walk every decoded byte, advancing by variable amounts below
+      var b0 = bytes[i];                                                 // the lead byte of this character
+      if (b0 < 0x80) {                                                   // single-byte ASCII
+        out += String.fromCharCode(b0);                                 // pass it through directly
+      } else if ((b0 & 0xE0) === 0xC0 && i + 1 < n && (bytes[i + 1] & 0xC0) === 0x80) { // 2-byte UTF-8 sequence
+        out += String.fromCharCode(((b0 & 0x1F) << 6) | (bytes[i + 1] & 0x3F)); // decode the 2-byte code point
+        i += 1;                                                          // consumed one extra continuation byte
+      } else if ((b0 & 0xF0) === 0xE0 && i + 2 < n && (bytes[i + 1] & 0xC0) === 0x80 && (bytes[i + 2] & 0xC0) === 0x80) { // 3-byte UTF-8 sequence
+        out += String.fromCharCode(((b0 & 0x0F) << 12) | ((bytes[i + 1] & 0x3F) << 6) | (bytes[i + 2] & 0x3F)); // decode the 3-byte code point (covers box-drawing glyphs)
+        i += 2;                                                          // consumed two extra continuation bytes
+      } else if ((b0 & 0xF8) === 0xF0 && i + 3 < n && (bytes[i + 1] & 0xC0) === 0x80 && (bytes[i + 2] & 0xC0) === 0x80 && (bytes[i + 3] & 0xC0) === 0x80) { // 4-byte UTF-8 sequence
         // Surrogate pair - codepoint > 0xFFFF, never actually emitted by
         // this console's text but handled for completeness.
-        var cp = ((b0 & 0x07) << 18) | ((bytes[i + 1] & 0x3F) << 12) | ((bytes[i + 2] & 0x3F) << 6) | (bytes[i + 3] & 0x3F);
-        cp -= 0x10000;
-        out += String.fromCharCode(0xD800 + (cp >> 10), 0xDC00 + (cp & 0x3FF));
-        i += 3;
-      } else {
-        out += String.fromCharCode(b0);
+        var cp = ((b0 & 0x07) << 18) | ((bytes[i + 1] & 0x3F) << 12) | ((bytes[i + 2] & 0x3F) << 6) | (bytes[i + 3] & 0x3F); // decode the full 4-byte code point
+        cp -= 0x10000;                                                   // offset into the surrogate-pair range
+        out += String.fromCharCode(0xD800 + (cp >> 10), 0xDC00 + (cp & 0x3FF)); // emit as a UTF-16 surrogate pair
+        i += 3;                                                          // consumed three extra continuation bytes
+      } else {                                                           // malformed/unexpected byte sequence
+        out += String.fromCharCode(b0);                                 // fall back to treating it as a raw code point
       }
     }
-    return out;
+    return out;                                                         // hand back the decoded text
   }
-  function hex2(b) { var s = (b & 0xFF).toString(16); return s.length < 2 ? '0' + s : s; }
+  /**
+   * Formats a byte as 2-digit hex.
+   * @param {number} b - the byte value (masked to [0,255]).
+   * @returns {string} zero-padded 2-character hex string.
+   */
+  function hex2(b) { var s = (b & 0xFF).toString(16); return s.length < 2 ? '0' + s : s; } // pad a single hex digit with a leading zero
   // Payload bytes are sent to the relay hex-encoded, not raw - keeps the
   // HTTP request body plain ASCII (matching the hex envelope this file's
   // header describes) no matter what's actually in the payload, and the
   // relay decodes it right back with bytes.fromhex() (see
   // ledstools_console.py).
+  /**
+   * Encodes a byte-string as hex.
+   * @param {string} s - a byte-string (charCodeAt(i) is byte i).
+   * @returns {string} the hex-encoded representation.
+   */
   function strToHex(s) {
-    var out = '';
-    for (var i = 0; i < s.length; i++) out += hex2(s.charCodeAt(i));
-    return out;
+    var out = '';                                                       // accumulates the hex string
+    for (var i = 0; i < s.length; i++) out += hex2(s.charCodeAt(i));   // hex-encode each byte
+    return out;                                                         // hand back the complete hex string
   }
 
+  /**
+   * Parses the relay's OK/TIMEOUT/ERROR text envelope.
+   * @param {string} body - the raw HTTP response body.
+   * @returns {{status:string, replies?:string[], message?:string}} the decoded envelope.
+   */
   function parseEnvelope(body) {
-    var lines = (body || '').replace(/\r\n/g, '\n').split('\n');
-    while (lines.length && lines[lines.length - 1] === '') lines.pop();
-    var status = lines[0] || '';
-    if (status === 'OK') {
-      var count = parseInt(lines[1], 10);
-      if (isNaN(count)) count = 0;
-      var replies = [];
-      for (var i = 0; i < count; i++) replies.push(hexToStr(lines[2 + i] || ''));
-      return { status: 'OK', replies: replies };
+    var lines = (body || '').replace(/\r\n/g, '\n').split('\n');       // normalise line endings and split into lines
+    while (lines.length && lines[lines.length - 1] === '') lines.pop(); // drop trailing blank lines from the split
+    var status = lines[0] || '';                                        // first line is always the status keyword
+    if (status === 'OK') {                                              // success envelope
+      var count = parseInt(lines[1], 10);                              // declared reply count
+      if (isNaN(count)) count = 0;                                     // tolerate a malformed count
+      var replies = [];                                                 // decoded reply payloads
+      for (var i = 0; i < count; i++) replies.push(hexToStr(lines[2 + i] || '')); // decode each reply's hex line
+      return { status: 'OK', replies: replies };                       // report success with every decoded reply
     }
-    if (status === 'TIMEOUT' || status === 'ERROR') {
-      return { status: status, message: lines[1] || '', replies: [] };
+    if (status === 'TIMEOUT' || status === 'ERROR') {                  // failure envelope
+      return { status: status, message: lines[1] || '', replies: [] }; // report the failure with its message
     }
-    return { status: 'ERROR', message: 'unrecognised relay response: ' + (body || '').slice(0, 200), replies: [] };
+    return { status: 'ERROR', message: 'unrecognised relay response: ' + (body || '').slice(0, 200), replies: [] }; // unexpected format - report as an error
   }
 
   // Relay-unavailable is reported the same shape as a device TIMEOUT/ERROR
   // so callers (protocol.js, ui.js) never need a separate code path for it.
+  /**
+   * Builds a synthetic ERROR result for when the relay itself can't be reached.
+   * @returns {{status:string, message:string, replies:Array}} an ERROR-shaped result.
+   */
   function relayUnavailable() {
-    return { status: 'ERROR', message: 'HTTP relay unavailable - start "ledstools_console.py --serve" and try again.', replies: [] };
+    return { status: 'ERROR', message: 'HTTP relay unavailable - start "ledstools_console.py --serve" and try again.', replies: [] }; // consistent shape with a real device error
   }
 
+  /**
+   * Sends a UDP payload via the relay.
+   * @param {string} ip - target device IP.
+   * @param {number} port - target device port.
+   * @param {string} payload - the raw byte-string payload (already framed if needed).
+   * @param {number} timeoutMs - reply-collection timeout.
+   * @param {Function} cb - called with the {status, replies} result.
+   * @returns {void}
+   */
   function sendUdp(ip, port, payload, timeoutMs, cb) {
-    var result = relayPost('/udp', strToHex(payload), timeoutMs, ip, port);
-    cb(result || relayUnavailable());
+    var result = relayPost('/udp', strToHex(payload), timeoutMs, ip, port); // hex-encode and POST to the relay's UDP endpoint
+    cb(result || relayUnavailable());                                  // fall back to a synthetic error if the relay call itself failed
   }
 
+  /**
+   * Sends a TCP payload via the relay.
+   * @param {string} ip - target device IP (bound into the relay's persistent Telnet link).
+   * @param {number} port - target device port.
+   * @param {string} payload - the raw byte-string payload (a line of console text).
+   * @param {number} timeoutMs - reply-collection timeout.
+   * @param {Function} cb - called with the {status, replies} result.
+   * @returns {void}
+   */
   function sendTcp(ip, port, payload, timeoutMs, cb) {
-    var result = relayPost('/tcp', strToHex(payload), timeoutMs);
-    cb(result || relayUnavailable());
+    var result = relayPost('/tcp', strToHex(payload), timeoutMs, ip, port); // hex-encode and POST to the relay's TCP endpoint, targeting this device
+    cb(result || relayUnavailable());                                  // fall back to a synthetic error if the relay call itself failed
   }
 
   // --------------------------------------------------- compile/flash jobs
@@ -333,46 +435,92 @@ var Net = (function () {
   // device, progress %, final result, then N new {kind, message} lines,
   // then the lastSeq cursor for the caller's next poll). Same hex-encoding
   // convention as everywhere else in this file, still not JSON.
+  /**
+   * POSTs a compile/flash/monitor control call.
+   * @param {string} path - the relay control endpoint path (e.g. '/op/compile?device=...').
+   * @param {Function} cb - called with {ok, message}, or null on transport failure.
+   * @returns {void}
+   */
   function opControlPost(path, cb) {
-    debugLog('opControlPost -> ' + path);
-    var xhr = newXhr();
-    if (!xhr) { debugLog('opControlPost: newXhr() failed'); cb(null); return; }
-    try {
-      xhr.open('POST', RELAY_BASE + path, false);
-      xhr.send();
-      debugLog('opControlPost <- ' + path + ' status=' + xhr.status);
-      if (xhr.status !== 200 && xhr.status !== 400) { cb(null); return; }
-      var lines = (xhr.responseText || '').replace(/\r\n/g, '\n').split('\n');
-      while (lines.length && lines[lines.length - 1] === '') lines.pop();
-      cb({ ok: lines[0] === 'OK', message: hexToStr(lines[1] || '') });
-    } catch (e) { debugLog('opControlPost: exception ' + e.message); cb(null); }
+    debugLog('opControlPost -> ' + path);                              // trace the outgoing call
+    var xhr = newXhr();                                                 // acquire a usable XHR object
+    if (!xhr) { debugLog('opControlPost: newXhr() failed'); cb(null); return; } // no XHR available - report failure
+    try {                                                                // the request itself can throw
+      xhr.open('POST', RELAY_BASE + path, false);                      // synchronous POST request
+      xhr.send();                                                        // fire it, no body needed for these control calls
+      debugLog('opControlPost <- ' + path + ' status=' + xhr.status);  // trace the response status
+      if (xhr.status !== 200 && xhr.status !== 400) { cb(null); return; } // 400 is a valid "rejected" response too, anything else is a transport problem
+      var lines = (xhr.responseText || '').replace(/\r\n/g, '\n').split('\n'); // normalise and split the short OK/ERR envelope
+      while (lines.length && lines[lines.length - 1] === '') lines.pop(); // drop trailing blank lines
+      cb({ ok: lines[0] === 'OK', message: hexToStr(lines[1] || '') }); // decode the status line and hex-encoded message
+    } catch (e) { debugLog('opControlPost: exception ' + e.message); cb(null); } // report any transport exception as failure
   }
-  function opCompile(device, cb) { opControlPost('/op/compile?device=' + encodeURIComponent(device), cb); }
-  function opFlash(device, cb) { opControlPost('/op/flash?device=' + encodeURIComponent(device), cb); }
-  function opStop(cb) { opControlPost('/op/stop', cb); }
+  /**
+   * Starts a compile job via relay.
+   * @param {string} device - the device key to compile for.
+   * @param {Function} cb - called with {ok, message}, or null on failure.
+   * @returns {void}
+   */
+  function opCompile(device, cb) { opControlPost('/op/compile?device=' + encodeURIComponent(device), cb); } // delegate to the shared control-POST helper
+  /**
+   * Starts a flash job via relay.
+   * @param {string} device - the device key to compile+flash.
+   * @param {Function} cb - called with {ok, message}, or null on failure.
+   * @returns {void}
+   */
+  function opFlash(device, cb) { opControlPost('/op/flash?device=' + encodeURIComponent(device), cb); } // delegate to the shared control-POST helper
+  /**
+   * Requests stop of running compile/flash job.
+   * @param {Function} cb - called with {ok, message}, or null on failure.
+   * @returns {void}
+   */
+  function opStop(cb) { opControlPost('/op/stop', cb); }                // delegate to the shared control-POST helper
 
   // Direct, click-triggered - safe as a plain XHR the same way opCompile/
   // opFlash/opStop are (see opControlPost's own comment); only the ongoing
   // *poll* of what's arrived since needs the file-based route below.
-  function monitorConnect(kind, cb) { opControlPost('/monitor/' + kind + '/connect', cb); }
-  function monitorDisconnect(kind, cb) { opControlPost('/monitor/' + kind + '/disconnect', cb); }
+  /**
+   * Connects a live serial/telnet monitor.
+   * @param {string} kind - 'serial' or 'telnet'.
+   * @param {Function} cb - called with {ok, message}, or null on failure.
+   * @returns {void}
+   */
+  function monitorConnect(kind, cb) { opControlPost('/monitor/' + kind + '/connect', cb); } // delegate to the shared control-POST helper
+  /**
+   * Disconnects a live monitor.
+   * @param {string} kind - 'serial' or 'telnet'.
+   * @param {Function} cb - called with {ok, message}, or null on failure.
+   * @returns {void}
+   */
+  function monitorDisconnect(kind, cb) { opControlPost('/monitor/' + kind + '/disconnect', cb); } // delegate to the shared control-POST helper
 
+  /**
+   * Polls compile job output via XHR (unused in timers - see opStatusFromFile()).
+   * @param {number} since - sequence cursor; only lines newer than this are returned.
+   * @param {Function} cb - called with the parsed status object, or null on failure.
+   * @returns {void}
+   */
   function opOutput(since, cb) {
-    var xhr = newXhr();
-    if (!xhr) { cb(null); return; }
-    try {
-      xhr.open('GET', RELAY_BASE + '/op/output?since=' + parseInt(since, 10), false);
-      xhr.send();
-      if (xhr.status !== 200) { cb(null); return; }
-      cb(parseOpOutput(xhr.responseText));
-    } catch (e) { cb(null); }
+    var xhr = newXhr();                                                 // acquire a usable XHR object
+    if (!xhr) { cb(null); return; }                                    // no XHR available - report failure
+    try {                                                                // the request itself can throw
+      xhr.open('GET', RELAY_BASE + '/op/output?since=' + parseInt(since, 10), false); // synchronous GET with the cursor query param
+      xhr.send();                                                        // fire it
+      if (xhr.status !== 200) { cb(null); return; }                    // non-200 means something's wrong
+      cb(parseOpOutput(xhr.responseText));                             // decode and hand back the status
+    } catch (e) { cb(null); }                                           // report any transport exception as failure
   }
+  /**
+   * Parses the /op/output response envelope.
+   * @param {string} body - the raw HTTP response body.
+   * @returns {Object} the decoded job status (running/opKind/phase/device/progress/final/lines/lastSeq).
+   */
   function parseOpOutput(body) {
-    var lines = (body || '').replace(/\r\n/g, '\n').split('\n');
-    while (lines.length && lines[lines.length - 1] === '') lines.pop();
-    var i = 0;
-    var running = lines[i++] === 'RUNNING';
-    var opKind = lines[i++]; if (opKind === '-') opKind = null;
+    var lines = (body || '').replace(/\r\n/g, '\n').split('\n');       // normalise line endings and split into lines
+    while (lines.length && lines[lines.length - 1] === '') lines.pop(); // drop trailing blank lines
+    var i = 0;                                                          // running read cursor into `lines`
+    var running = lines[i++] === 'RUNNING';                            // whether a job is currently in progress
+    var opKind = lines[i++]; if (opKind === '-') opKind = null;        // which button started it ('compile'/'flash'), or none
     // What's ACTUALLY executing right now, not just which button started
     // it - "flash" runs compile first (see ledstools_console.py's
     // _compile_then_flash_serial/_ota()), so phase is "compile" during
@@ -380,21 +528,21 @@ var Net = (function () {
     // buildHeroCompilerColumn() uses to decide whether Stop applies right
     // now, matching FuZzAPP_FlashConsole.pyw's own
     // compiler.current_operation check.
-    var phase = lines[i++]; if (phase === '-') phase = null;
-    var device = lines[i++]; if (device === '-') device = null;
-    var progress = parseInt(lines[i++], 10); if (isNaN(progress)) progress = -1;
-    var finalStatus = lines[i++];
-    var finalMsgHex = lines[i++] || '';
-    var final = finalStatus === '-' ? null : { ok: finalStatus === 'OK', message: hexToStr(finalMsgHex) };
-    var count = parseInt(lines[i++], 10); if (isNaN(count)) count = 0;
-    var opLines = [];
-    for (var n = 0; n < count; n++) {
-      var kind = lines[i++];
-      var hex = lines[i++] || '';
-      opLines.push({ kind: kind, message: hexToStr(hex) });
+    var phase = lines[i++]; if (phase === '-') phase = null;           // the actual sub-operation currently running
+    var device = lines[i++]; if (device === '-') device = null;        // which device this job targets
+    var progress = parseInt(lines[i++], 10); if (isNaN(progress)) progress = -1; // 0-100 progress estimate, or -1 if unavailable
+    var finalStatus = lines[i++];                                       // 'OK'/'ERR'/'-' (no result yet)
+    var finalMsgHex = lines[i++] || '';                                 // hex-encoded final message, if any
+    var final = finalStatus === '-' ? null : { ok: finalStatus === 'OK', message: hexToStr(finalMsgHex) }; // decoded final result, or null while still running
+    var count = parseInt(lines[i++], 10); if (isNaN(count)) count = 0; // number of new output lines in this response
+    var opLines = [];                                                   // decoded {kind, message} output lines
+    for (var n = 0; n < count; n++) {                                   // walk every new output line
+      var kind = lines[i++];                                            // this line's kind tag (e.g. 'output', 'error')
+      var hex = lines[i++] || '';                                       // this line's hex-encoded text
+      opLines.push({ kind: kind, message: hexToStr(hex) });            // decode and record it
     }
-    var lastSeq = parseInt(lines[i++], 10); if (isNaN(lastSeq)) lastSeq = 0;
-    return { running: running, opKind: opKind, phase: phase, device: device, progress: progress, final: final, lines: opLines, lastSeq: lastSeq };
+    var lastSeq = parseInt(lines[i++], 10); if (isNaN(lastSeq)) lastSeq = 0; // cursor to pass as `since` on the next poll
+    return { running: running, opKind: opKind, phase: phase, device: device, progress: progress, final: final, lines: opLines, lastSeq: lastSeq }; // assemble the full status object
   }
 
   // Polled from a window.setInterval tick (ui.js's compilerPollTick()) via
@@ -420,43 +568,52 @@ var Net = (function () {
   // a missed poll. This file is transient session-local state with no
   // reason to live inside a synced project folder at all - matches
   // ledstools_console.py's own COMPILER_STATUS_PATH.
+  /**
+   * Reads compiler status from the %TEMP% status file (timer-safe).
+   * @returns {Object|null} the parsed status, or null if the file doesn't exist yet or couldn't be read this tick.
+   */
   function opStatusFromFile() {
-    var path = shell.ExpandEnvironmentStrings('%TEMP%') + '\\ledstools_compiler_status.txt';
-    if (!fso.FileExists(path)) { debugLog('opStatusFromFile: no file yet'); return null; }
-    var text;
-    try {
-      var stream = fso.OpenTextFile(path, 1, false, 0); // ForReading, ASCII
-      text = stream.ReadAll();
-      stream.Close();
+    var path = shell.ExpandEnvironmentStrings('%TEMP%') + '\\ledstools_compiler_status.txt'; // fixed status-file path under %TEMP%
+    if (!fso.FileExists(path)) { debugLog('opStatusFromFile: no file yet'); return null; } // nothing written yet - no job has ever run
+    var text;                                                            // holds the file's full contents
+    try {                                                                // reading can race the writer's own atomic rename
+      var stream = fso.OpenTextFile(path, 1, false, 0); // ForReading, ASCII # open the status file for reading
+      text = stream.ReadAll();                                          // read the entire file
+      stream.Close();                                                    // release the file handle
     } catch (e) {
-      debugLog('opStatusFromFile: read exception ' + e.message);
-      return null;   // caught mid-write despite the writer's own atomic rename - next tick tries again
+      debugLog('opStatusFromFile: read exception ' + e.message);       // trace the read failure
+      return null;   // caught mid-write despite the writer's own atomic rename - next tick tries again # transient - just retry next poll
     }
-    var parsed = parseCompilerStatusFile(text);
-    debugLog('opStatusFromFile: running=' + parsed.running + ' phase=' + parsed.phase + ' progress=' + parsed.progress + ' lines=' + parsed.lines.length);
-    return parsed;
+    var parsed = parseCompilerStatusFile(text);                        // decode the on-disk status text
+    debugLog('opStatusFromFile: running=' + parsed.running + ' phase=' + parsed.phase + ' progress=' + parsed.progress + ' lines=' + parsed.lines.length); // trace the decoded state
+    return parsed;                                                      // hand back the decoded status
   }
+  /**
+   * Parses on-disk compiler status text.
+   * @param {string} body - the raw file contents.
+   * @returns {Object} the decoded status (running/opKind/phase/device/progress/final/lines).
+   */
   function parseCompilerStatusFile(body) {
-    var lines = (body || '').replace(/\r\n/g, '\n').split('\n');
-    while (lines.length && lines[lines.length - 1] === '') lines.pop();
-    var i = 0;
-    var running = lines[i++] === 'RUNNING';
-    var opKind = lines[i++]; if (opKind === '-') opKind = null;
-    var phase = lines[i++]; if (phase === '-') phase = null;
-    var device = lines[i++]; if (device === '-') device = null;
-    var progress = parseInt(lines[i++], 10); if (isNaN(progress)) progress = -1;
-    var finalStatus = lines[i++];
-    var finalMsgHex = lines[i++] || '';
-    var final = finalStatus === '-' ? null : { ok: finalStatus === 'OK', message: hexToStr(finalMsgHex) };
-    var count = parseInt(lines[i++], 10); if (isNaN(count)) count = 0;
-    var opLines = [];
-    for (var n = 0; n < count; n++) {
-      var seq = parseInt(lines[i++], 10);
-      var kind = lines[i++];
-      var hex = lines[i++] || '';
-      opLines.push({ seq: seq, kind: kind, message: hexToStr(hex) });
+    var lines = (body || '').replace(/\r\n/g, '\n').split('\n');       // normalise line endings and split into lines
+    while (lines.length && lines[lines.length - 1] === '') lines.pop(); // drop trailing blank lines
+    var i = 0;                                                          // running read cursor into `lines`
+    var running = lines[i++] === 'RUNNING';                            // whether a job is currently in progress
+    var opKind = lines[i++]; if (opKind === '-') opKind = null;        // which button started it, or none
+    var phase = lines[i++]; if (phase === '-') phase = null;           // the actual sub-operation currently running
+    var device = lines[i++]; if (device === '-') device = null;        // which device this job targets
+    var progress = parseInt(lines[i++], 10); if (isNaN(progress)) progress = -1; // 0-100 progress estimate, or -1 if unavailable
+    var finalStatus = lines[i++];                                       // 'OK'/'ERR'/'-' (no result yet)
+    var finalMsgHex = lines[i++] || '';                                 // hex-encoded final message, if any
+    var final = finalStatus === '-' ? null : { ok: finalStatus === 'OK', message: hexToStr(finalMsgHex) }; // decoded final result, or null while still running
+    var count = parseInt(lines[i++], 10); if (isNaN(count)) count = 0; // number of output lines recorded so far
+    var opLines = [];                                                   // decoded {seq, kind, message} output lines
+    for (var n = 0; n < count; n++) {                                   // walk every recorded output line
+      var seq = parseInt(lines[i++], 10);                              // this line's sequence number, for the caller's own filtering
+      var kind = lines[i++];                                            // this line's kind tag
+      var hex = lines[i++] || '';                                       // this line's hex-encoded text
+      opLines.push({ seq: seq, kind: kind, message: hexToStr(hex) }); // decode and record it
     }
-    return { running: running, opKind: opKind, phase: phase, device: device, progress: progress, final: final, lines: opLines };
+    return { running: running, opKind: opKind, phase: phase, device: device, progress: progress, final: final, lines: opLines }; // assemble the full status object
   }
 
   // Same FileSystemObject-polling reasoning as opStatusFromFile() just
@@ -465,53 +622,83 @@ var Net = (function () {
   // Telnet (Diffuser) live console monitor connect state + buffered lines,
   // one file covering both so ui.js's poll tick only needs one FSO read
   // regardless of which (if either) is currently connected.
+  /**
+   * Reads monitor status from the %TEMP% status file.
+   * @returns {{serial:Object, telnet:Object}|null} the decoded status, or null if the file doesn't exist yet or couldn't be read this tick.
+   */
   function monitorStatusFromFile() {
-    var path = shell.ExpandEnvironmentStrings('%TEMP%') + '\\ledstools_monitor_status.txt';
-    if (!fso.FileExists(path)) return null;
-    var text;
-    try {
-      var stream = fso.OpenTextFile(path, 1, false, 0); // ForReading, ASCII
-      text = stream.ReadAll();
-      stream.Close();
+    var path = shell.ExpandEnvironmentStrings('%TEMP%') + '\\ledstools_monitor_status.txt'; // fixed status-file path under %TEMP%
+    if (!fso.FileExists(path)) return null;                            // nothing written yet
+    var text;                                                            // holds the file's full contents
+    try {                                                                // reading can race the writer's own atomic rename
+      var stream = fso.OpenTextFile(path, 1, false, 0); // ForReading, ASCII # open the status file for reading
+      text = stream.ReadAll();                                          // read the entire file
+      stream.Close();                                                    // release the file handle
     } catch (e) {
-      return null;   // caught mid-write despite the writer's own atomic rename - next tick tries again
+      return null;   // caught mid-write despite the writer's own atomic rename - next tick tries again # transient - just retry next poll
     }
-    return parseMonitorStatusFile(text);
+    return parseMonitorStatusFile(text);                               // decode the on-disk status text
   }
+  /**
+   * Parses on-disk monitor status text.
+   * @param {string} body - the raw file contents.
+   * @returns {{serial:Object, telnet:Object}} decoded status for each monitor kind.
+   */
   function parseMonitorStatusFile(body) {
-    var lines = (body || '').replace(/\r\n/g, '\n').split('\n');
-    while (lines.length && lines[lines.length - 1] === '') lines.pop();
-    var i = 0;
+    var lines = (body || '').replace(/\r\n/g, '\n').split('\n');       // normalise line endings and split into lines
+    while (lines.length && lines[lines.length - 1] === '') lines.pop(); // drop trailing blank lines
+    var i = 0;                                                          // running read cursor into `lines`, shared across both readBlock() calls
+    /**
+     * Parses one serial/telnet block from the shared status file.
+     * @param {string} connectedFlag - the literal token ('S1' or 'T1') meaning "connected" for this block.
+     * @returns {{connected:boolean, lines:{seq:number,message:string}[]}} this block's decoded state.
+     */
     function readBlock(connectedFlag) {
-      var connected = lines[i++] === connectedFlag;
-      var count = parseInt(lines[i++], 10); if (isNaN(count)) count = 0;
-      var out = [];
-      for (var n = 0; n < count; n++) {
-        var seq = parseInt(lines[i++], 10);
-        var hex = lines[i++] || '';
-        out.push({ seq: seq, message: hexToStr(hex) });
+      var connected = lines[i++] === connectedFlag;                    // this block's connection flag line
+      var count = parseInt(lines[i++], 10); if (isNaN(count)) count = 0; // number of buffered lines in this block
+      var out = [];                                                     // decoded {seq, message} lines for this block
+      for (var n = 0; n < count; n++) {                                 // walk every buffered line
+        var seq = parseInt(lines[i++], 10);                            // this line's sequence number
+        var hex = lines[i++] || '';                                     // this line's hex-encoded text
+        out.push({ seq: seq, message: hexToStr(hex) });                // decode and record it
       }
-      return { connected: connected, lines: out };
+      return { connected: connected, lines: out };                     // hand back this block's decoded state
     }
-    return { serial: readBlock('S1'), telnet: readBlock('T1') };
+    return { serial: readBlock('S1'), telnet: readBlock('T1') };       // decode both blocks, in fixed file order
   }
 
   // ------------------------------------------------------- log file I/O
+  /**
+   * Writes a Unicode text file.
+   * @param {string} path - destination file path.
+   * @param {string} text - the full text content to write.
+   * @returns {void}
+   */
   function writeTextFile(path, text) {
     // TristateTrue (-1) = Unicode - matches what Notepad/most editors
     // expect so the saved log opens cleanly if double-clicked.
-    var stream = fso.CreateTextFile(path, true, -1);
-    stream.Write(text);
-    stream.Close();
+    var stream = fso.CreateTextFile(path, true, -1);                   // create/overwrite as a Unicode text file
+    stream.Write(text);                                                 // write the full content
+    stream.Close();                                                     // release the file handle
   }
+  /**
+   * Creates folder if missing.
+   * @param {string} path - the folder path to ensure exists.
+   * @returns {void}
+   */
   function ensureFolder(path) {
-    if (!fso.FolderExists(path)) fso.CreateFolder(path);
+    if (!fso.FolderExists(path)) fso.CreateFolder(path);               // only create it if it isn't already there
   }
+  /**
+   * Opens a file in Notepad.
+   * @param {string} path - the file path to open.
+   * @returns {void}
+   */
   function openInNotepad(path) {
-    try { shell.Run('notepad.exe ' + q(path), 1, false); } catch (e) { /* best effort, non-fatal */ }
+    try { shell.Run('notepad.exe ' + q(path), 1, false); } catch (e) { /* best effort, non-fatal */ } // launch Notepad visibly (windowStyle 1), don't wait
   }
 
-  return {
+  return {                                                              // public module surface
     baseDir: BASE_DIR, resDir: RES_DIR,
     sendUdp: sendUdp, sendTcp: sendTcp,
     opCompile: opCompile, opFlash: opFlash, opStop: opStop, opOutput: opOutput, opStatusFromFile: opStatusFromFile,

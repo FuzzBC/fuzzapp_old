@@ -15,36 +15,78 @@
  * framed whether sent directly to the Diffuser (192.168.1.203:8439) or
  * relayed through the SmartTV (192.168.1.202:8472), so they appear in BOTH
  * command tables below, same structure the frozen ASCII tool used.
+ *
+ * File: data.js
+ * Description: Declares every diffuser/SmartTV command spec (id, opcode,
+ *              transport, section, params, build()) plus the lookup
+ *              tables (category metadata/colors, LED zones, diffuser
+ *              mode/effect names, EE_SETTINGS_TABLE, debug-flag modules)
+ *              that drive the UI's tile grid, forms, and result
+ *              rendering. Below the 8 real helper functions, each
+ *              command/table entry is already self-documenting via its
+ *              own `desc`/`name` fields, so this pass adds full JSDoc to
+ *              the functions and section-level comments rather than a
+ *              redundant per-entry restatement of text already in the
+ *              data itself.
+ * Author: FuzzBC
+ * Date: 2026-08-27
  */
 
 /* ---------------------------------------------------------- core helpers */
 
+/**
+ * Formats a number as a zero-padded hex string.
+ * @param {number|string} n - the value to format (coerced via parseInt).
+ * @param {number} width - minimum output width, zero-padded on the left.
+ * @returns {string} the uppercase, zero-padded hex string.
+ */
 function hexb(n, width) {
-  n = parseInt(n, 10);
-  if (isNaN(n) || n < 0) n = 0;
-  var s = n.toString(16).toUpperCase();
-  while (s.length < width) s = '0' + s;
-  return s;
+  n = parseInt(n, 10);                                                  // coerce to an integer, tolerating string input
+  if (isNaN(n) || n < 0) n = 0;                                         // clamp anything invalid/negative to 0
+  var s = n.toString(16).toUpperCase();                                // base-16 digits, uppercase
+  while (s.length < width) s = '0' + s;                                // left-pad to the requested width
+  return s;                                                             // hand back the formatted string
 }
-function repeatChar(ch, n) { var s = ''; for (var i = 0; i < n; i++) s += ch; return s; }
-function byteStr(bytes) { var s = ''; for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i] & 0xFF); return s; }
+/**
+ * Repeats a character n times.
+ * @param {string} ch - the character (or string) to repeat.
+ * @param {number} n - how many times to repeat it.
+ * @returns {string} the repeated string.
+ */
+function repeatChar(ch, n) { var s = ''; for (var i = 0; i < n; i++) s += ch; return s; } // build up the string one repetition at a time
+/**
+ * Converts a byte array to a JS byte-string (one char per byte).
+ * @param {number[]} bytes - the byte values, each masked to [0,255].
+ * @returns {string} a string where charCodeAt(i) is bytes[i] & 0xFF.
+ */
+function byteStr(bytes) { var s = ''; for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i] & 0xFF); return s; } // build the byte-string one masked byte at a time
+/**
+ * Parses a hex color string to an RGB array.
+ * @param {string} hex - 6-character hex string (no leading '#'); defaults to black if falsy.
+ * @returns {number[]} [r, g, b] each in [0,255].
+ */
 function hexColorToRgb(hex) {
-  hex = (hex || '000000').toUpperCase();
-  return [parseInt(hex.substr(0, 2), 16) || 0, parseInt(hex.substr(2, 2), 16) || 0, parseInt(hex.substr(4, 2), 16) || 0];
+  hex = (hex || '000000').toUpperCase();                               // default to black if nothing was given
+  return [parseInt(hex.substr(0, 2), 16) || 0, parseInt(hex.substr(2, 2), 16) || 0, parseInt(hex.substr(4, 2), 16) || 0]; // parse each 2-char channel independently
 }
 // UI's 61-char '1'/'0' selection string -> the 8-byte bitmask
 // LedSetSelectionPayload.mask expects (bit i of byte i/8 = LED i selected) -
 // same packing MainActivity.pushSelection() uses on the Android side.
+/**
+ * Packs a 61-char '1'/'0' selection string into an 8-byte bitmask byte-string.
+ * @param {string} maskStr - the 61-character selection string (index i corresponds to LED i).
+ * @returns {string} an 8-byte byte-string suitable for LedSetSelectionPayload.mask.
+ */
 function ledMaskToBytes(maskStr) {
-  var bytes = [0, 0, 0, 0, 0, 0, 0, 0];
-  for (var i = 0; i < 61 && i < maskStr.length; i++) {
-    if (maskStr.charAt(i) === '1') bytes[Math.floor(i / 8)] |= (1 << (i % 8));
+  var bytes = [0, 0, 0, 0, 0, 0, 0, 0];                                // 8 bytes = 64 bits, enough for 61 LEDs
+  for (var i = 0; i < 61 && i < maskStr.length; i++) {                 // walk every selectable LED index
+    if (maskStr.charAt(i) === '1') bytes[Math.floor(i / 8)] |= (1 << (i % 8)); // set this LED's bit within its containing byte
   }
-  return byteStr(bytes);
+  return byteStr(bytes);                                               // pack the byte array into a byte-string
 }
 
 /* ------------------------------------------------------- category lookup */
-var CATEGORY_META = {
+var CATEGORY_META = {                                                   // section-key -> display title/color/badge/icon, for the tile grid
   'UDP :8439':                     { title: 'Session & diagnostics',    color: 'blue',   badge: 'SES',  icon: '●' },
   'Console (Telnet :23)':          { title: 'Telnet console',           color: 'purple', badge: 'TTY',  icon: '▥' },
   'UDP :8472 - session':           { title: 'Session',                  color: 'blue',   badge: 'SES',  icon: '●' },
@@ -66,14 +108,19 @@ var CATEGORY_META = {
 /* Group id -> {label, color} for the Log flags sheet's section headers and
  * per-row segmented-control accent - same 4 groups/colors as the Android
  * app's DEBUG_FLAG_GROUP_NAME/DEBUG_FLAG_GROUP_COLOR (MainActivity.java). */
-var DBG_FLAG_GROUP_META = {
+var DBG_FLAG_GROUP_META = {                                              // group id -> {label, color} for the Log flags sheet
   network: { label: 'NETWORK', color: 'teal' },
   visual:  { label: 'VISUAL',  color: 'purple' },
   sensor:  { label: 'SENSOR',  color: 'green' },
   system:  { label: 'SYSTEM',  color: 'amber' }
 };
+/**
+ * Looks up a category's display title/color/badge/icon.
+ * @param {string} section - the section key (a command's `section` field).
+ * @returns {{title:string,color:string,badge:string,icon:string}} the metadata, or a synthesized fallback if unknown.
+ */
 function categoryMeta(section) {
-  return CATEGORY_META[section] || { title: section, color: 'muted', badge: section.slice(0, 3).toUpperCase(), icon: '▪' };
+  return CATEGORY_META[section] || { title: section, color: 'muted', badge: section.slice(0, 3).toUpperCase(), icon: '▪' }; // fall back to a generic muted tile for any unmapped section
 }
 
 /* Named color -> hex, used by ui.js's renderTileGrid()/openSheet() to
@@ -82,7 +129,7 @@ function categoryMeta(section) {
  * Android app's SET_DebugFlagGroup colors 1:1 (see colors.xml's
  * dbgflag_group_* entries) so a module's group reads the same in both
  * UIs; blue/muted cover the tool's other pre-existing categories. */
-var CATEGORY_COLOR_HEX = {
+var CATEGORY_COLOR_HEX = {                                               // named color -> hex value, used to paint category accents
   blue:   '#4A90D9',
   purple: '#A66FD9',
   green:  '#6FAE4A',
@@ -90,25 +137,30 @@ var CATEGORY_COLOR_HEX = {
   teal:   '#5FA8AE',
   muted:  '#7c7972'
 };
+/**
+ * Maps a named color to its hex value.
+ * @param {string} name - the named color (e.g. 'blue', 'amber').
+ * @returns {string} the hex color string, or the muted fallback for an unknown name.
+ */
 function categoryColorHex(name) {
-  return CATEGORY_COLOR_HEX[name] || CATEGORY_COLOR_HEX.muted;
+  return CATEGORY_COLOR_HEX[name] || CATEGORY_COLOR_HEX.muted;         // fall back to muted for any unrecognised name
 }
 
 /* --------------------------------------------------------- LED zone map */
-var LED_ZONES = [
+var LED_ZONES = [                                                        // [name, startIndex, count, accentColor] per zone, in wire index order
   ['TV', 0, 30, 'blue'], ['COM', 30, 10, 'green'], ['UCOM', 40, 2, 'purple'],
   ['BED', 42, 8, 'amber2'], ['LAMP', 50, 10, 'amber'], ['HB', 60, 1, 'pink']
 ];
 
 /* ------------------------------------------------------- diffuser table */
-var DIF_MODE_NAMES = ['OFF', 'CONT', '10 SEC', '2H AFTER SLEEP', '4H AFTER SLEEP'];
-var DIF_EFFECT_NAMES = ['STATIC', 'FADE', 'PULSE', 'RANDOM', 'RAINBOW', 'SPARKLE', 'FIRE', 'BOUNCE', 'CONFETTI'];
+var DIF_MODE_NAMES = ['OFF', 'CONT', '10 SEC', '2H AFTER SLEEP', '4H AFTER SLEEP']; // EE_DIF_MODE_* names, index-parallel to the firmware's enum
+var DIF_EFFECT_NAMES = ['STATIC', 'FADE', 'PULSE', 'RANDOM', 'RAINBOW', 'SPARKLE', 'FIRE', 'BOUNCE', 'CONFETTI']; // diffuser strip effect names, index-parallel to the firmware's enum
 // TELEM_DIFFUSER_STATUS.strip - matches the firmware's Strip.cpp::stripStatusName()
 // exactly: 0=off, 1=static, 2=dual, 3+ = effectName(code-2) (DIF_EFFECT_NAMES[0]
 // "STATIC" is skipped there since code 1 already covers plain static).
-var DIF_STRIP_NAMES = ['OFF', 'STATIC', 'DUAL'].concat(DIF_EFFECT_NAMES.slice(1));
-var DIF_EFFECT_OPTIONS = DIF_EFFECT_NAMES.map(function (n, i) { return [String(i), (i < 10 ? '0' + i : '' + i) + ' ' + n]; });
-var DIF_MODE_OPTIONS = [['1', '1 CONT'], ['2', '2 10 SEC'], ['3', '3 2H after sleep'], ['4', '4 4H after sleep']];
+var DIF_STRIP_NAMES = ['OFF', 'STATIC', 'DUAL'].concat(DIF_EFFECT_NAMES.slice(1)); // full strip-status name table, matching the firmware's own numbering
+var DIF_EFFECT_OPTIONS = DIF_EFFECT_NAMES.map(function (n, i) { return [String(i), (i < 10 ? '0' + i : '' + i) + ' ' + n]; }); // [value, label] pairs for an effect <select>
+var DIF_MODE_OPTIONS = [['1', '1 CONT'], ['2', '2 10 SEC'], ['3', '3 2H after sleep'], ['4', '4 4H after sleep']]; // [value, label] pairs for a mode <select> (0/off intentionally excluded here)
 
 /* ---------------------------------------------------- SmartTV status table */
 // TELEM_STATUS's fields - shared by ui.js's hero card and result-view.js's
@@ -117,18 +169,27 @@ var DIF_MODE_OPTIONS = [['1', '1 CONT'], ['2', '2 10 SEC'], ['3', '3 2H after sl
 // the u8 -> meaning mapping (motion mirrors MOTION::Status's Globals.h enum
 // directly; ambient/diffuser_summary are each a small hand-built code, not
 // a raw firmware enum).
-var MOTION_LABEL = ['auto-off', 'off', 'idle (armed)', 'triggered, front', 'triggered, bed'];
-var AMBIENT_LABEL = { 0: 'off', 1: 'on', 2: 'ready' };
-var DIF_SUMMARY_LABEL = { 0: 'off', 1: 'on', 2: 'out of water', 3: 'no response', 4: 'parfum running' };
+var MOTION_LABEL = ['auto-off', 'off', 'idle (armed)', 'triggered, front', 'triggered, bed']; // TELEM_STATUS.motion labels, index-parallel to MOTION::Status's enum
+var AMBIENT_LABEL = { 0: 'off', 1: 'on', 2: 'ready' };                  // TELEM_STATUS.ambient labels
+var DIF_SUMMARY_LABEL = { 0: 'off', 1: 'on', 2: 'out of water', 3: 'no response', 4: 'parfum running' }; // TELEM_STATUS.diffuser_summary labels
 // TELEM_LINK.wifi_state - matches Globals.h's NET_WiFiStatus enum exactly.
-var WIFI_STATE_LABEL = ['connected', 'lost', 'retrying'];
+var WIFI_STATE_LABEL = ['connected', 'lost', 'retrying'];               // TELEM_LINK.wifi_state labels
 // TELEM_TEST_MODE.mode - matches Globals.h's __testmode enum exactly (the
 // SET_TEST_MODE dropdown only lists 0-5, missing 6/7 - this covers all 8).
-var TEST_MODE_LABEL = ['NONE', 'TV ON', 'TV OFF', 'UDPRAW SIM', 'MOTION COM SIM', 'MOTION BED SIM', 'DIFFUSER SIM', 'LUX SIM'];
+var TEST_MODE_LABEL = ['NONE', 'TV ON', 'TV OFF', 'UDPRAW SIM', 'MOTION COM SIM', 'MOTION BED SIM', 'DIFFUSER SIM', 'LUX SIM']; // TELEM_TEST_MODE.mode labels, all 8 values
 
 /* ---------------------------------------------------- shared builders */
+/**
+ * Returns an empty payload string, for opcodes with no payload fields.
+ * @returns {string} always ''.
+ */
 function buildNoPayload() { return ''; }
 
+// Every command spec below is self-documenting via its own `desc`/`name`
+// fields (shown directly in the UI), so entries are left uncommented
+// individually - see the file header for why a per-entry restatement of
+// that same text would be redundant. Section banners and any non-obvious
+// wire-format note are commented as they already were in the original.
 var DIFFUSER_COMMANDS = [
   { id: 'Hello', opcode: 'HELLO', transport: 'udp', section: 'UDP :8439', name: 'Connect / handshake', label: 'HELLO',
     desc: 'Send first - proto_version=1. Firmware answers with an ACK', params: [], build: function () { return Proto.packHello(1); } },
@@ -166,11 +227,11 @@ var DIFFUSER_COMMANDS = [
       { key: 'sp', type: 'range', label: 'Speed ms', min: 5, max: 255, 'default': 50 }
     ],
     build: function (v) {
-      var c1 = hexColorToRgb(v.rgb1);
-      var bytes = [parseInt(v.mode, 10), v.dual ? 1 : 0, c1[0], c1[1], c1[2]];
-      if (v.dual) { var c2 = hexColorToRgb(v.rgb2); bytes = bytes.concat([c2[0], c2[1], c2[2]]); }
-      bytes = bytes.concat([v.br, parseInt(v.effect, 10), v.sp]);
-      return byteStr(bytes);
+      var c1 = hexColorToRgb(v.rgb1);                                    // decode the first colour field
+      var bytes = [parseInt(v.mode, 10), v.dual ? 1 : 0, c1[0], c1[1], c1[2]]; // fixed leading fields: mode, dual flag, colour 1
+      if (v.dual) { var c2 = hexColorToRgb(v.rgb2); bytes = bytes.concat([c2[0], c2[1], c2[2]]); } // colour 2 only present when dual mode is on
+      bytes = bytes.concat([v.br, parseInt(v.effect, 10), v.sp]);       // trailing fixed fields: brightness, effect, speed
+      return byteStr(bytes);                                             // pack into a byte-string
     },
     render: { type: 'color_params', always: ['rgb1'], conditional: ['dual', 'rgb2'] } },
   { id: 'DifParfumStart', opcode: 'DIFFUSER_PARFUM_START', transport: 'udp', section: 'UDP :8439', name: 'Start parfum timer', label: 'DIFFUSER_PARFUM_START',
@@ -210,8 +271,8 @@ var DIFFUSER_COMMANDS = [
 // Same 50-slot semantics as the frozen app (EE_SETTINGS_TABLE) - the
 // rebuild didn't change what any setting id means, only how it's shipped
 // on the wire, so this table is unchanged in content from the ASCII tool.
-var DIF_MODE_CHOICES = ['off', 'continuous', '10 sec', '2h after sleep', '4h after sleep'];
-var EE_SETTINGS_TABLE = [
+var DIF_MODE_CHOICES = ['off', 'continuous', '10 sec', '2h after sleep', '4h after sleep']; // shared <select> options for every DIFFUSER MODE_* setting row below
+var EE_SETTINGS_TABLE = [                                                // [id, group, kind, default, min, max, label, options] per EEPROM setting, in id order
   [0, 'TV', 'select', 10, 0, 0, 'ON EFFECT', ['default', 'random + static', 'mid to out (sep)', 'mid to out (all)', 'half run', 'half run random', '4-anchor expand', '2-anchor expand', 'COM scanner', 'TV center sweep', 'liquid fill', 'pixel boot']],
   [1, 'TV', 'select', 6, 0, 0, 'OFF EFFECT', ['default', 'delay (w tv off)', 'delay (all)', 'Slow TV ~ C ~ UC ~ B ~ L', 'countdown', 'bomb countdown', 'random half', 'TV center sweep']],
   [2, 'TV', 'bar', 0, 0, 180, 'OFF EFFECT TIME (s)', null],
@@ -260,7 +321,7 @@ var EE_SETTINGS_TABLE = [
   [21, 'OTHER', 'bar', 45, 1, 180, 'AMBIENT MODE TIME (min)', null],
   [22, 'OTHER', 'select', 4, 0, 0, 'LED FPS', ['15', '25', '30', '60', '90', '120', '150', '200', '240']]
 ];
-var EE_SETTINGS_OPTIONS = EE_SETTINGS_TABLE.map(function (r) { return [String(r[0]), hexb(r[0], 2) + ' ' + r[1] + ' (' + r[6] + ')']; });
+var EE_SETTINGS_OPTIONS = EE_SETTINGS_TABLE.map(function (r) { return [String(r[0]), hexb(r[0], 2) + ' ' + r[1] + ' (' + r[6] + ')']; }); // [id, "0xNN GROUP (Label)"] pairs for a settings <select>
 
 var SMARTTV_COMMANDS = [
   { id: 'Hello', opcode: 'HELLO', transport: 'udp', section: 'UDP :8472 - session', name: 'Connect / handshake', label: 'HELLO',
@@ -334,16 +395,16 @@ var SMARTTV_COMMANDS = [
       { key: 'mqtt',        type: 'checkbox', label: 'Cloud unreachable',      'default': false }
     ],
     build: function (v) {
-      var mask = 0;
-      if (v.wifi)        mask |= 0x0001;
-      if (v.ntp)         mask |= 0x0002;
-      if (v.eeprom)      mask |= 0x0004;
-      if (v.bme)         mask |= 0x0008;
-      if (v.dif_noresp)  mask |= 0x0010;
-      if (v.dif_nowater) mask |= 0x0020;
-      if (v.eeprom_boot) mask |= 0x0040;
-      if (v.mqtt)        mask |= 0x0080;
-      return Proto.packSetTestFaults(mask);
+      var mask = 0;                                                      // running fault bitmask, one bit per checkbox
+      if (v.wifi)        mask |= 0x0001;                                // bit 0: WiFi disconnected
+      if (v.ntp)         mask |= 0x0002;                                // bit 1: clock not synced
+      if (v.eeprom)      mask |= 0x0004;                                // bit 2: settings save failed
+      if (v.bme)         mask |= 0x0008;                                // bit 3: climate sensor error
+      if (v.dif_noresp)  mask |= 0x0010;                                // bit 4: diffuser not responding
+      if (v.dif_nowater) mask |= 0x0020;                                // bit 5: diffuser out of water
+      if (v.eeprom_boot) mask |= 0x0040;                                // bit 6: settings reset on boot
+      if (v.mqtt)        mask |= 0x0080;                                // bit 7: cloud unreachable
+      return Proto.packSetTestFaults(mask);                             // encode the assembled mask
     } },
   { id: 'SetTestDiffuser', opcode: 'SET_TEST_DIFFUSER', transport: 'udp', section: 'UDP :8472 - test mode', name: 'Simulate diffuser action', label: 'SET_TEST_DIFFUSER',
     desc: '0 off, 1-4 mode CONT/10SEC/2H/4H, 255 = re-push current mode with a fresh random colour',
@@ -394,8 +455,8 @@ var SMARTTV_COMMANDS = [
       { key: 'user', type: 'text', label: 'Username', 'default': '' },
       { key: 'pass', type: 'text', label: 'Password', 'default': '' }
     ], build: function (v) {
-      var u = v.user || '', p = v.pass || '';
-      return String.fromCharCode(u.length & 0xFF) + u + String.fromCharCode(p.length & 0xFF) + p;
+      var u = v.user || '', p = v.pass || '';                          // default to empty strings if unset
+      return String.fromCharCode(u.length & 0xFF) + u + String.fromCharCode(p.length & 0xFF) + p; // length-prefix each string, then concatenate
     } },
 
   { id: 'DifStatus_relay', opcode: 'DIFFUSER_STATUS_QUERY', transport: 'udp', section: 'UDP :8472 - diffuser relay', name: 'Check diffuser status (relay)', label: 'DIFFUSER_STATUS_QUERY',
@@ -416,8 +477,8 @@ var SMARTTV_COMMANDS = [
       { key: 'effect', type: 'enum', label: 'Effect', options: DIF_EFFECT_OPTIONS, 'default': '0' },
       { key: 'sp', type: 'range', label: 'Speed ms', min: 5, max: 255, 'default': 50 }
     ], build: function (v) {
-      var c1 = hexColorToRgb(v.rgb1);
-      return byteStr([parseInt(v.mode, 10), 0, c1[0], c1[1], c1[2], v.br, parseInt(v.effect, 10), v.sp]);
+      var c1 = hexColorToRgb(v.rgb1);                                    // decode the colour field
+      return byteStr([parseInt(v.mode, 10), 0, c1[0], c1[1], c1[2], v.br, parseInt(v.effect, 10), v.sp]); // mode, dual=0 (relay turn-on is always single-colour), colour, brightness, effect, speed
     }, timeout_ms: 4500, render: { type: 'color_params', always: ['rgb1'] } },
   { id: 'DifParfumStart_relay', opcode: 'DIFFUSER_PARFUM_START', transport: 'udp', section: 'UDP :8472 - diffuser relay', name: 'Start diffuser parfum timer (relay)', label: 'DIFFUSER_PARFUM_START',
     desc: 'Parfum via the relay - not gated by an active source (unlike Turn On)',
@@ -440,7 +501,7 @@ var SMARTTV_COMMANDS = [
  * wall of rows - same 4 groups/colors as the app's "LOG FLAGS" popup (see
  * DBG_FLAG_GROUP_META above for the color/label each group gets, consumed
  * by ui.js's openDebugFlagsSheet()). */
-var DBG_FLAG_MODULES = [
+var DBG_FLAG_MODULES = [                                                 // {idx, name, group} per SmartTV debug module, in wire index order
   { idx: 0,  name: 'NET',      group: 'network' },
   { idx: 1,  name: 'LED',      group: 'visual' },
   { idx: 2,  name: 'TV',       group: 'system' },
@@ -457,7 +518,7 @@ var DBG_FLAG_MODULES = [
   { idx: 13, name: 'TELNET',   group: 'network' },
   { idx: 14, name: 'TASK',     group: 'system' }
 ];
-var DEBUG_FLAG_ENTRIES = DBG_FLAG_MODULES.map(function (m) {
+var DEBUG_FLAG_ENTRIES = DBG_FLAG_MODULES.map(function (m) {           // synthesize one SET_DEBUG_FLAGS command spec per module
   return { id: 'SetDebugFlags_' + m.name, opcode: 'SET_DEBUG_FLAGS', transport: 'udp',
     section: 'UDP :8472 - debug flags', name: 'Debug flags - ' + m.name, label: 'SET_DEBUG_FLAGS',
     desc: 'module=' + m.idx + ' (' + m.name + '). Not persisted - resets to Off on reboot, same as SET_TELNET_ENABLE.',
@@ -473,6 +534,6 @@ var DEBUG_FLAG_ENTRIES = DBG_FLAG_MODULES.map(function (m) {
       [Proto.packSetDebugFlags(m.idx, 1, 1), 'Verbose']
     ] };
 });
-SMARTTV_COMMANDS = SMARTTV_COMMANDS.concat(DEBUG_FLAG_ENTRIES);
+SMARTTV_COMMANDS = SMARTTV_COMMANDS.concat(DEBUG_FLAG_ENTRIES);         // append the synthesized per-module debug-flag commands
 
-var COMMAND_TABLES = { diffuser: DIFFUSER_COMMANDS, smarttv: SMARTTV_COMMANDS };
+var COMMAND_TABLES = { diffuser: DIFFUSER_COMMANDS, smarttv: SMARTTV_COMMANDS }; // device key -> that device's full command list, consumed by ui.js

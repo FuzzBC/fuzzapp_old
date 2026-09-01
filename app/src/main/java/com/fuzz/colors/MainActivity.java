@@ -1,167 +1,160 @@
-package com.fuzz.colors;
+package com.fuzz.colors;                                              // shared package for all FuZz app screens/managers
 
-/*
- * ============================================================
- *  MainActivity.java  (alias: Main)
- * ============================================================
- *  Responsibility:
- *      Orchestrates all subsystem classes.  Main owns the
- *      lifecycle (onCreate / onResume / onPause / onDestroy),
- *      the global UI helpers (Toast, Console, LoadingBar,
- *      layout switching, background images, shake sensor),
- *      and the Debug dialog.  All real work is delegated to:
+/**
+ * File:        MainActivity.java
+ * Description: Alias: Main. Orchestrates all subsystem classes - owns the
+ *              Activity lifecycle (onCreate / onResume / onPause /
+ *              onDestroy), the global UI helpers (Toast, Console,
+ *              LoadingBar, layout switching, background images, shake
+ *              sensor), and the Debug dialog. All real work is delegated
+ *              to:
  *
- *          DATAs  – DataSend       (outgoing UDP packets)
- *          DATAr  – DataReceive    (incoming UDP packets)
- *          LED   – LEDManager    (LED state & UI)
- *          SET   – SettingsManager (settings state & UI)
- *          STS   – StatusManager  (system status & sensors)
+ *                  DATAs – DataSend       (outgoing UDP/MQTT packets)
+ *                  DATAr – DataReceive    (incoming UDP/MQTT packets)
+ *                  LED   – LEDManager     (LED state & UI)
+ *                  SET   – SettingsManager (settings state & UI)
+ *                  STS   – StatusManager  (system status & sensors)
  *
- *  Instantiation order in onCreate():
- *      1. setContentView
- *      2. _Init_Global()  ← binds Main's own views
- *      3. DATAs = new DataSend(this)
- *      4. STS  = new StatusManager(this, null, null, DATAs)  ← LED/SET injected later
- *      5. SET  = new SettingsManager(this, DATAs, STS)
- *      6. LED  = new LEDManager(this, DATAs, STS, SET)
- *      7. STS.setDependencies(LED, SET)  ← complete circular injection
- *      8. SET.init()  ← must come before LED.init() (LED reads SET)
- *      9. LED.init()
- *     10. STS.init()
- *     11. DATAr = new DataReceive(this, LED, SET, STS)
- *     12. DATAr.init()         ← open socket
- *     13. DATAs.setSocket(DATAr.getSocket())
- *     14. DATAr.setup()        ← start receive loop
- *     15. DATAs.sendWelcome()  ← handshake
+ *              Instantiation order in onCreate():
+ *                  1. setContentView
+ *                  2. _Init_Global()  <- binds Main's own views
+ *                  3. DATAs = new DataSend(this)
+ *                  4. STS  = new StatusManager(this, null, null, DATAs)  <- LED/SET injected later
+ *                  5. SET  = new SettingsManager(this, DATAs, STS)
+ *                  6. LED  = new LEDManager(this, DATAs, STS, SET)
+ *                  7. STS.setDependencies(LED, SET)  <- complete circular injection
+ *                  8. SET.init()  <- must come before LED.init() (LED reads SET)
+ *                  9. LED.init()
+ *                 10. STS.init()
+ *                 11. DATAr = new DataReceive(this, LED, SET, STS)
+ *                 12. DATAr.init()         <- open socket
+ *                 13. DATAs.setSocket(DATAr.getSocket())
+ *                 14. DATAr.setup()        <- start receive loop
+ *                 15. DATAs.sendWelcome()  <- handshake
  *
- *  Reconnect resync:
- *      onResume() calls DATAr.reconnect() whenever the socket was lost
- *      (WiFi drop, app backgrounded long enough to be torn down, etc.).
- *      Right after, _ResyncDeviceState() re-sends sendGetColor(),
- *      sendSetting(-1, …) and sendSelectLed(…) so the app's local
- *      LED/settings/selection state is realigned with the Arduino
- *      instead of silently staying stale. sendWelcome() is NOT
- *      repeated - the Arduino re-learns the sender's IP/port per
- *      packet, so the one-time onCreate() handshake is enough.
+ *              Reconnect resync:
+ *                  onResume() calls DATAr.reconnect() whenever the socket
+ *                  was lost (WiFi drop, app backgrounded long enough to be
+ *                  torn down, etc.). Right after, _ResyncDeviceState()
+ *                  re-sends sendGetColor(), sendSetting(-1, …) and
+ *                  sendSelectLed(…) so the app's local LED/settings/
+ *                  selection state is realigned with the Arduino instead
+ *                  of silently staying stale. sendWelcome() is NOT
+ *                  repeated - the Arduino re-learns the sender's IP/port
+ *                  per packet, so the one-time onCreate() handshake is
+ *                  enough.
  *
- *  UDP communication protocol summary:
- *      ── Received from Arduino ──────────────────────────────
- *      LBvv            LED brightness (hex byte)
- *      LCiiRRggBB…     LED colour(s)  (index + R G B, hex)
- *      LDrrggbbRRggBB  Dual colour    (Left + Right, hex)
- *      LMvv            Max brightness (hex byte)
- *      LOi…            LED selected   (bitmask 0/1 per LED)
- *      SiiVV…          Settings       (index + value, hex)
- *      sAAbbCCddEEffGG Status packet  (all fields hex)
- *      MllllAAAA       Lux + average  (hex)
- *      ~               Stop loading bar
- *      *LSSQQ<text>    Term log line (level, source, seq - all hex)
- *      Vssssvv<ver>   Identity: boot session, protocol version, firmware
- *      @mm            Active test mode (0 = none)
- *      dmmsseeff      Diffuser mode / strip status / effect
- *      cttttmmmmaaaadddd  Countdowns: TV off, motion off, ambient, dif idle (s)
- *      wrrwwrr        |RSSI| dBm, WiFi state, RTC state
- *      teeeeeeee      Device epoch (0 = never synced)
- *      xffff          Lux adaptation factor, percent
- *      fffff          Fault bitmask (see DataReceive.FAULT_*)
- *      err            EEPROM write completed (00 = OK)
+ *              Binary v1 wire protocol summary (see 01_PROTOCOL.md for the
+ *              authoritative opcode table - this list is a quick human
+ *              reference, not the wire format itself):
+ *                ── Telemetry received from Arduino ────────────────────
+ *                TELEM_BRIGHTNESS       LED brightness
+ *                TELEM_COLOR_SYNC       LED colour(s) (index + R G B)
+ *                TELEM_DUAL_COLOR       Dual colour (Left + Right)
+ *                TELEM_MAX_BRIGHTNESS   Max brightness
+ *                TELEM_LED_SELECTION    LED selected bitmask
+ *                TELEM_SETTINGS         Settings (index + value)
+ *                TELEM_STATUS           Status packet (all fields)
+ *                TELEM_LUX              Lux + average
+ *                TELEM_LOG_LINE         Term log line (level, source, seq, text)
+ *                TELEM_IDENTITY         Boot session, protocol version, firmware
+ *                TELEM_TEST_MODE        Active test mode (0 = none)
+ *                TELEM_DIFFUSER_STATE   Diffuser mode / strip status / effect
+ *                TELEM_COUNTDOWNS       TV off, motion off, ambient, dif idle (s)
+ *                TELEM_LINK_QUALITY     |RSSI| dBm, WiFi state, RTC state
+ *                TELEM_EPOCH            Device epoch (0 = never synced)
+ *                TELEM_LUX_FACTOR       Lux adaptation factor, percent
+ *                TELEM_FAULTS           Fault bitmask (see DataReceive.FAULT_*)
+ *                TELEM_EEPROM_RESULT    EEPROM write completed
  *
- *      ── Sent to Arduino ────────────────────────────────────
- *      LBvv            Set brightness
- *      LC              Get colour
- *      LCrrggbb        Set colour
- *      LD              Get dual colour
- *      LDrrggbbRRggBB  Set dual colour
- *      Ldrrggbb…       Shake dual colour
- *      LOvv…           Select LEDs
- *      S               Get all settings
- *      SiiVV…          Set setting(s)
- *      Kii             Debug item
- *      A0/A1           Ambient mode OFF/ON
- *      X               Toggle enable/disable
- *      Z               Welcome packet
- *      @ii             Test mode
+ *                ── Commands sent to Arduino ────────────────────────────
+ *                LED_SET_BRIGHTNESS, LED_GET_COLOR, LED_SET_COLOR,
+ *                LED_GET_DUAL_COLOR, LED_SET_DUAL_COLOR (shake variant too),
+ *                LED_SET_SELECTION, SETTINGS_READ_ALL, SETTINGS_WRITE,
+ *                DIAG_HEALTH, SET_AMBIENT_MODE, LED_SET_ENABLE, HELLO,
+ *                SET_TEST_MODE
  *
- *  Short aliases used in comments across all files:
- *      Main  = MainActivity   (this file)
- *      DATAs  = DataSend
- *      DATAr  = DataReceive
- *      LED   = LEDManager
- *      SET   = SettingsManager
- *      STS   = StatusManager
- * ============================================================
+ *              Short aliases used in comments across all files:
+ *                Main  = MainActivity   (this file)
+ *                DATAs = DataSend
+ *                DATAr = DataReceive
+ *                LED   = LEDManager
+ *                SET   = SettingsManager
+ *                STS   = StatusManager
+ * Author:      FuzzBC
+ * Date:        2026-08-23
  */
 
-import android.animation.Animator;
-import android.animation.AnimatorListenerAdapter;
-import android.animation.ArgbEvaluator;
-import android.animation.Keyframe;
-import android.animation.ObjectAnimator;
-import android.animation.PropertyValuesHolder;
-import android.animation.ValueAnimator;
-import android.content.Context;
-import android.content.Intent;
-import android.content.SharedPreferences;
-import android.content.pm.PackageManager;
-import android.provider.Settings;
-import android.graphics.Color;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
-import android.hardware.Sensor;
-import android.hardware.SensorEvent;
-import android.hardware.SensorEventListener;
-import android.hardware.SensorManager;
-import android.net.ConnectivityManager;
-import android.net.Network;
-import android.net.NetworkCapabilities;
-import android.net.Uri;
-import android.os.Build;
-import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
-import android.util.Log;
-import android.view.LayoutInflater;
-import android.annotation.SuppressLint;
-import android.view.MotionEvent;
-import android.view.View;
-import android.view.ViewConfiguration;
-import android.view.animation.AccelerateDecelerateInterpolator;
-import android.view.animation.AlphaAnimation;
-import android.view.animation.DecelerateInterpolator;
-import android.view.ViewGroup;
-import android.widget.BaseAdapter;
-import android.widget.Button;
-import android.widget.FrameLayout;
-import android.widget.GridView;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
+import android.animation.Animator;                                    // base animator type used by AnimatorListenerAdapter
+import android.animation.AnimatorListenerAdapter;                     // no-op adapter for animator lifecycle callbacks
+import android.animation.ArgbEvaluator;                               // interpolates between two ARGB colors
+import android.animation.Keyframe;                                    // named animation keyframes for the neon-flicker effect
+import android.animation.ObjectAnimator;                              // animates a named property on a target view
+import android.animation.PropertyValuesHolder;                        // bundles keyframes for ObjectAnimator
+import android.animation.ValueAnimator;                               // generic value animator (color drift, scanline, etc.)
+import android.content.Context;                                       // Android context, used for system services
+import android.content.Intent;                                        // launches other activities/system pickers
+import android.content.SharedPreferences;                             // persisted key/value app preferences
+import android.content.pm.PackageManager;                             // (imported, package install permission checks elsewhere)
+import android.provider.Settings;                                     // system settings intents (install-unknown-apps screen)
+import android.graphics.Color;                                        // color math (HSV conversion, ARGB channel extraction)
+import android.graphics.Typeface;                                     // bold/plain typeface constants for buttons/labels
+import android.graphics.drawable.GradientDrawable;                    // rounded rect backgrounds for buttons/popups
+import android.hardware.Sensor;                                       // accelerometer sensor type constant
+import android.hardware.SensorEvent;                                  // raw sensor event payload
+import android.hardware.SensorEventListener;                          // interface this Activity implements for shake detection
+import android.hardware.SensorManager;                                // registers/unregisters sensor listeners
+import android.net.ConnectivityManager;                               // queries the active network (WiFi check)
+import android.net.Network;                                           // handle to the active network
+import android.net.NetworkCapabilities;                               // transport type flags (WiFi vs cellular)
+import android.net.Uri;                                               // URIs for SAF folder picker and GIF files
+import android.os.Build;                                              // SDK version gating (API level checks)
+import android.os.Bundle;                                             // Activity saved-instance-state bundle
+import android.os.Handler;                                            // posts delayed/looped Runnables on the main looper
+import android.os.Looper;                                             // main looper reference for Handlers
+import android.util.Log;                                              // diagnostic logging
+import android.view.LayoutInflater;                                   // inflates dialog/popup XML layouts
+import android.annotation.SuppressLint;                               // suppresses lint warnings on touch-listener click handling
+import android.view.MotionEvent;                                      // raw touch event constants for drag handling
+import android.view.View;                                             // base view type used throughout
+import android.view.ViewConfiguration;                                // touch-slop constant for drag-vs-tap detection
+import android.view.animation.AccelerateDecelerateInterpolator;       // ease-in/ease-out animation curve
+import android.view.animation.AlphaAnimation;                         // simple fade animation for the toast
+import android.view.animation.DecelerateInterpolator;                 // ease-out curve for page slide transitions
+import android.view.ViewGroup;                                        // generic view container type
+import android.widget.BaseAdapter;                                    // base adapter for the debug grid
+import android.widget.Button;                                         // footer nav buttons, debug buttons
+import android.widget.FrameLayout;                                    // scanline track container
+import android.widget.GridView;                                       // debug-item grid widget
+import android.widget.LinearLayout;                                   // generic vertical/horizontal layout container
+import android.widget.ScrollView;                                     // scrollable wrapper for the log-flags popup
+import android.widget.TextView;                                       // text labels throughout
 
-import androidx.activity.result.ActivityResultLauncher;
-import androidx.activity.result.contract.ActivityResultContracts;
-import androidx.annotation.Nullable;
-import androidx.appcompat.app.AlertDialog;
-import androidx.appcompat.app.AppCompatActivity;
-import androidx.constraintlayout.widget.ConstraintLayout;
-import android.widget.ImageView;
-import androidx.annotation.NonNull;
-import androidx.core.content.ContextCompat;
-import androidx.documentfile.provider.DocumentFile;
-import androidx.recyclerview.widget.LinearLayoutManager;
-import androidx.recyclerview.widget.RecyclerView;
+import androidx.activity.result.ActivityResultLauncher;               // modern replacement for startActivityForResult
+import androidx.activity.result.contract.ActivityResultContracts;     // standard activity-result contracts
+import androidx.annotation.Nullable;                                  // nullability annotation
+import androidx.appcompat.app.AlertDialog;                            // dialog builder used for debug/credentials popups
+import androidx.appcompat.app.AppCompatActivity;                      // base Activity class this extends
+import androidx.constraintlayout.widget.ConstraintLayout;             // page layout containers (LAY_SET/LEDS/CONSOLE/TELNET)
+import android.widget.ImageView;                                      // WiFi/Arduino status icons
+import androidx.annotation.NonNull;                                   // non-null annotation
+import androidx.core.content.ContextCompat;                           // theme-safe color/resource lookups
+import androidx.documentfile.provider.DocumentFile;                   // SAF-backed file handles for background GIFs
+import androidx.recyclerview.widget.LinearLayoutManager;              // layout manager for console/telnet RecyclerViews
+import androidx.recyclerview.widget.RecyclerView;                     // console + telnet log lists
 
-import com.wang.avi.AVLoadingIndicatorView;
+import com.wang.avi.AVLoadingIndicatorView;                            // animated loading spinner widget
 
-import java.io.IOException;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Random;
+import java.io.IOException;                                           // thrown by GIF decode failures
+import java.util.ArrayList;                                           // background image list, issue list backing
+import java.util.List;                                                // generic list type used throughout
+import java.util.Random;                                              // random dual-color pair generation
 
-import pl.droidsonroids.gif.GifDrawable;
-import pl.droidsonroids.gif.GifImageView;
+import pl.droidsonroids.gif.GifDrawable;                              // decodes/plays the background GIF
+import pl.droidsonroids.gif.GifImageView;                             // view that hosts the background GifDrawable
 
 
-public class MainActivity extends AppCompatActivity implements SensorEventListener {
+public class MainActivity extends AppCompatActivity implements SensorEventListener { // orchestrates every subsystem + owns the Activity lifecycle
 
     /* ====================================================== */
     /*  Subsystem instances  (the 5 classes)                  */
@@ -172,35 +165,35 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * Handles all outgoing UDP packets to the Arduino.
      * Created first because all other classes depend on it for sending.
      */
-    public DataSend DATAs;
+    public DataSend DATAs;                                             // outgoing command layer
 
     /**
      * DATAr – DataReceive
      * Owns the DatagramSocket and runs the background receive loop.
      * Parses every incoming packet and dispatches to LED / SET / STS.
      */
-    public DataReceive DATAr;
+    public DataReceive DATAr;                                          // incoming packet layer
 
     /**
      * LED – LEDManager
      * All LED state (colours, selection, dual-colour list) and
      * the LED section of the UI.
      */
-    public LEDManager LED;
+    public LEDManager LED;                                             // LED state + UI manager
 
     /**
      * SET – SettingsManager
      * All 40 setting definitions, SeekBars, background picker,
      * TestMode, Default/EnableDisable buttons.
      */
-    public SettingsManager SET;
+    public SettingsManager SET;                                        // settings state + UI manager
 
     /**
      * STS – StatusManager
      * TV/Motion/Ambilight/AmbientMode state, temperature, humidity,
      * lux, and their animated indicators.
      */
-    public StatusManager STS;
+    public StatusManager STS;                                          // system status + sensor manager
 
     /**
      * Launches the SAF folder-tree picker for the background GIF folder.
@@ -215,42 +208,50 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      */
     private final ActivityResultLauncher<Intent> bgFolderPickerLauncher =
             registerForActivityResult(new ActivityResultContracts.StartActivityForResult(),
-                    this::_onBackgroundFolderPicked);
+                    this::_onBackgroundFolderPicked);                  // register the folder-picker launcher at construction time
 
     /**
-     * Callback for bgFolderPickerLauncher. Pulled out of the field
-     * initializer above (rather than inlined as a lambda body) because it
-     * touches bgImageList, which is declared later in the class - Java
-     * disallows a field initializer referencing an instance field that
-     * hasn't been declared yet ("illegal forward reference"), even though
-     * this only actually runs long after construction.
+     * Handles the result of the SAF folder-tree picker. Pulled out of the
+     * field initializer above (rather than inlined as a lambda body)
+     * because it touches bgImageList, which is declared later in the
+     * class - Java disallows a field initializer referencing an instance
+     * field that hasn't been declared yet ("illegal forward reference"),
+     * even though this only actually runs long after construction.
+     *
+     * @param result Activity result carrying the chosen tree URI, or a
+     *               cancel/failure with no data.
+     * @returns void — persists the chosen folder and reloads it as a side effect.
      */
-    private void _onBackgroundFolderPicked(androidx.activity.result.ActivityResult result) {
-        if (result.getResultCode() != RESULT_OK || result.getData() == null) return;
-        Uri treeUri = result.getData().getData();
-        if (treeUri == null) return;
+    private void _onBackgroundFolderPicked(androidx.activity.result.ActivityResult result) { // persists + loads the chosen background folder
+        if (result.getResultCode() != RESULT_OK || result.getData() == null) return; // bail if the picker was cancelled or returned nothing
+        Uri treeUri = result.getData().getData();                      // extract the chosen tree URI
+        if (treeUri == null) return;                                   // nothing selected
 
         // Keep permission across reboots
         getContentResolver().takePersistableUriPermission(treeUri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                Intent.FLAG_GRANT_READ_URI_PERMISSION);                // persist read access to this URI across reboots
 
         // Persist the chosen directory URI
         getSharedPreferences("FuZz_Background", MODE_PRIVATE).edit()
                 .putString("BG_DIR", treeUri.toString())
-                .apply();
+                .apply();                                                // save the folder URI for next launch
 
         // Load GIFs from the new directory
-        _LoadBackgroundImages();
+        _LoadBackgroundImages();                                       // rebuild the GIF list from the new folder
 
-        _Toast("FOUND " + bgImageList.size() + " GIF'S");
+        _Toast("FOUND " + bgImageList.size() + " GIF'S");              // confirm to the user how many GIFs were found
     }
 
-    /** Opens the SAF folder-tree picker for choosing the background GIF folder. */
-    public void _openBackgroundFolderPicker() {
-        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+    /**
+     * Opens the SAF folder-tree picker for choosing the background GIF folder.
+     *
+     * @returns void — launches the system folder picker as a side effect.
+     */
+    public void _openBackgroundFolderPicker() {                       // opens the SAF folder-tree picker
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);  // build the folder-picker intent
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
-                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-        bgFolderPickerLauncher.launch(intent);
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);       // request persistable read access
+        bgFolderPickerLauncher.launch(intent);                         // launch the picker
     }
 
     /* ====================================================== */
@@ -258,70 +259,70 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     /* ====================================================== */
 
     /** The tab layouts – only one is VISIBLE at a time */
-    ConstraintLayout LAY_SET, LAY_LEDS, LAY_CONSOLE, LAY_TELNET;
+    ConstraintLayout LAY_SET, LAY_LEDS, LAY_CONSOLE, LAY_TELNET;       // the four top-level page layouts
 
     /**
      * Left-to-right swipe order of the pages:
      *   TELNET (leftmost, only while telnetEnabled) – TERM – LEDS (default) – SET.
      * Rebuilt by _RebuildNavPages() whenever the TELNET toggle flips.
      */
-    private ConstraintLayout[] NAV_PAGES;
+    private ConstraintLayout[] NAV_PAGES;                              // ordered array of the currently-navigable pages
 
     /** Index into NAV_PAGES of the page currently on screen (default = LEDS) */
-    private int navPageIndex = 1;
+    private int navPageIndex = 1;                                      // current page index, defaults to LEDS
 
     /** Dual telnet console (App/R4 top + Diffuser bottom) - owns TelnetLayout. */
-    public TelnetConsole TELNET;
+    public TelnetConsole TELNET;                                       // dual-pane telnet console manager
 
     /** Floating-window launcher button for the telnet console (shown when ON). */
-    private View telnetFab;
+    private View telnetFab;                                            // floating launcher button for the telnet window
 
     /** TELNET debug toggle state - persisted in FuZz_Telnet prefs. */
-    private boolean telnetEnabled = false;
+    private boolean telnetEnabled = false;                             // Diffuser telnet pane enabled flag
     /** MQTT wire-level trace toggle (Debug dialog grid) -- shows every broker publish/receive in the console. */
-    private boolean mqttLogEnabled = false;
+    private boolean mqttLogEnabled = false;                            // MQTT wire-trace logging flag
     /** Last-sent SmartTV remote-telnet-enable state (Debug dialog grid) - SET_TELNET_ENABLE, flashed OFF, no EEPROM. */
-    private boolean smarttvTelnetOn = false;
-    /** SmartTV debug toggle - enables detailed logging for SmartTV diffuser relay operations. 
+    private boolean smarttvTelnetOn = false;                           // SmartTV telnet pane enabled flag
+    /** SmartTV debug toggle - enables detailed logging for SmartTV diffuser relay operations.
      *  Set to true to enable SmartTV-specific debug logs in UDPReceive.java for troubleshooting
      *  communication between Android app, SmartTV, and Diffuser. */
-    public static boolean smartTvDebugEnabled = false;
+    public static boolean smartTvDebugEnabled = false;                 // static SmartTV relay debug-log flag
 
     /** Last TELEM_DEBUG_FLAGS masks received from the SmartTV (bit i = SET.SET_DebugFlagModule[i]'s tier is live), all-off until the first reply. */
-    private int debugNormalMask = 0;
-    private int debugVerboseMask = 0;
+    private int debugNormalMask = 0;                                   // cached normal-tier debug-flags bitmask
+    private int debugVerboseMask = 0;                                  // cached verbose-tier debug-flags bitmask
     /** Row checkbox pairs of the currently-open LOG FLAGS popup, index-parallel to SET.SET_DebugFlagModule - null while the popup is closed. Let applyDebugFlags() live-refresh it without re-querying. */
     /** Row index-parallel to SET.SET_DebugFlagModule - each entry is {offSegment, normSegment, verbSegment} for that module's popup row, or null while the popup is closed. See _showDebugFlagsPopup(). */
-    private TextView[][] debugFlagsSegments;
+    private TextView[][] debugFlagsSegments;                           // live segmented-control refs for the open LOG FLAGS popup
 
     /** Clear the debug console */
-    Button BTN_ClearConsole;
+    Button BTN_ClearConsole;                                           // clears the console button
 
     /** Opens the Debug dialog (Term tab) */
-    Button BTN_Debug;
+    Button BTN_Debug;                                                  // opens the debug grid dialog
 
     /** TERM / LEDS / SET footer nav buttons, index-matched to NAV_PAGES - see _updatePageButtonStates(). */
-    private Button[] PAGE_NAV_BTNS;
+    private Button[] PAGE_NAV_BTNS;                                    // footer page-nav buttons array
 
     /** Opens the Dual Color popup - footer button, left of the page-nav group. */
-    private Button BTN_DualColorOpen;
+    private Button BTN_DualColorOpen;                                  // opens the dual-color popup
 
     /** Background of BTN_DualColorOpen - colours driven live by dualColorCycleAnim, see _startDualColorButtonCycle(). */
-    private DualColorPillDrawable dualColorBtnBg;
+    private DualColorPillDrawable dualColorBtnBg;                      // live-animated dual-color pill background
 
     /** Drives BTN_DualColorOpen's endless slow colour drift - see _startDualColorButtonCycle(). */
-    private ValueAnimator dualColorCycleAnim;
+    private ValueAnimator dualColorCycleAnim;                          // endless color-drift animator
 
     /** Term console list - chronological (oldest -> newest), bottom-append. */
-    public RecyclerView RV_Console;
+    public RecyclerView RV_Console;                                    // term console RecyclerView
 
     /** Backing adapter for RV_Console - owns line storage + colour parsing. */
-    private ConsoleAdapter consoleAdapter;
+    private ConsoleAdapter consoleAdapter;                             // console log adapter
 
     /** True once the user drags the console away from the bottom; see the
      *  RV_Console scroll listener in onCreate() and _TermAppend() below. */
-    private boolean termUserScrolledAway = false;
-    private UpdateInstaller updateInstaller;
+    private boolean termUserScrolledAway = false;                      // true once the user manually scrolls the console
+    private UpdateInstaller updateInstaller;                           // lazily-created APK download/install helper
 
     /**
      * Seq of the last framed log packet, for loss detection. UDP gives no
@@ -329,95 +330,95 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * flight and a gap marker is printed in their place. -1 until the first
      * packet arrives (and after a reconnect, where a jump is expected).
      */
-    private int lastLogSeq = -1;
+    private int lastLogSeq = -1;                                       // last seen log-packet sequence number
 
     /** Connection status / Arduino IP:port label (neon flicker / scanline animated - see _NeonFlickerON()/_ScanlineON()) */
-    public TextView TEXT_ConnectInfo;
+    public TextView TEXT_ConnectInfo;                                  // connection status label
 
     /** Scanline container (shown only while NOT connected) + its sliding fill bar - see _ScanlineON()/_ScanlineOFF() */
-    public FrameLayout LAY_ConnectScanline;
-    public View VIEW_ConnectScanlineFill;
+    public FrameLayout LAY_ConnectScanline;                            // scanline track container
+    public View VIEW_ConnectScanlineFill;                              // scanline sliding fill bar
 
     /** Top-left link indicator: Arduino board icon + WiFi signal-strength icon. */
-    public ImageView IMG_ArdIcon, IMG_WifiIcon;
+    public ImageView IMG_ArdIcon, IMG_WifiIcon;                        // Arduino/WiFi status icons
 
     /** Voltage readout, top-left of TopItems - set by DATAr._recvVoltage() */
-    public TextView TEXT_VoltInfo;
+    public TextView TEXT_VoltInfo;                                     // voltage readout label
 
     /** Animated loading spinner (AVLoadingIndicatorView library) */
-    AVLoadingIndicatorView AVLoading;
+    AVLoadingIndicatorView AVLoading;                                  // loading spinner widget
 
     /**
      * Handler that auto-hides the loading spinner after 10 s
      * if no response has been received.
      */
-    Handler AVLoading_Handler = new Handler(Looper.getMainLooper());
+    Handler AVLoading_Handler = new Handler(Looper.getMainLooper());   // handler for the loading-spinner auto-hide timeout
 
     /** Animated toast overlay layout */
-    ConstraintLayout LAY_TOAST;
+    ConstraintLayout LAY_TOAST;                                        // toast overlay container
 
     /** Toast message text label */
-    TextView TEXT_ToastView;
+    TextView TEXT_ToastView;                                           // toast message label
 
     /** True while a toast is currently showing (prevents overlap) */
-    boolean ToastVisible = false;
+    boolean ToastVisible = false;                                      // true while a toast is currently visible
 
     /** Handler that auto-hides the toast after 2.5 s */
-    Handler ToastHandler = new Handler(Looper.getMainLooper());
+    Handler ToastHandler = new Handler(Looper.getMainLooper());        // handler for the toast auto-hide timeout
 
     /** Animator driving the neon-flicker alpha/glow effect on TEXT_ConnectInfo while connected */
-    ObjectAnimator ConnectNeonAnimator;
+    ObjectAnimator ConnectNeonAnimator;                                // neon-flicker animator
 
     /** Animator sliding VIEW_ConnectScanlineFill back and forth while NOT connected */
-    ValueAnimator ConnectScanlineAnimator;
+    ValueAnimator ConnectScanlineAnimator;                             // scanline slide animator
 
     /* ====================================================== */
     /*  Background image state  (shared with SET)             */
     /* ====================================================== */
 
     /** All .gif files found in the selected background directory */
-    public List<DocumentFile> bgImageList;
+    public List<DocumentFile> bgImageList;                             // list of background GIF files found
 
     /**
      * File name of the currently displayed background GIF.
      * Compared by SET to avoid reloading the same image.
      */
-    public String bgImageSet = "";
+    public String bgImageSet = "";                                     // filename of the currently displayed GIF
 
     /** True once bgImageList has been successfully populated */
-    public Boolean bgImagesLoaded = false;
+    public Boolean bgImagesLoaded = false;                             // true once bgImageList is successfully populated
 
     /* ====================================================== */
     /*  Shake sensor  (owned by Main)                         */
     /* ====================================================== */
 
     /** Android sensor service */
-    private SensorManager SHAKE_SensManager;
+    private SensorManager SHAKE_SensManager;                           // Android sensor service handle
 
     /** Accelerometer sensor */
-    private Sensor SHAKE_Accelerometer;
+    private Sensor SHAKE_Accelerometer;                                // accelerometer sensor handle
 
     /**
      * Minimum acceleration magnitude (m/s²) above Earth gravity
      * needed to trigger a shake event.
      */
-    private static final float SHAKE_Threshold = 30.0f;
+    private static final float SHAKE_Threshold = 30.0f;                // shake-trigger acceleration threshold
 
     /** Timestamp of the last accepted shake (prevents rapid re-trigger) */
-    private long SHAKE_LastTime = 0;
+    private long SHAKE_LastTime = 0;                                   // timestamp of the last accepted shake
 
     /* ====================================================== */
     /*  Activity lifecycle                                    */
     /* ====================================================== */
 
     /** Cloud transport (HiveMQ MQTT over TLS). Only connected while it's actually needed - see _connectTransport(). */
-    public MqttTransport MQTT;
+    public MqttTransport MQTT;                                         // cloud MQTT transport instance
 
     /* ------------------------------------------------------ */
     /*  MQTT credential provisioning (see _promptMqttCredentials()) */
     /* ------------------------------------------------------ */
     /** True while the credentials dialog is on screen - guards against a second popup stacking from a rapid supervisor retick. */
-    private boolean mqttCredDialogShowing = false;
+    private boolean mqttCredDialogShowing = false;                     // true while the MQTT credentials dialog is open
     /**
      * Username/password entered (or cached, for a force-resend) but not yet
      * confirmed-verified by the controller. Set by _submitMqttCredentials(),
@@ -425,19 +426,19 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * while off-WiFi survives until local UDP comes back (see
      * _pushPendingMqttCredentialsIfDue()).
      */
-    private String pendingMqttUser = null;
-    private String pendingMqttPass = null;
+    private String pendingMqttUser = null;                             // username awaiting controller verification
+    private String pendingMqttPass = null;                             // password awaiting controller verification
     /** Timestamp of the last push attempt (successful or not) - throttles retries. */
-    private long   pendingMqttPushAt = 0;
+    private long   pendingMqttPushAt = 0;                              // timestamp of the last credential push attempt
     /** Minimum gap between automatic pending-credential push attempts. */
-    private static final long MQTTCRED_PUSH_RETRY_MS = 20000;
+    private static final long MQTTCRED_PUSH_RETRY_MS = 20000;          // minimum gap between automatic credential push retries
     /**
      * How long to wait, once the phone's own MQTT connect succeeds off-WiFi,
      * for the controller to answer over the cloud link before reporting "no
      * reply yet" - see _submitMqttCredentials()'s off-WiFi branch. Needs to
      * cover a full cmdConnected() resync burst, not just one packet.
      */
-    private static final long MQTTCRED_CLOUD_PROBE_MS = 6000;
+    private static final long MQTTCRED_CLOUD_PROBE_MS = 6000;          // wait window for controller's cloud reply after off-WiFi credential push
 
     /**
      * How long local UDP gets to answer the welcome before falling back to
@@ -447,28 +448,37 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     private static final long SUPERVISE_MS    = 5000;   // supervisor re-evaluation cadence
 
     /** Marshals the always-on transport supervisor (automatic local <-> cloud switching). */
-    private final Handler transportHandler = new Handler(Looper.getMainLooper());
+    private final Handler transportHandler = new Handler(Looper.getMainLooper()); // handler driving the transport supervisor loop
 
     /** Last transport we resynced on: 0 = none, 1 = local UDP, 2 = cloud MQTT. */
-    private int lastActiveTransport = 0;
+    private int lastActiveTransport = 0;                               // last transport a resync was performed on
 
     /**
      * Persistent supervisor: re-selects the transport from live reachability and
      * reschedules itself. There is no manual local/cloud choice — the link is
      * chosen and switched automatically (see _superviseTransport()).
      */
-    private final Runnable transportSupervisor = new Runnable() {
-        @Override public void run() {
-            _superviseTransport();
-            transportHandler.postDelayed(this, SUPERVISE_MS);
+    private final Runnable transportSupervisor = new Runnable() {      // self-rescheduling transport-supervision loop
+        @Override public void run() {                                   // runs one supervision tick
+            _superviseTransport();                                       // re-evaluate and possibly switch transport
+            transportHandler.postDelayed(this, SUPERVISE_MS);            // reschedule the next tick
         }
     };
 
     /** True once the boot-time "connecting..." spinner has been dismissed by a real confirmation. */
-    private boolean bootLoadingCleared = false;
+    private boolean bootLoadingCleared = false;                        // true once the boot spinner has been dismissed
 
+    /**
+     * Activity entry point - constructs every subsystem in dependency
+     * order, opens the UDP socket, restores persisted UI state, and kicks
+     * off the update check. See this file's header for the full
+     * instantiation order.
+     *
+     * @param savedInstanceState Standard Android saved-instance bundle, unused here.
+     * @returns void — builds the entire app's runtime state as a side effect.
+     */
     @Override
-    protected void onCreate(Bundle savedInstanceState) {
+    protected void onCreate(Bundle savedInstanceState) {               // Activity entry point, builds every subsystem
         super.onCreate(savedInstanceState); // Call Activity superclass onCreate
         setContentView(R.layout.activity_main); // Inflate main layout view
 
@@ -508,10 +518,10 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         //      reopening the app with nothing new to report just goes to
         //      LEDS as normal - WidgetUpdateWorker clears the ack flag again
         //      the moment a FRESH failure happens (see its doWork()).
-        SharedPreferences widgetPrefs = getSharedPreferences(WidgetScheduling.PREFS_NAME, MODE_PRIVATE);
-        boolean widgetFetchFailed = widgetPrefs.getBoolean(WidgetScheduling.KEY_LAST_FETCH_FAILED, false);
-        boolean widgetErrorAcked  = widgetPrefs.getBoolean(WidgetScheduling.KEY_LAST_FETCH_ERROR_ACKED, false);
-        boolean showWidgetError   = widgetFetchFailed && !widgetErrorAcked;
+        SharedPreferences widgetPrefs = getSharedPreferences(WidgetScheduling.PREFS_NAME, MODE_PRIVATE); // open the widget-scheduling prefs
+        boolean widgetFetchFailed = widgetPrefs.getBoolean(WidgetScheduling.KEY_LAST_FETCH_FAILED, false); // read whether the last widget fetch failed
+        boolean widgetErrorAcked  = widgetPrefs.getBoolean(WidgetScheduling.KEY_LAST_FETCH_ERROR_ACKED, false); // read whether that failure was already shown
+        boolean showWidgetError   = widgetFetchFailed && !widgetErrorAcked; // true only for a fresh, unacknowledged failure
         _SetLayout(showWidgetError ? LAY_CONSOLE : LAY_LEDS); // Switch active view layout to LED panel
 
         // ── 6. Load background GIF ───────────────────────────
@@ -529,10 +539,10 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         // which step 5 above already switched to. WidgetUpdateWorker sets
         // both prefs together (see its doWork()) whenever WidgetStatusFetcher.
         // fetch() came back null; cleared on the next fetch that succeeds.
-        if (showWidgetError) {
-            String detail = widgetPrefs.getString(WidgetScheduling.KEY_LAST_FETCH_ERROR_DETAIL, "unknown failure");
-            _Console(false, "⚠", "{#R}WIDGET REFRESH FAILED{##}: " + detail);
-            widgetPrefs.edit().putBoolean(WidgetScheduling.KEY_LAST_FETCH_ERROR_ACKED, true).apply();
+        if (showWidgetError) {                                          // a fresh widget-fetch failure needs surfacing
+            String detail = widgetPrefs.getString(WidgetScheduling.KEY_LAST_FETCH_ERROR_DETAIL, "unknown failure"); // read the failure detail string
+            _Console(false, "⚠", "{#R}WIDGET REFRESH FAILED{##}: " + detail); // print the failure to the console
+            widgetPrefs.edit().putBoolean(WidgetScheduling.KEY_LAST_FETCH_ERROR_ACKED, true).apply(); // mark this failure as acknowledged
         }
 
         // ── 8. Initialize MQTT Instance ──────────────────────
@@ -546,9 +556,9 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         // board did too - reconnecting here is harmless either way, same
         // as the Diffuser pane already did: a genuinely-gone server just
         // shows RETRY… until "TV TELNET" is armed again.
-        if (telnetEnabled) TELNET.setEnabled(true);
-        if (smarttvTelnetOn) TELNET.setSmartTvEnabled(true);
-        _UpdateTelnetPaneVisibility();
+        if (telnetEnabled) TELNET.setEnabled(true);                    // restore the Diffuser telnet pane if it was left on
+        if (smarttvTelnetOn) TELNET.setSmartTvEnabled(true);           // restore the SmartTV telnet pane if it was left on
+        _UpdateTelnetPaneVisibility();                                 // sync pane visibility to the restored flags
 
         // ── 9. Welcome toast ──────────────────────────────────
         _Toast("~ ~ FuZz Show ~ ~"); // Display initial startup toast notification
@@ -573,11 +583,13 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * a dialog when a strictly newer versionCode is found; stays silent on
      * "up to date" or network/parse errors (logged only) so it never nags
      * on a flaky connection.
+     *
+     * @returns void — may show an update dialog as a side effect.
      */
-    private void _CheckForUpdate() {
-        UpdateChecker.check(this, new UpdateChecker.Callback() {
+    private void _CheckForUpdate() {                                  // checks GitHub Releases for a newer app version
+        UpdateChecker.check(this, new UpdateChecker.Callback() {        // fire-and-forget check against the releases repo
             @Override
-            public void onUpdateAvailable(String tagName, int versionCode, String apkUrl, String releaseNotes) {
+            public void onUpdateAvailable(String tagName, int versionCode, String apkUrl, String releaseNotes) { // called when a newer release is found
                 // Matches app/build.gradle's own versionName formula
                 // (versionMajor + "." + versionCode, zero-padded to 3 digits,
                 // versionMajor from BuildConfig - see build.gradle's
@@ -585,44 +597,55 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                 // the user would see in the system app-info screen after
                 // installing it - not the raw GitHub tag, which is just an
                 // internal build counter.
-                String displayVersion = BuildConfig.VERSION_MAJOR + "." + String.format(java.util.Locale.US, "%03d", versionCode);
-                _ShowUpdateDialog(displayVersion, apkUrl, tagName, releaseNotes);
+                String displayVersion = BuildConfig.VERSION_MAJOR + "." + String.format(java.util.Locale.US, "%03d", versionCode); // format the display version string
+                _ShowUpdateDialog(displayVersion, apkUrl, tagName, releaseNotes); // surface the update-available popup
             }
 
             @Override
-            public void onUpToDate() {
+            public void onUpToDate() {                                  // called when already on the latest version
                 // nothing to do
             }
 
             @Override
-            public void onError(String message) {
-                Log.w("UpdateChecker", "update check failed: " + message);
+            public void onError(String message) {                       // called on a network/parse failure
+                Log.w("UpdateChecker", "update check failed: " + message); // log the failure only, never nag the user
             }
         });
     }
 
-    private void _ShowUpdateDialog(String displayVersion, String apkUrl, String tagName, String releaseNotes) {
+    /**
+     * Shows the "update available" popup with a download callback.
+     *
+     * @param displayVersion User-facing "1.XXX" version string.
+     * @param apkUrl         Direct download URL for the new APK.
+     * @param tagName        Raw GitHub release tag.
+     * @param releaseNotes   Release notes body text.
+     * @returns void — shows the popup as a side effect.
+     */
+    private void _ShowUpdateDialog(String displayVersion, String apkUrl, String tagName, String releaseNotes) { // shows the update-available popup
         new UpdatePopup(this).showAvailable(getWindow().getDecorView(), displayVersion, releaseNotes,
-                () -> _StartUpdateDownload(apkUrl, displayVersion, tagName));
+                () -> _StartUpdateDownload(apkUrl, displayVersion, tagName)); // wire the "Update" button to start the download
     }
 
     /**
      * "What's new" - shows the bundled CHANGELOG.md (assets/CHANGELOG.md,
      * copied in from the repo root at build time; see AGENTS.md for the
      * rule on keeping it updated). Tapped from the "V: 1.XXX" label.
+     *
+     * @returns void — shows the changelog popup as a side effect.
      */
-    private void _ShowChangelog() {
-        String text;
-        try (java.io.InputStream in = getAssets().open("CHANGELOG.md")) {
-            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-            byte[] buf = new byte[4096];
-            int n;
-            while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
-            text = out.toString("UTF-8");
-        } catch (java.io.IOException e) {
-            text = null;
+    private void _ShowChangelog() {                                   // shows the bundled CHANGELOG.md in a popup
+        String text;                                                    // decoded changelog text, or null on failure
+        try (java.io.InputStream in = getAssets().open("CHANGELOG.md")) { // open the bundled changelog asset
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(); // accumulator for the raw bytes
+            byte[] buf = new byte[4096];                                 // read buffer
+            int n;                                                       // bytes read in this chunk
+            while ((n = in.read(buf)) != -1) out.write(buf, 0, n);      // read the whole file into the buffer
+            text = out.toString("UTF-8");                               // decode as UTF-8
+        } catch (java.io.IOException e) {                               // asset missing or unreadable
+            text = null;                                                 // fall back to null, handled by the popup
         }
-        new UpdatePopup(this).showChangelog(getWindow().getDecorView(), text);
+        new UpdatePopup(this).showChangelog(getWindow().getDecorView(), text); // show the changelog popup
     }
 
     /**
@@ -632,54 +655,62 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * if not granted, sends them straight to that settings screen instead of
      * downloading (they can just tap Update again after).
      *
+     * @param apkUrl          Direct download URL for the new APK.
      * @param displayVersion  User-facing "1.XXX" string shown in the popups.
      * @param tagName         Raw GitHub tag (e.g. "v2") - only used for the
      *                        downloaded file's name, not shown to the user.
+     * @returns void — starts the download as a side effect.
      */
-    private void _StartUpdateDownload(String apkUrl, String displayVersion, String tagName) {
+    private void _StartUpdateDownload(String apkUrl, String displayVersion, String tagName) { // downloads and installs the new APK
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                && !getPackageManager().canRequestPackageInstalls()) {
-            _Toast("Allow \"install unknown apps\" for FuZz LED, then tap Update again");
+                && !getPackageManager().canRequestPackageInstalls()) {  // API 26+ requires the install-unknown-apps grant
+            _Toast("Allow \"install unknown apps\" for FuZz LED, then tap Update again"); // tell the user what to do
             startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:" + getPackageName())));
-            return;
+                    Uri.parse("package:" + getPackageName())));         // send them to the grant screen
+            return;                                                      // stop here, they'll retry after granting
         }
 
-        if (updateInstaller == null) updateInstaller = new UpdateInstaller(this);
-        UpdatePopup progressPopup = new UpdatePopup(this);
+        if (updateInstaller == null) updateInstaller = new UpdateInstaller(this); // lazily create the installer helper
+        UpdatePopup progressPopup = new UpdatePopup(this);              // build the progress popup
         UpdatePopup.Handle handle = progressPopup.showProgress(getWindow().getDecorView(), displayVersion,
-                () -> {
-                    updateInstaller.cancel();
-                    _Toast("Update cancelled");
+                () -> {                                                   // Cancel button callback
+                    updateInstaller.cancel();                              // cancel the in-flight download
+                    _Toast("Update cancelled");                            // confirm cancellation to the user
                 });
 
-        updateInstaller.download(apkUrl, tagName, new UpdateInstaller.ProgressListener() {
+        updateInstaller.download(apkUrl, tagName, new UpdateInstaller.ProgressListener() { // start the download with progress callbacks
             @Override
-            public void onProgress(int percent, long downloaded, long total, double speedBps) {
-                if (percent < 0) {
-                    handle.setStatus(_humanBytes(downloaded) + " downloaded...");
-                } else {
-                    handle.setProgress(percent, downloaded, total, speedBps);
+            public void onProgress(int percent, long downloaded, long total, double speedBps) { // periodic progress update
+                if (percent < 0) {                                        // indeterminate phase (size unknown yet)
+                    handle.setStatus(_humanBytes(downloaded) + " downloaded..."); // show bytes-only status
+                } else {                                                   // determinate phase
+                    handle.setProgress(percent, downloaded, total, speedBps); // show percent/size/speed
                 }
             }
 
             @Override
-            public void onComplete() {
-                progressPopup.dismiss();
+            public void onComplete() {                                  // download finished, install triggered
+                progressPopup.dismiss();                                  // close the progress popup
             }
 
             @Override
-            public void onFailed(String reason) {
-                progressPopup.dismiss();
-                _Toast("Update download failed: " + reason);
+            public void onFailed(String reason) {                       // download failed
+                progressPopup.dismiss();                                  // close the progress popup
+                _Toast("Update download failed: " + reason);             // tell the user why
             }
         });
     }
 
-    private String _humanBytes(long bytes) {
-        if (bytes < 1024) return bytes + " B";
-        if (bytes < 1024 * 1024) return String.format(java.util.Locale.US, "%.0f KB", bytes / 1024.0);
-        return String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0));
+    /**
+     * Formats a byte count as a short human-readable string.
+     *
+     * @param bytes Byte count to format.
+     * @returns Formatted string, e.g. "512 B", "12 KB", "3.4 MB".
+     */
+    private String _humanBytes(long bytes) {                          // formats a byte count as a short human-readable string
+        if (bytes < 1024) return bytes + " B";                          // plain byte count under 1 KB
+        if (bytes < 1024 * 1024) return String.format(java.util.Locale.US, "%.0f KB", bytes / 1024.0); // KB with no decimal
+        return String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0)); // MB with one decimal
     }
 
     /**
@@ -687,27 +718,30 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * (when on WiFi), probes the board over UDP directly, and starts the
      * always-on supervisor which handles the actual local/cloud selection and
      * any later failover/recovery. Called from onResume().
+     *
+     * @param callerContext Identifies the calling context, currently unused beyond documentation.
+     * @returns void — (re)establishes the transport link as a side effect.
      */
-    private void _connectTransport(String callerContext) {
+    private void _connectTransport(String callerContext) {           // (re)establishes the transport link
         transportHandler.removeCallbacks(transportSupervisor);   // restart cleanly
         lastActiveTransport = 0;                                 // force a resync on the first live transport
 
-        if (_IsWifiConn()) {
+        if (_IsWifiConn()) {                                            // WiFi is connected
             if (!DATAr.isSocketOpen()) {                          // (re)bind the receive socket
-                DATAr.reconnect();
-                DATAs.setSocket(DATAr.getSocket());
+                DATAr.reconnect();                                       // reopen the UDP socket
+                DATAs.setSocket(DATAr.getSocket());                     // share the fresh socket with DATAs
             }
-            DATAr.startReceiving();
+            DATAr.startReceiving();                                     // (re)start the receive loop
             DATAs.sendWelcomeUdpDirect();                         // probe local first (never routed to cloud)
             DATAr.markUdpProbe();                                 // arm the first-contact grace
             _pushPendingMqttCredentialsIfDue();                   // WiFi's back - flush any credentials typed in while off it
-        } else {
+        } else {                                                        // not on WiFi
             _connectMqttOrPrompt();                              // off WiFi -> straight to cloud (or prompt if unprovisioned)
         }
 
-        _refreshTransportStatus();
+        _refreshTransportStatus();                                     // push the correct status label immediately
         // First evaluation after the grace window, then every SUPERVISE_MS.
-        transportHandler.postDelayed(transportSupervisor, UDP_FALLBACK_MS);
+        transportHandler.postDelayed(transportSupervisor, UDP_FALLBACK_MS); // arm the supervisor loop
     }
 
     /**
@@ -721,17 +755,19 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * On any local<->cloud transition it re-pushes app-only state (LED selection,
      * which the board can't re-derive) and resets the console seq for the fresh
      * run. MQTT.connect() and the probe are both idempotent/harmless when unused.
+     *
+     * @returns void — may switch the active transport as a side effect.
      */
-    private void _superviseTransport() {
-        final int active;
+    private void _superviseTransport() {                             // re-evaluates and possibly switches the active transport
+        final int active;                                              // transport selected by this tick: 0 none, 1 local, 2 cloud
 
-        if (!_IsWifiConn()) {
-            _connectMqttOrPrompt();
-            active = _MqttConnected() ? 2 : 0;
-        } else if (DATAr.isUdpAvailable()) {
+        if (!_IsWifiConn()) {                                           // no WiFi at all
+            _connectMqttOrPrompt();                                     // fall over to cloud
+            active = _MqttConnected() ? 2 : 0;                          // report cloud only if actually connected
+        } else if (DATAr.isUdpAvailable()) {                           // WiFi + local UDP proven live
             active = 1;                                          // local proven live
             _pushPendingMqttCredentialsIfDue();                   // WiFi+UDP live - flush any pending credentials
-        } else {
+        } else {                                                        // WiFi but local UDP silent
             _connectMqttOrPrompt();                             // fall over to cloud (or prompt if unprovisioned)
             // Probe the LAN, but do NOT arm the grace here: while on cloud,
             // availability must flip back to local ONLY on a real UDP reply
@@ -739,17 +775,17 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             // otherwise isUdpAvailable() would read true most of the time and
             // route commands into a dead socket. One probe reaches the board
             // if it's reachable; its reply lands on the socket and promotes us.
-            if (DATAr.isSocketOpen()) DATAs.sendWelcomeUdpDirect();
-            active = _MqttConnected() ? 2 : 0;
+            if (DATAr.isSocketOpen()) DATAs.sendWelcomeUdpDirect();    // probe the LAN once per tick
+            active = _MqttConnected() ? 2 : 0;                          // report cloud only if actually connected
         }
 
-        if (active != 0 && active != lastActiveTransport) {
-            lastActiveTransport = active;
+        if (active != 0 && active != lastActiveTransport) {            // a real transport just became active and it's a change
+            lastActiveTransport = active;                                // remember the new active transport
             _ConsoleResetSeq();                                 // new transport -> fresh seq run
             _ResyncDeviceState();                               // re-push app-only state over the now-active link
         }
 
-        _refreshTransportStatus();
+        _refreshTransportStatus();                                     // keep the status label in sync every tick
     }
 
     /* ====================================================== */
@@ -772,13 +808,15 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      *
      * Called by: _connectTransport()/_superviseTransport(), in place of a
      * bare MQTT.connect(), everywhere cloud mode is attempted.
+     *
+     * @returns void — connects MQTT or prompts for credentials as a side effect.
      */
-    private void _connectMqttOrPrompt() {
-        if (MQTT == null) return;
-        if (MQTT.hasCredentials()) { MQTT.connect(); return; }
+    private void _connectMqttOrPrompt() {                            // connects MQTT if credentials exist, else prompts
+        if (MQTT == null) return;                                       // MQTT not yet constructed
+        if (MQTT.hasCredentials()) { MQTT.connect(); return; }         // already have a pair - just connect
         if (pendingMqttUser != null) return;              // already awaiting push/ACK - _submitMqttCredentials() owns retrying that
         if (MQTT.isPromptDeclined()) return;               // user already said "not now" - don't nag
-        if (!mqttCredDialogShowing) _promptMqttCredentials(null, null, null);
+        if (!mqttCredDialogShowing) _promptMqttCredentials(null, null, null); // pop the dialog if not already open
     }
 
     /**
@@ -790,10 +828,12 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      *
      * Called by: _connectTransport()/_superviseTransport(), everywhere WiFi
      * + local UDP is confirmed live.
+     *
+     * @returns void — pushes pending credentials as a side effect.
      */
-    private void _pushPendingMqttCredentialsIfDue() {
-        if (pendingMqttUser == null) return;
-        if (System.currentTimeMillis() - pendingMqttPushAt < MQTTCRED_PUSH_RETRY_MS) return;
+    private void _pushPendingMqttCredentialsIfDue() {                // pushes a pending credential pair once WiFi is back
+        if (pendingMqttUser == null) return;                           // nothing pending
+        if (System.currentTimeMillis() - pendingMqttPushAt < MQTTCRED_PUSH_RETRY_MS) return; // still within the retry throttle window
         _submitMqttCredentials(pendingMqttUser, pendingMqttPass, false);  // silent - background retry, never nag with a popup
     }
 
@@ -809,100 +849,102 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      *
      * Called by: _connectMqttOrPrompt() (first-time prompt) and
      * _submitMqttCredentials()'s ACK callback (re-prompt on rejection).
+     *
+     * @returns void — shows the credentials dialog as a side effect.
      */
-    private void _promptMqttCredentials(final String prefillUser, final String prefillPass, final String errorHint) {
-        if (mqttCredDialogShowing) return;
-        mqttCredDialogShowing = true;
+    private void _promptMqttCredentials(final String prefillUser, final String prefillPass, final String errorHint) { // shows the MQTT credentials entry dialog
+        if (mqttCredDialogShowing) return;                              // don't stack a second dialog
+        mqttCredDialogShowing = true;                                   // mark the dialog as open
 
-        int pad = (int) (20 * getResources().getDisplayMetrics().density);
-        android.widget.LinearLayout layout = new android.widget.LinearLayout(this);
-        layout.setOrientation(android.widget.LinearLayout.VERTICAL);
-        layout.setPadding(pad, pad, pad, pad);
+        int pad = (int) (20 * getResources().getDisplayMetrics().density); // dp-scaled padding
+        android.widget.LinearLayout layout = new android.widget.LinearLayout(this); // dialog body container
+        layout.setOrientation(android.widget.LinearLayout.VERTICAL);   // stack fields vertically
+        layout.setPadding(pad, pad, pad, pad);                          // apply uniform padding
 
-        if (errorHint != null) {
-            TextView err = new TextView(this);
-            err.setText(errorHint);
-            err.setTextColor(ThemeManager.getColor(this, R.color.status_off_red));
-            err.setPadding(0, 0, 0, pad / 2);
-            layout.addView(err);
+        if (errorHint != null) {                                        // an error hint was supplied (re-prompt case)
+            TextView err = new TextView(this);                           // error hint label
+            err.setText(errorHint);                                      // set the hint text
+            err.setTextColor(ThemeManager.getColor(this, R.color.status_off_red)); // tint it red
+            err.setPadding(0, 0, 0, pad / 2);                            // space it from the field below
+            layout.addView(err);                                         // add it to the dialog body
         }
 
-        final android.widget.EditText userField = new android.widget.EditText(this);
-        userField.setHint("MQTT username");
+        final android.widget.EditText userField = new android.widget.EditText(this); // username input field
+        userField.setHint("MQTT username");                             // placeholder hint
         // VISIBLE_PASSWORD (not plain TYPE_CLASS_TEXT) - broker usernames are
         // case-sensitive technical strings, not natural-language words, and
         // plain text input lets the keyboard silently auto-capitalize the
         // first letter or offer autocorrect substitutions - either one
         // quietly turns a correct username into a wrong one.
         userField.setInputType(android.text.InputType.TYPE_CLASS_TEXT
-                | android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
-        if (prefillUser != null) userField.setText(prefillUser);
-        layout.addView(userField);
+                | android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD); // disable autocap/autocorrect on the username field
+        if (prefillUser != null) userField.setText(prefillUser);        // pre-fill on a re-prompt
+        layout.addView(userField);                                      // add the username field
 
-        android.widget.LinearLayout passRow = new android.widget.LinearLayout(this);
-        passRow.setOrientation(android.widget.LinearLayout.HORIZONTAL);
-        passRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        android.widget.LinearLayout passRow = new android.widget.LinearLayout(this); // password field + show/hide button row
+        passRow.setOrientation(android.widget.LinearLayout.HORIZONTAL); // lay them out side by side
+        passRow.setGravity(android.view.Gravity.CENTER_VERTICAL);      // vertically center the row's children
 
-        final android.widget.EditText passField = new android.widget.EditText(this);
-        passField.setHint("MQTT password");
+        final android.widget.EditText passField = new android.widget.EditText(this); // password input field
+        passField.setHint("MQTT password");                             // placeholder hint
         final int passHiddenType = android.text.InputType.TYPE_CLASS_TEXT
-                | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD;
+                | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD;  // masked input type
         final int passVisibleType = android.text.InputType.TYPE_CLASS_TEXT
-                | android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD;
-        passField.setInputType(passHiddenType);
-        if (prefillPass != null) passField.setText(prefillPass);
+                | android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD; // plain-text input type
+        passField.setInputType(passHiddenType);                         // start masked
+        if (prefillPass != null) passField.setText(prefillPass);        // pre-fill on a re-prompt
         passField.setLayoutParams(new android.widget.LinearLayout.LayoutParams(
-                0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        passRow.addView(passField);
+                0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f)); // expand to fill the row
+        passRow.addView(passField);                                     // add the password field
 
         // Plain toggle button, not a password-manager-style icon - this is a
         // debug/troubleshooting aid (verify exactly what's typed/cached
         // matches the firmware's credential, character for character), not
         // a general login form.
-        final android.widget.Button showPassBtn = new android.widget.Button(this);
-        showPassBtn.setText("SHOW");
-        showPassBtn.setOnClickListener(v -> {
-            boolean nowHidden = passField.getInputType() == passHiddenType;
-            passField.setInputType(nowHidden ? passVisibleType : passHiddenType);
+        final android.widget.Button showPassBtn = new android.widget.Button(this); // SHOW/HIDE toggle button
+        showPassBtn.setText("SHOW");                                    // initial label
+        showPassBtn.setOnClickListener(v -> {                           // toggles masked/plain-text display
+            boolean nowHidden = passField.getInputType() == passHiddenType; // check current masked state
+            passField.setInputType(nowHidden ? passVisibleType : passHiddenType); // flip the input type
             passField.setSelection(passField.getText().length());   // typeface swap resets cursor otherwise
-            showPassBtn.setText(nowHidden ? "HIDE" : "SHOW");
+            showPassBtn.setText(nowHidden ? "HIDE" : "SHOW");           // flip the button label
         });
-        passRow.addView(showPassBtn);
+        passRow.addView(showPassBtn);                                   // add the toggle button
 
-        layout.addView(passRow);
+        layout.addView(passRow);                                        // add the password row to the dialog body
 
-        AlertDialog.Builder builder = new AlertDialog.Builder(this);
-        builder.setTitle("Cloud Mode Login");
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);   // dialog builder
+        builder.setTitle("Cloud Mode Login");                          // dialog title
         builder.setMessage("Enter the MQTT broker credentials for this device. " +
-                "They're verified live against the broker before being saved.");
-        builder.setView(layout);
-        builder.setPositiveButton("Save", (dialog, which) -> {
+                "They're verified live against the broker before being saved."); // explanatory message
+        builder.setView(layout);                                        // attach the field layout
+        builder.setPositiveButton("Save", (dialog, which) -> {         // Save button handler
             // Trim BOTH - a stray leading/trailing space from the keyboard's
             // autocomplete/autocapitalize is a far more likely cause of "this
             // exact pair fails" than an intentional space in a broker credential.
-            String user = userField.getText().toString().trim();
-            String pass = passField.getText().toString().trim();
-            mqttCredDialogShowing = false;
+            String user = userField.getText().toString().trim();        // read + trim the username
+            String pass = passField.getText().toString().trim();        // read + trim the password
+            mqttCredDialogShowing = false;                               // mark the dialog as closed
             if (MQTT != null) MQTT.setPromptDeclined(false);   // actively engaging - cancel any standing "leave me alone"
-            if (user.isEmpty() || pass.isEmpty()) {
-                _promptMqttCredentials(user, pass, "Username and password are both required");
-                return;
+            if (user.isEmpty() || pass.isEmpty()) {                     // require both fields
+                _promptMqttCredentials(user, pass, "Username and password are both required"); // re-open with an error hint
+                return;                                                   // don't submit an incomplete pair
             }
             _submitMqttCredentials(user, pass, true);   // interactive - reopen with an error hint if the broker rejects it
         });
-        builder.setNegativeButton("Not now", (dialog, which) -> {
-            mqttCredDialogShowing = false;
+        builder.setNegativeButton("Not now", (dialog, which) -> {      // "Not now" button handler
+            mqttCredDialogShowing = false;                               // mark the dialog as closed
             // Permanently stop the automatic prompt (_connectMqttOrPrompt())
             // from popping this again - an explicit decline means "leave me
             // alone", not "ask me again in 5 seconds". The only way back in
             // is the deliberate 5-second-hold gesture, which clears this.
-            if (MQTT != null) MQTT.setPromptDeclined(true);
+            if (MQTT != null) MQTT.setPromptDeclined(true);             // remember the decline
         });
-        builder.setOnCancelListener(dialog -> {
-            mqttCredDialogShowing = false;
-            if (MQTT != null) MQTT.setPromptDeclined(true);
+        builder.setOnCancelListener(dialog -> {                        // back-button/outside-tap cancel handler
+            mqttCredDialogShowing = false;                               // mark the dialog as closed
+            if (MQTT != null) MQTT.setPromptDeclined(true);             // treat a cancel the same as "Not now"
         });
-        builder.show();
+        builder.show();                                                  // display the dialog
     }
 
     /**
@@ -941,85 +983,93 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      *                         every ~20s) - MUST stay false there, or a still-bad
      *                         saved pair pops the dialog back up every cycle
      *                         forever, even after the user dismissed it.
+     * @returns void — verifies and applies the credential pair as a side effect.
      */
-    private void _submitMqttCredentials(final String user, final String pass, final boolean reopenOnFailure) {
-        pendingMqttUser = user;
-        pendingMqttPass = pass;
+    private void _submitMqttCredentials(final String user, final String pass, final boolean reopenOnFailure) { // verifies + applies an MQTT credential pair
+        pendingMqttUser = user;                                         // remember as pending until confirmed
+        pendingMqttPass = pass;                                         // remember as pending until confirmed
 
-        if (MQTT == null) return;
+        if (MQTT == null) return;                                       // MQTT not yet constructed
 
-        _Console(false, "☁", "MQTT CRED -> checking with broker...");
-        MQTT.tryConnect(user, pass, brokerOk -> {
-            if (!brokerOk) {
+        _Console(false, "☁", "MQTT CRED -> checking with broker...");  // log the verification attempt
+        MQTT.tryConnect(user, pass, brokerOk -> {                       // verify directly against the broker first
+            if (!brokerOk) {                                             // the phone itself couldn't connect with this pair
                 // lastConnectError distinguishes an actual auth rejection
                 // from a network/TLS/timeout failure that used to show the
                 // exact same generic "Rejected by broker" hint either way.
-                String detail = MQTT.lastConnectError;
-                String hint = (detail != null) ? ("Connect failed - " + detail) : "Rejected by broker - check username/password";
-                _Toast("MQTT connect failed - see dialog for details");
-                _Console(false, "☁", "{#R}MQTT CRED FAILED{##} " + (detail != null ? detail : "rejected by broker"));
-                if (reopenOnFailure) {
-                    _promptMqttCredentials(user, pass, hint);
-                } else {
-                    _Console(false, "☁", "{#R}MQTT CRED FAILED{##} (will retry later)");
+                String detail = MQTT.lastConnectError;                   // specific failure detail, if any
+                String hint = (detail != null) ? ("Connect failed - " + detail) : "Rejected by broker - check username/password"; // build the user-facing hint
+                _Toast("MQTT connect failed - see dialog for details"); // brief toast
+                _Console(false, "☁", "{#R}MQTT CRED FAILED{##} " + (detail != null ? detail : "rejected by broker")); // log the failure
+                if (reopenOnFailure) {                                   // interactive call - re-prompt immediately
+                    _promptMqttCredentials(user, pass, hint);             // reopen the dialog with the hint
+                } else {                                                  // background retry - stay silent
+                    _Console(false, "☁", "{#R}MQTT CRED FAILED{##} (will retry later)"); // log that it'll retry later
                 }
-                return;
+                return;                                                   // stop here, broker rejected the pair
             }
 
             // Broker accepted these from the phone's side.
-            if (_UDP_Available()) {
+            if (_UDP_Available()) {                                     // on WiFi - hand off to the controller too
                 // On WiFi - hand off to the controller so its own EEPROM
                 // copy gets verified + saved too, independent of the phone's.
-                pendingMqttPushAt = System.currentTimeMillis();
-                _Console(false, "►►", "MQTT CRED -> verifying with controller...");
-                DATAs.sendMqttCredentials(user, pass, result -> {
-                    if (result == 0) {
-                        pendingMqttUser = null;
-                        pendingMqttPass = null;
-                        MQTT.setCredentials(user, pass);
-                        _Toast("MQTT credentials verified");
-                        _Console(false, "☁", "{#G}MQTT CRED OK{##}");
-                    } else if (result == 7) {
+                pendingMqttPushAt = System.currentTimeMillis();          // record the push attempt time
+                _Console(false, "►►", "MQTT CRED -> verifying with controller..."); // log the controller-side verify attempt
+                DATAs.sendMqttCredentials(user, pass, result -> {        // send + wait for the controller's ACK result
+                    if (result == 0) {                                    // controller verified and saved it
+                        pendingMqttUser = null;                            // clear pending state
+                        pendingMqttPass = null;                            // clear pending state
+                        MQTT.setCredentials(user, pass);                  // cache the confirmed pair
+                        _Toast("MQTT credentials verified");              // confirm to the user
+                        _Console(false, "☁", "{#G}MQTT CRED OK{##}");    // log success
+                    } else if (result == 7) {                             // controller couldn't verify with the broker
                         // The broker just accepted this pair for the phone, so
                         // this isn't a bad-password case - most likely the
                         // controller itself can't reach the broker right now.
-                        _Toast("Controller couldn't verify with the broker");
-                        if (reopenOnFailure) {
+                        _Toast("Controller couldn't verify with the broker"); // tell the user
+                        if (reopenOnFailure) {                             // interactive call - re-prompt
                             _promptMqttCredentials(user, pass,
-                                    "Broker accepted this pair, but the controller couldn't - check its network");
-                        } else {
-                            _Console(false, "☁", "{#R}CONTROLLER REJECTED MQTT CRED{##} (will retry later)");
+                                    "Broker accepted this pair, but the controller couldn't - check its network"); // reopen with the specific hint
+                        } else {                                           // background retry - stay silent
+                            _Console(false, "☁", "{#R}CONTROLLER REJECTED MQTT CRED{##} (will retry later)"); // log that it'll retry later
                         }
-                    } else if (reopenOnFailure) {
-                        _promptMqttCredentials(user, pass, "Send failed - try again");
+                    } else if (reopenOnFailure) {                        // any other failure result, interactive call
+                        _promptMqttCredentials(user, pass, "Send failed - try again"); // reopen with a generic hint
                     }
                 });
-            } else {
+            } else {                                                     // off WiFi - bring up cloud mode with this pair now
                 // Off WiFi - nothing to push to locally, so use Cloud Mode
                 // with this pair right now (tryConnect() above already made
                 // it the live session) instead of waiting for WiFi to return.
-                MQTT.setCredentials(user, pass);
-                _Console(false, "☁", "{#G}CLOUD ON{##} - waiting for controller...");
-                transportHandler.postDelayed(() -> {
-                    if (DATAr.isMqttArduinoAlive()) {
-                        pendingMqttUser = null;
-                        pendingMqttPass = null;
-                        _Toast("Cloud Mode connected");
-                        _Console(false, "☁", "{#G}CONTROLLER ANSWERED{##} over cloud");
-                    } else {
-                        _Toast("Connected to broker, but the controller hasn't answered yet");
-                        _Console(false, "☁", "{#Y}NO REPLY FROM CONTROLLER{##} yet - will keep trying");
+                MQTT.setCredentials(user, pass);                        // cache the pair and adopt it as the live session
+                _Console(false, "☁", "{#G}CLOUD ON{##} - waiting for controller..."); // log that cloud mode is up, awaiting the controller
+                transportHandler.postDelayed(() -> {                    // give the controller time to answer over cloud
+                    if (DATAr.isMqttArduinoAlive()) {                    // controller answered within the probe window
+                        pendingMqttUser = null;                           // clear pending state
+                        pendingMqttPass = null;                           // clear pending state
+                        _Toast("Cloud Mode connected");                   // confirm to the user
+                        _Console(false, "☁", "{#G}CONTROLLER ANSWERED{##} over cloud"); // log success
+                    } else {                                              // no reply yet within the probe window
+                        _Toast("Connected to broker, but the controller hasn't answered yet"); // tell the user
+                        _Console(false, "☁", "{#Y}NO REPLY FROM CONTROLLER{##} yet - will keep trying"); // log the pending state
                         // pendingMqttUser/Pass stay set: _pushPendingMqttCredentialsIfDue()
                         // pushes this pair over local UDP the next time WiFi is
                         // back, in case the controller never had it cached at all.
                     }
-                }, MQTTCRED_CLOUD_PROBE_MS);
+                }, MQTTCRED_CLOUD_PROBE_MS);                             // wait the configured probe window
             }
         });
     }
 
+    /**
+     * Resumes the Activity: (re)establishes the transport, re-arms the
+     * home-screen widget refresh job as a safety net, registers the shake
+     * sensor listener, and schedules the startup-issues check.
+     *
+     * @returns void — resumes all runtime activity as a side effect.
+     */
     @Override
-    protected void onResume() {
+    protected void onResume() {                                       // resumes transport, sensors, and startup checks
         super.onResume(); // Trigger base Activity onResume handler
 
         // Single call handles cold start, resume from background, and transport selection
@@ -1031,7 +1081,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         // never gets re-armed until the widget is removed and re-added. Re-affirming here
         // is idempotent (KEEP policy) and cheap, and only actually schedules anything when
         // a FuZz widget instance is currently placed on a home screen.
-        WidgetScheduling.ensureIfAnyPlaced(this);
+        WidgetScheduling.ensureIfAnyPlaced(this);                       // re-arm the widget refresh job if any widget is placed
 
         // Register shake sensor listener
         if (SHAKE_Accelerometer != null) { // Check accelerometer hardware reference
@@ -1050,17 +1100,17 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         // Without the reactive path, a slow cold start meant this fired
         // against default/zeroed fault data and nothing ever corrected it -
         // the very case a first-open fault popup most needs to catch.
-        transportHandler.removeCallbacks(startupIssuesCheck);
-        _startupCheckPending = true;
-        transportHandler.postDelayed(startupIssuesCheck, STARTUP_ISSUES_CHECK_DELAY_MS);
+        transportHandler.removeCallbacks(startupIssuesCheck);          // clear any stale pending check
+        _startupCheckPending = true;                                    // arm the one-shot-per-resume flag
+        transportHandler.postDelayed(startupIssuesCheck, STARTUP_ISSUES_CHECK_DELAY_MS); // schedule the fallback check
     }
 
-    private static final long STARTUP_ISSUES_CHECK_DELAY_MS = 2500;
+    private static final long STARTUP_ISSUES_CHECK_DELAY_MS = 2500;    // fallback delay before checking startup issues
 
     /** One-shot per resume - consumed by whichever fires first, the fallback delay or the reactive nudge below. */
-    private boolean _startupCheckPending = false;
+    private boolean _startupCheckPending = false;                      // true while a startup-issues check is still owed
 
-    private final Runnable startupIssuesCheck = this::_checkStartupIssues;
+    private final Runnable startupIssuesCheck = this::_checkStartupIssues; // Runnable wrapper for the fallback-delay check
 
     /**
      * Called by DataReceive._recvFaults() the moment a fresh fault mask
@@ -1069,12 +1119,14 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * normal re-check-on-resume cadence - this exists purely to give the
      * very first post-connect check a real data-arrival signal instead of
      * only the STARTUP_ISSUES_CHECK_DELAY_MS guess above.
+     *
+     * @returns void — may trigger the startup-issues check as a side effect.
      */
-    public void _NotifyStartupRelevantDataArrived() {
-        if (!_startupCheckPending) return;
-        _startupCheckPending = false;
-        transportHandler.removeCallbacks(startupIssuesCheck);
-        _checkStartupIssues();
+    public void _NotifyStartupRelevantDataArrived() {                  // reactive trigger for the startup-issues check
+        if (!_startupCheckPending) return;                              // already consumed this resume - ignore
+        _startupCheckPending = false;                                   // consume the one-shot flag
+        transportHandler.removeCallbacks(startupIssuesCheck);          // cancel the now-unneeded fallback timer
+        _checkStartupIssues();                                          // run the check immediately with fresh data
     }
 
     /**
@@ -1084,54 +1136,56 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * first time the app is opened: the user wants this surfaced every time
      * they open the app while the underlying condition is still true, not
      * just once and then silently suppressed.
+     *
+     * @returns void — may show the startup-issues popup as a side effect.
      */
-    private void _checkStartupIssues() {
-        List<StartupIssuesPopup.Issue> issues = new ArrayList<>();
+    private void _checkStartupIssues() {                              // builds and shows the startup-issues popup if needed
+        List<StartupIssuesPopup.Issue> issues = new ArrayList<>();     // accumulator for detected issues
 
-        boolean outOfWater = (STS.currentDiffuser == StatusManager.STS_Diffuser.NO_WATER);
-        boolean lowRefill = !outOfWater && STS.diffuserRefillPercent >= 0 && STS.diffuserRefillPercent <= 20;
-        if (outOfWater) {
+        boolean outOfWater = (STS.currentDiffuser == StatusManager.STS_Diffuser.NO_WATER); // diffuser is completely out of water
+        boolean lowRefill = !outOfWater && STS.diffuserRefillPercent >= 0 && STS.diffuserRefillPercent <= 20; // diffuser is running low
+        if (outOfWater) {                                                // out of water takes priority
             issues.add(new StartupIssuesPopup.Issue("Diffuser needs refill",
-                    "Out of water - refill now", R.color.status_off_red));
-        } else if (lowRefill) {
+                    "Out of water - refill now", R.color.status_off_red)); // add the out-of-water issue card
+        } else if (lowRefill) {                                          // otherwise flag a low-but-not-empty refill
             issues.add(new StartupIssuesPopup.Issue("Diffuser needs refill",
-                    "Running low (" + STS.diffuserRefillPercent + "%) - refill soon", R.color.status_ready_yellow));
+                    "Running low (" + STS.diffuserRefillPercent + "%) - refill soon", R.color.status_ready_yellow)); // add the low-refill issue card
         }
 
-        int faults = (DATAr != null) ? DATAr.faults : 0;
-        if ((faults & DataReceive.FAULT_WIFI) != 0) {
+        int faults = (DATAr != null) ? DATAr.faults : 0;               // current fault bitmask, or 0 if DATAr not ready
+        if ((faults & DataReceive.FAULT_WIFI) != 0) {                  // WiFi instability fault set
             issues.add(new StartupIssuesPopup.Issue("WiFi unstable",
-                    "Reconnecting to the network", R.color.status_off_red));
+                    "Reconnecting to the network", R.color.status_off_red)); // add the WiFi issue card
         }
-        if ((faults & DataReceive.FAULT_NTP) != 0) {
+        if ((faults & DataReceive.FAULT_NTP) != 0) {                   // NTP sync fault set
             issues.add(new StartupIssuesPopup.Issue("Clock not synced",
-                    "Time sync with NTP failed", R.color.status_ready_yellow));
+                    "Time sync with NTP failed", R.color.status_ready_yellow)); // add the clock issue card
         }
-        if ((faults & DataReceive.FAULT_EEPROM) != 0) {
+        if ((faults & DataReceive.FAULT_EEPROM) != 0) {                // EEPROM write-verify fault set
             issues.add(new StartupIssuesPopup.Issue("Settings save failed",
-                    "Last EEPROM write did not verify", R.color.status_off_red));
+                    "Last EEPROM write did not verify", R.color.status_off_red)); // add the EEPROM issue card
         }
-        if ((faults & DataReceive.FAULT_EEPROM_BOOT) != 0) {
+        if ((faults & DataReceive.FAULT_EEPROM_BOOT) != 0) {           // EEPROM boot-check fault set
             issues.add(new StartupIssuesPopup.Issue("Settings reset on boot",
-                    "EEPROM check failed - some settings may have reverted", R.color.status_off_red));
+                    "EEPROM check failed - some settings may have reverted", R.color.status_off_red)); // add the boot-reset issue card
         }
-        if ((faults & DataReceive.FAULT_BME) != 0) {
+        if ((faults & DataReceive.FAULT_BME) != 0) {                   // climate sensor fault set
             issues.add(new StartupIssuesPopup.Issue("Climate sensor error",
-                    "Temperature/humidity unavailable", R.color.status_ready_yellow));
+                    "Temperature/humidity unavailable", R.color.status_ready_yellow)); // add the climate-sensor issue card
         }
-        if ((faults & DataReceive.FAULT_DIF_NORESP) != 0) {
+        if ((faults & DataReceive.FAULT_DIF_NORESP) != 0) {            // diffuser not responding fault set
             issues.add(new StartupIssuesPopup.Issue("Diffuser not responding",
-                    "Check its power and connection", R.color.status_off_red));
+                    "Check its power and connection", R.color.status_off_red)); // add the diffuser-comms issue card
         }
-        if ((faults & DataReceive.FAULT_MQTT) != 0) {
+        if ((faults & DataReceive.FAULT_MQTT) != 0) {                  // MQTT unreachable fault set
             issues.add(new StartupIssuesPopup.Issue("Cloud connection unreachable",
-                    "Remote control may be delayed", R.color.status_ready_yellow));
+                    "Remote control may be delayed", R.color.status_ready_yellow)); // add the cloud-connectivity issue card
         }
         // FAULT_DIF_NOWATER intentionally excluded - it's the same signal
         // already covered by the diffuser-refill card above (outOfWater).
 
-        if (!issues.isEmpty()) {
-            new StartupIssuesPopup(this).show(getWindow().getDecorView(), issues);
+        if (!issues.isEmpty()) {                                        // at least one real issue was found
+            new StartupIssuesPopup(this).show(getWindow().getDecorView(), issues); // show the issues popup
         }
     }
 
@@ -1152,36 +1206,53 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      *
      * LED_Selected[] is local-only (the Arduino has no concept of
      * "selected"), so it must be re-pushed rather than re-requested.
+     *
+     * @returns void — re-pushes app-only state to the controller as a side effect.
      */
-    private void _ResyncDeviceState() {
-        DATAs.sendGetColor();
-        DATAs.sendSetting(-1, SET.SET_Info, SET.SET_TOTAL);
-        DATAs.sendSelectLed(LED.LED_Selected, LED.LED_TOTAL);
+    private void _ResyncDeviceState() {                               // re-pushes app-only state after a reconnect
+        DATAs.sendGetColor();                                           // re-request LED colors
+        DATAs.sendSetting(-1, SET.SET_Info, SET.SET_TOTAL);            // re-request all settings
+        DATAs.sendSelectLed(LED.LED_Selected, LED.LED_TOTAL);          // re-push the local LED selection (board can't re-derive it)
     }
 
+    /**
+     * Pauses the Activity: stops the transport supervisor, cancels the
+     * pending startup-issues check, stops the receive loop, and
+     * unregisters the shake sensor.
+     *
+     * @returns void — suspends background activity as a side effect.
+     */
     @Override
-    protected void onPause() {
+    protected void onPause() {                                        // suspends background activity while backgrounded
         super.onPause();
         transportHandler.removeCallbacks(transportSupervisor);   // stop auto-switching while backgrounded
         transportHandler.removeCallbacks(startupIssuesCheck);    // don't pop up after we've already left
-        DATAr.stopReceiving();
-        SHAKE_SensManager.unregisterListener(this);
+        DATAr.stopReceiving();                                          // stop the UDP receive loop
+        SHAKE_SensManager.unregisterListener(this);                    // unregister the shake sensor listener
     }
 
+    /**
+     * Tears down the Activity: stops the supervisor, closes the socket,
+     * shuts down the send worker, disconnects MQTT, closes the telnet
+     * panes, unregisters the update-installer receiver, and cancels every
+     * long-lived animator.
+     *
+     * @returns void — releases every subsystem's resources as a side effect.
+     */
     @Override
-    protected void onDestroy() {
+    protected void onDestroy() {                                      // releases every subsystem's resources
         super.onDestroy();
-        transportHandler.removeCallbacks(transportSupervisor);
-        DATAr.destroy();
-        DATAs.shutdown();
-        if (MQTT != null) MQTT.disconnect();
-        if (TELNET != null) {
+        transportHandler.removeCallbacks(transportSupervisor);         // stop the supervisor loop
+        DATAr.destroy();                                                // close the UDP socket and stop the receiver
+        DATAs.shutdown();                                               // stop the send-worker executor
+        if (MQTT != null) MQTT.disconnect();                           // disconnect the MQTT session
+        if (TELNET != null) {                                           // telnet console was constructed
             TELNET.setEnabled(false);          // close Diffuser pane's socket/thread
             TELNET.setSmartTvEnabled(false);   // close SmartTV pane's socket/thread
         }
-        if (updateInstaller != null) updateInstaller.unregister();
-        if (dualColorCycleAnim != null) dualColorCycleAnim.cancel();
-        if (navStrokeRunAnim != null) navStrokeRunAnim.cancel();
+        if (updateInstaller != null) updateInstaller.unregister();     // unregister the download-complete receiver
+        if (dualColorCycleAnim != null) dualColorCycleAnim.cancel();   // stop the dual-color button drift animator
+        if (navStrokeRunAnim != null) navStrokeRunAnim.cancel();       // stop the nav-button marching-dash animator
         if (LED != null) LED.stopAllAnimations();  // HBFx's Handler loop + the LED-select pulse animator - see stopAllAnimations() doc
     }
 
@@ -1196,39 +1267,40 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * random-button palette is refreshed.
      *
      * @param event  Raw sensor event from the accelerometer.
+     * @returns void — may send a random dual-color command as a side effect.
      */
     @Override
-    public void onSensorChanged(SensorEvent event) {
-        if (event.sensor.getType() != Sensor.TYPE_ACCELEROMETER) return;
+    public void onSensorChanged(SensorEvent event) {                  // detects a shake gesture and fires a random dual color
+        if (event.sensor.getType() != Sensor.TYPE_ACCELEROMETER) return; // ignore non-accelerometer sensors
 
-        float x = event.values[0];
-        float y = event.values[1];
-        float z = event.values[2];
+        float x = event.values[0];                                     // X-axis acceleration
+        float y = event.values[1];                                     // Y-axis acceleration
+        float z = event.values[2];                                     // Z-axis acceleration
 
         // Acceleration magnitude minus Earth's gravity
         float acc = (float) Math.sqrt(x*x + y*y + z*z)
-                    - SensorManager.GRAVITY_EARTH;
+                    - SensorManager.GRAVITY_EARTH;                      // net acceleration above resting gravity
 
-        if (acc > SHAKE_Threshold && LAY_LEDS.getVisibility() == View.VISIBLE) {
-            long now = System.currentTimeMillis();
+        if (acc > SHAKE_Threshold && LAY_LEDS.getVisibility() == View.VISIBLE) { // strong enough shake while the LEDS page is showing
+            long now = System.currentTimeMillis();                      // current timestamp
             if (now - SHAKE_LastTime > 1000) { // debounce: 1 shake per second
-                SHAKE_LastTime = now;
+                SHAKE_LastTime = now;                                    // record this shake's timestamp
 
                 // Decode current random colour pair
-                String randHex = LED.getRandDualColorHex();
-                int[] rgbL = _HexToRgb(randHex.substring(0, 6));
-                int[] rgbR = _HexToRgb(randHex.substring(6, 12));
+                String randHex = LED.getRandDualColorHex();             // fetch the pre-generated random dual-color hex string
+                int[] rgbL = _HexToRgb(randHex.substring(0, 6));        // decode the left color's RGB
+                int[] rgbR = _HexToRgb(randHex.substring(6, 12));       // decode the right color's RGB
 
                 // Send shake dual colour
                 DATAs.sendShakeDualColor(
                         rgbL[LED._R], rgbL[LED._G], rgbL[LED._B],
-                        rgbR[LED._R], rgbR[LED._G], rgbR[LED._B]);
+                        rgbR[LED._R], rgbR[LED._G], rgbR[LED._B]);       // send the shake-triggered dual color command
 
-                _Toast("[SHAKE RANDOM DUAL COLOR]");
+                _Toast("[SHAKE RANDOM DUAL COLOR]");                    // confirm to the user
 
                 // Pre-generate the next random colour
-                LED.reloadRandDualColor();
-                LED._deselectAll();
+                LED.reloadRandDualColor();                              // roll a fresh random pair for next time
+                LED._deselectAll();                                     // clear the LED selection
 
                 // Bracketed "r,g,b" triplet - see LEDManager's SAVE DUAL COLOR
                 // handler for why (ConsoleAdapter._chipColors() auto-swatches
@@ -1237,13 +1309,20 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                         "SHAKE RANDOM DUAL COLOR ["
                         + rgbL[LED._R] + "," + rgbL[LED._G] + "," + rgbL[LED._B]
                         + "] -- ["
-                        + rgbR[LED._R] + "," + rgbR[LED._G] + "," + rgbR[LED._B] + "]");
+                        + rgbR[LED._R] + "," + rgbR[LED._G] + "," + rgbR[LED._B] + "]"); // log the sent colors
             }
         }
     }
 
+    /**
+     * Required by SensorEventListener; unused here.
+     *
+     * @param sensor   Sensor whose accuracy changed.
+     * @param accuracy New accuracy level.
+     * @returns void — no action taken.
+     */
     @Override
-    public void onAccuracyChanged(Sensor sensor, int accuracy) {
+    public void onAccuracyChanged(Sensor sensor, int accuracy) {      // required override, intentionally unused
         // No action needed
     }
 
@@ -1256,61 +1335,63 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * toast, loading bar, connection label) and set up their listeners.
      *
      * Must be called in onCreate() BEFORE subsystem initialisation.
+     *
+     * @returns void — binds every Main-owned view and listener as a side effect.
      */
-    public void _Init_Global() {
+    public void _Init_Global() {                                      // binds every Main-owned view and listener
         // Layouts
-        LAY_SET     = findViewById(R.id.SetLayout);
-        LAY_LEDS    = findViewById(R.id.ColorLayout);
-        LAY_CONSOLE = findViewById(R.id.ConsoleLayout);
-        LAY_TELNET  = findViewById(R.id.TelnetLayout);
+        LAY_SET     = findViewById(R.id.SetLayout);                    // bind the SET page layout
+        LAY_LEDS    = findViewById(R.id.ColorLayout);                  // bind the LEDS page layout
+        LAY_CONSOLE = findViewById(R.id.ConsoleLayout);                // bind the TERM/console page layout
+        LAY_TELNET  = findViewById(R.id.TelnetLayout);                 // bind the floating telnet window layout
 
         // Telnet console: SmartTV pane (top) + Diffuser pane (bottom) -
         // restore persisted toggles below, once both panes exist.
-        RecyclerView rvTelSmartTv = findViewById(R.id._recyclertelnet_smarttv);
-        rvTelSmartTv.setLayoutManager(new LinearLayoutManager(this));
-        RecyclerView rvTelDif = findViewById(R.id._recyclertelnet_dif);
-        rvTelDif.setLayoutManager(new LinearLayoutManager(this));
+        RecyclerView rvTelSmartTv = findViewById(R.id._recyclertelnet_smarttv); // bind the SmartTV telnet log list
+        rvTelSmartTv.setLayoutManager(new LinearLayoutManager(this));  // give it a linear layout manager
+        RecyclerView rvTelDif = findViewById(R.id._recyclertelnet_dif); // bind the Diffuser telnet log list
+        rvTelDif.setLayoutManager(new LinearLayoutManager(this));      // give it a linear layout manager
         TELNET = new TelnetConsole(this,
                 rvTelSmartTv, findViewById(R.id._telnet_smarttv_status),
-                rvTelDif, findViewById(R.id._telnet_dif_status));
+                rvTelDif, findViewById(R.id._telnet_dif_status));       // construct the dual-pane telnet console manager
         telnetEnabled = getSharedPreferences("FuZz_Telnet", MODE_PRIVATE)
-                .getBoolean("ENABLED", false);
+                .getBoolean("ENABLED", false);                          // restore the Diffuser telnet toggle state
         mqttLogEnabled = getSharedPreferences("FuZz_MqttLog", MODE_PRIVATE)
-                .getBoolean("ENABLED", false);
+                .getBoolean("ENABLED", false);                          // restore the MQTT wire-log toggle state
         smarttvTelnetOn = getSharedPreferences("FuZz_SmartTvTelnet", MODE_PRIVATE)
-                .getBoolean("ENABLED", false);
+                .getBoolean("ENABLED", false);                          // restore the SmartTV telnet toggle state
 
         // Telnet floating window: launcher button + close + drag-to-move
-        telnetFab = findViewById(R.id._telnet_fab);
-        findViewById(R.id._telnet_close).setOnClickListener(v -> _ShowTelnetWindow(false));
-        _MakeTelnetWindowDraggable();
-        _MakeFabMovable();
-        telnetFab.setVisibility((telnetEnabled || smarttvTelnetOn) ? View.VISIBLE : View.GONE);
+        telnetFab = findViewById(R.id._telnet_fab);                    // bind the floating launcher button
+        findViewById(R.id._telnet_close).setOnClickListener(v -> _ShowTelnetWindow(false)); // wire the close button
+        _MakeTelnetWindowDraggable();                                   // enable drag-to-move on the telnet window
+        _MakeFabMovable();                                              // enable drag-to-move (and tap-to-toggle) on the launcher
+        telnetFab.setVisibility((telnetEnabled || smarttvTelnetOn) ? View.VISIBLE : View.GONE); // show the launcher only if a pane is on
 
         // Page order: TERM – LEDS (default) – SET, navigated via the bottom-right buttons
-        _RebuildNavPages();
-        _Init_PageButtons();
+        _RebuildNavPages();                                             // build the initial NAV_PAGES array
+        _Init_PageButtons();                                            // wire the footer nav + dual-color buttons
 
         // Loading spinner
-        AVLoading = findViewById(R.id.LoadingBar);
+        AVLoading = findViewById(R.id.LoadingBar);                     // bind the loading spinner
 
         // Connection status label + top-left Arduino / WiFi-signal indicator
-        TEXT_ConnectInfo       = findViewById(R.id._connectinfo);
-        LAY_ConnectScanline    = findViewById(R.id._connectinfo_scanline);
-        VIEW_ConnectScanlineFill = findViewById(R.id._connectinfo_scanline_fill);
-        IMG_ArdIcon      = findViewById(R.id._ard_icon);
-        IMG_WifiIcon     = findViewById(R.id._wifi_icon);
+        TEXT_ConnectInfo       = findViewById(R.id._connectinfo);      // bind the connection status label
+        LAY_ConnectScanline    = findViewById(R.id._connectinfo_scanline); // bind the scanline track
+        VIEW_ConnectScanlineFill = findViewById(R.id._connectinfo_scanline_fill); // bind the scanline fill bar
+        IMG_ArdIcon      = findViewById(R.id._ard_icon);               // bind the Arduino status icon
+        IMG_WifiIcon     = findViewById(R.id._wifi_icon);              // bind the WiFi signal-strength icon
         updateWifiSignal(0, 0);   // start greyed-out until the first 'w' packet
 
         // Long-press the status label to force a fresh reconnect attempt
         // (same sequence as onResume()/a cold start), for when the link is
         // stuck (e.g. CLOUD - NO REPLY) and the user wants to retry now
         // rather than wait for the next supervisor tick.
-        TEXT_ConnectInfo.setOnLongClickListener(v -> {
-            v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
-            _Toast("Retrying connection...");
-            _connectTransport("manual retry");
-            return true;
+        TEXT_ConnectInfo.setOnLongClickListener(v -> {                 // long-press: force an immediate reconnect
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); // haptic confirmation
+            _Toast("Retrying connection...");                          // tell the user
+            _connectTransport("manual retry");                         // re-run the connect sequence now
+            return true;                                                // consume the long-press event
         });
 
         // Hold the same label for 5 full seconds -> MQTT credential action,
@@ -1327,51 +1408,51 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         //     the automatic prompt but without waiting for cloud mode to
         //     actually be needed (e.g. to set it up in advance, while still
         //     on WiFi with local UDP working fine).
-        final Runnable forceMqttResend = () -> {
-            TEXT_ConnectInfo.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
-            if (MQTT != null && MQTT.hasCredentials()) {
-                _Toast("Resending MQTT credentials...");
+        final Runnable forceMqttResend = () -> {                       // 5-second-hold gesture handler
+            TEXT_ConnectInfo.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); // haptic confirmation
+            if (MQTT != null && MQTT.hasCredentials()) {               // a pair is already saved
+                _Toast("Resending MQTT credentials...");                // tell the user
                 _submitMqttCredentials(MQTT.getUser(), MQTT.getPass(), true);   // interactive - if the saved pair turns out stale, tell them now
-            } else {
+            } else {                                                     // nothing saved yet
                 if (MQTT != null) MQTT.setPromptDeclined(false);   // explicit re-engagement - this gesture is the deliberate way back in after a decline
-                _promptMqttCredentials(null, null, null);
+                _promptMqttCredentials(null, null, null);                // open the entry dialog on demand
             }
         };
-        TEXT_ConnectInfo.setOnTouchListener((v, event) -> {
-            switch (event.getAction()) {
-                case android.view.MotionEvent.ACTION_DOWN:
-                    transportHandler.postDelayed(forceMqttResend, 5000);
+        TEXT_ConnectInfo.setOnTouchListener((v, event) -> {            // custom down/up timer for the 5-second hold
+            switch (event.getAction()) {                                 // dispatch on raw touch action
+                case android.view.MotionEvent.ACTION_DOWN:                // finger down - arm the timer
+                    transportHandler.postDelayed(forceMqttResend, 5000); // schedule the force-resend after 5s
                     break;
-                case android.view.MotionEvent.ACTION_UP:
-                case android.view.MotionEvent.ACTION_CANCEL:
-                    transportHandler.removeCallbacks(forceMqttResend);
+                case android.view.MotionEvent.ACTION_UP:                  // finger lifted before 5s
+                case android.view.MotionEvent.ACTION_CANCEL:               // gesture cancelled
+                    transportHandler.removeCallbacks(forceMqttResend);   // cancel the pending force-resend
                     break;
             }
-            return false;
+            return false;                                                // let the touch event keep propagating to the long-click handler
         });
 
         // Installed-version label, top-left corner above the Diffuser Usage
         // badge - tap it to see "What's new" (bundled CHANGELOG.md, see AGENTS.md)
-        TextView versionLabel = findViewById(R.id._version_label);
-        if (versionLabel != null) {
-            versionLabel.setText("V: " + BuildConfig.VERSION_NAME);
-            versionLabel.setOnClickListener(v -> _ShowChangelog());
+        TextView versionLabel = findViewById(R.id._version_label);     // bind the version label
+        if (versionLabel != null) {                                     // layout actually has the label
+            versionLabel.setText("V: " + BuildConfig.VERSION_NAME);     // show the installed version
+            versionLabel.setOnClickListener(v -> _ShowChangelog());    // tap to view the changelog
         }
 
         // Toast
-        LAY_TOAST     = findViewById(R.id.ToastLayout);
-        TEXT_ToastView = findViewById(R.id._toast_view);
+        LAY_TOAST     = findViewById(R.id.ToastLayout);                // bind the toast overlay container
+        TEXT_ToastView = findViewById(R.id._toast_view);               // bind the toast message label
 
         // Console / debug controls
-        BTN_ClearConsole = findViewById(R.id._btn_clear_console);
-        BTN_Debug       = findViewById(R.id._btn_debug);
+        BTN_ClearConsole = findViewById(R.id._btn_clear_console);      // bind the clear-console button
+        BTN_Debug       = findViewById(R.id._btn_debug);               // bind the debug-dialog button
 
         // Console
-        RV_Console       = findViewById(R.id._recyclerconsole);
+        RV_Console       = findViewById(R.id._recyclerconsole);        // bind the console RecyclerView
 
-        consoleAdapter = new ConsoleAdapter();
-        RV_Console.setLayoutManager(new LinearLayoutManager(this));
-        RV_Console.setAdapter(consoleAdapter);
+        consoleAdapter = new ConsoleAdapter();                          // construct the console log adapter
+        RV_Console.setLayoutManager(new LinearLayoutManager(this));    // give it a linear layout manager
+        RV_Console.setAdapter(consoleAdapter);                          // attach the adapter
         RV_Console.setItemAnimator(null); // high-frequency log lines - skip insert/remove animations
 
         // Track manual scroll intent directly instead of re-deriving "was near
@@ -1385,12 +1466,12 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         // termUserScrolledAway the instant a drag begins - rather than waiting to
         // see where it ends up - fixes that: the very first touch permanently
         // suspends auto-scroll for this burst, regardless of how the timing lines up.
-        RV_Console.addOnScrollListener(new RecyclerView.OnScrollListener() {
+        RV_Console.addOnScrollListener(new RecyclerView.OnScrollListener() { // tracks manual scroll intent on the console list
             @Override
-            public void onScrollStateChanged(@NonNull RecyclerView rv, int newState) {
-                if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+            public void onScrollStateChanged(@NonNull RecyclerView rv, int newState) { // scroll-state transition callback
+                if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {   // user just started a drag
                     termUserScrolledAway = true;               // User took control - Logic
-                } else if (newState == RecyclerView.SCROLL_STATE_IDLE) {
+                } else if (newState == RecyclerView.SCROLL_STATE_IDLE) { // the scroll/fling has fully settled
                     // Only re-check "at bottom" once the scroll/fling has FULLY
                     // settled - checking on every onScrolled() delta during an
                     // active drag (the previous version of this listener) was
@@ -1402,26 +1483,26 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                     // fix a no-op for the ordinary case of scrolling up from the
                     // bottom. Gating on SCROLL_STATE_IDLE instead means this
                     // only re-evaluates once, at rest, after the gesture ends.
-                    LinearLayoutManager lm = (LinearLayoutManager) rv.getLayoutManager();
-                    if (lm == null) return;
-                    int lastVisible  = lm.findLastVisibleItemPosition();
-                    int itemCountNow = consoleAdapter.getItemCount();
+                    LinearLayoutManager lm = (LinearLayoutManager) rv.getLayoutManager(); // fetch the layout manager
+                    if (lm == null) return;                              // nothing to measure against
+                    int lastVisible  = lm.findLastVisibleItemPosition(); // index of the last visible row
+                    int itemCountNow = consoleAdapter.getItemCount();   // current total row count
                     boolean atBottom = (lastVisible == RecyclerView.NO_POSITION)
-                            || (lastVisible >= itemCountNow - 1);
-                    termUserScrolledAway = !atBottom;
+                            || (lastVisible >= itemCountNow - 1);        // true if resting at (or past) the last row
+                    termUserScrolledAway = !atBottom;                   // re-arm auto-scroll only if genuinely at the bottom
                 }
             }
         });
 
-        BTN_ClearConsole.setOnClickListener(v -> _Console_Clear());
+        BTN_ClearConsole.setOnClickListener(v -> _Console_Clear());    // wire the clear-console button
 
-        BTN_Debug.setOnClickListener(v -> {
+        BTN_Debug.setOnClickListener(v -> {                             // wire the debug-dialog button
             // DBG → open Debug dialog in console view
-            _ShakeButton(BTN_Debug, 500);
-            _SetLayout(LAY_CONSOLE);
+            _ShakeButton(BTN_Debug, 500);                                // play the tactile shake feedback
+            _SetLayout(LAY_CONSOLE);                                     // switch to the console page
           //  _Console_Clear();
-            _Toast("{ DEBUG }");
-            _Debug();
+            _Toast("{ DEBUG }");                                        // confirm to the user
+            _Debug();                                                    // open the debug grid dialog
         });
     }
 
@@ -1438,31 +1519,32 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * current page (e.g. the very first call on startup).
      *
      * @param layout  LAY_SET, LAY_LEDS, LAY_CONSOLE, or LAY_TELNET
+     * @returns void — switches the visible page as a side effect.
      */
-    public void _SetLayout(ConstraintLayout layout) {
-        int toIndex = _NavIndexOf(layout);
+    public void _SetLayout(ConstraintLayout layout) {                  // switches the visible top-level page
+        int toIndex = _NavIndexOf(layout);                              // resolve the target page's NAV_PAGES index
         if (toIndex < 0) return; // page not in current NAV_PAGES (telnet toggled off)
-        int fromIndex = navPageIndex;
-        navPageIndex  = toIndex;
-        _updatePageButtonStates(toIndex);
+        int fromIndex = navPageIndex;                                   // remember the current page's index
+        navPageIndex  = toIndex;                                        // commit the new current page index
+        _updatePageButtonStates(toIndex);                               // repaint the footer nav buttons to match
 
-        ConstraintLayout from = NAV_PAGES[fromIndex];
-        ConstraintLayout to   = NAV_PAGES[toIndex];
+        ConstraintLayout from = NAV_PAGES[fromIndex];                   // outgoing page layout
+        ConstraintLayout to   = NAV_PAGES[toIndex];                     // incoming page layout
 
         // Stop anything mid-flight first so rapid swipes/taps never leave
         // a page half-animated or in an inconsistent visibility state.
-        for (ConstraintLayout page : NAV_PAGES) page.animate().cancel();
+        for (ConstraintLayout page : NAV_PAGES) page.animate().cancel(); // cancel any in-flight page animations
 
-        if (from == to) {
+        if (from == to) {                                                // re-selecting the same page (or first-ever call)
             // No real transition (initial layout on startup, or
             // re-selecting the tab we're already on) — just show it.
-            for (ConstraintLayout page : NAV_PAGES) page.setVisibility(View.GONE);
-            to.setTranslationX(0);
-            to.setVisibility(View.VISIBLE);
-            return;
+            for (ConstraintLayout page : NAV_PAGES) page.setVisibility(View.GONE); // hide every page
+            to.setTranslationX(0);                                      // reset any leftover offset
+            to.setVisibility(View.VISIBLE);                             // show the target page directly
+            return;                                                     // no animation needed
         }
 
-        _SlidePageTransition(from, to, toIndex > fromIndex);
+        _SlidePageTransition(from, to, toIndex > fromIndex);            // animate the slide between the two pages
     }
 
     /**
@@ -1474,63 +1556,71 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * @param to              the page to bring on screen
      * @param movingForward  true for the TERM ▸ LEDS ▸ SET direction
      *                        (slides left); false for the reverse
+     * @returns void — animates the page transition as a side effect.
      */
-    private void _SlidePageTransition(ConstraintLayout from, ConstraintLayout to, boolean movingForward) {
-        int width = from.getWidth();
-        if (width <= 0) width = getResources().getDisplayMetrics().widthPixels;
+    private void _SlidePageTransition(ConstraintLayout from, ConstraintLayout to, boolean movingForward) { // animates a slide transition between two pages
+        int width = from.getWidth();                                    // measure the outgoing page's width
+        if (width <= 0) width = getResources().getDisplayMetrics().widthPixels; // fall back to screen width if not yet laid out
 
-        float outTarget = movingForward ? -width : width;
-        float inStart    = movingForward ?  width : -width;
+        float outTarget = movingForward ? -width : width;               // outgoing page's off-screen target X
+        float inStart    = movingForward ?  width : -width;             // incoming page's off-screen start X
 
-        to.setTranslationX(inStart);
-        to.setAlpha(1f);
-        to.setVisibility(View.VISIBLE);
+        to.setTranslationX(inStart);                                    // position the incoming page off-screen
+        to.setAlpha(1f);                                                 // ensure it's fully opaque
+        to.setVisibility(View.VISIBLE);                                 // make it visible (off-screen, about to slide in)
 
-        final int duration = 260;
-        final DecelerateInterpolator interp = new DecelerateInterpolator(1.5f);
+        final int duration = 260;                                       // animation duration, ms
+        final DecelerateInterpolator interp = new DecelerateInterpolator(1.5f); // ease-out curve for both legs
 
         from.animate()
                 .translationX(outTarget)
                 .setDuration(duration)
                 .setInterpolator(interp)
-                .withEndAction(() -> {
-                    from.setVisibility(View.GONE);
-                    from.setTranslationX(0);
+                .withEndAction(() -> {                                   // once the outgoing page has fully left
+                    from.setVisibility(View.GONE);                        // hide it
+                    from.setTranslationX(0);                              // reset its offset for next time
                 })
-                .start();
+                .start();                                                // start the outgoing animation
 
         to.animate()
                 .translationX(0)
                 .setDuration(duration)
                 .setInterpolator(interp)
-                .start();
+                .start();                                                // start the incoming animation
     }
 
     /* ====================================================== */
     /*  Telnet page toggle                                     */
     /* ====================================================== */
 
-    /** @return index of layout in NAV_PAGES, or -1 if not currently a page. */
-    private int _NavIndexOf(ConstraintLayout layout) {
-        for (int i = 0; i < NAV_PAGES.length; i++) {
-            if (NAV_PAGES[i] == layout) return i;
+    /**
+     * Finds a layout's position within NAV_PAGES.
+     *
+     * @param layout Layout to search for.
+     * @returns index of layout in NAV_PAGES, or -1 if not currently a page.
+     */
+    private int _NavIndexOf(ConstraintLayout layout) {                 // finds a layout's position within NAV_PAGES
+        for (int i = 0; i < NAV_PAGES.length; i++) {                    // scan every page slot
+            if (NAV_PAGES[i] == layout) return i;                       // found it
         }
-        return -1;
+        return -1;                                                      // not currently a navigable page
     }
 
     /**
      * (Re)build NAV_PAGES for the current telnetEnabled state and re-anchor
      * navPageIndex on the page that is on screen. If the telnet page was
      * showing and just got disabled, falls back to the TERM console.
+     *
+     * @returns void — rebuilds NAV_PAGES and re-anchors navPageIndex as a side effect.
      */
-    private void _RebuildNavPages() {
-        ConstraintLayout current = (NAV_PAGES != null) ? NAV_PAGES[navPageIndex] : LAY_LEDS;
+    private void _RebuildNavPages() {                                  // rebuilds NAV_PAGES for the current telnet state
+        ConstraintLayout current = (NAV_PAGES != null) ? NAV_PAGES[navPageIndex] : LAY_LEDS; // remember the page currently on screen
 
         // Telnet is now a floating window, not a swipe page.
-        NAV_PAGES = new ConstraintLayout[]{ LAY_CONSOLE, LAY_LEDS, LAY_SET };
+        NAV_PAGES = new ConstraintLayout[]{ LAY_CONSOLE, LAY_LEDS, LAY_SET }; // rebuild the fixed 3-page array
 
-        if (current == LAY_TELNET) current = LAY_CONSOLE;
-        navPageIndex = Math.max(0, _NavIndexOf(current));
+        if (current == LAY_TELNET) current = LAY_CONSOLE;              // telnet is no longer a page - fall back to TERM
+        navPageIndex = Math.max(0, _NavIndexOf(current));               // re-anchor the index on the (possibly adjusted) current page
     }
 
     /**
@@ -1542,28 +1632,29 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      *       off - otherwise the window stays up showing just that pane.
      *
      * @param on  New state.
+     * @returns void — toggles the Diffuser telnet pane as a side effect.
      */
-    private void _TelnetSetEnabled(boolean on) {
-        if (telnetEnabled == on) return;
+    private void _TelnetSetEnabled(boolean on) {                      // toggles the Diffuser telnet pane on/off
+        if (telnetEnabled == on) return;                                // already in the requested state
 
-        telnetEnabled = on;
+        telnetEnabled = on;                                             // commit the new state
         getSharedPreferences("FuZz_Telnet", MODE_PRIVATE)
-                .edit().putBoolean("ENABLED", on).apply();
+                .edit().putBoolean("ENABLED", on).apply();               // persist the new state
 
-        TELNET.setEnabled(on);
-        _UpdateTelnetPaneVisibility();
+        TELNET.setEnabled(on);                                          // connect/disconnect the Diffuser telnet pane
+        _UpdateTelnetPaneVisibility();                                  // sync pane visibility to the new state
 
-        if (on) {
+        if (on) {                                                        // just turned on
             telnetFab.setVisibility(View.VISIBLE);          // reveal the floating launcher
-            _Toast("TELNET { ON }");
-            _Console(false, "►►", "TELNET -> {{#G}ON{##}} tap the {{#C}>_{##}} button");
-        } else {
-            if (!smarttvTelnetOn) {
+            _Toast("TELNET { ON }");                                    // confirm to the user
+            _Console(false, "►►", "TELNET -> {{#G}ON{##}} tap the {{#C}>_{##}} button"); // log the state change
+        } else {                                                         // just turned off
+            if (!smarttvTelnetOn) {                                      // hide the window only if the other pane is also off
                 _ShowTelnetWindow(false);                   // hide the floating window
-                telnetFab.setVisibility(View.GONE);
+                telnetFab.setVisibility(View.GONE);                      // hide the launcher too
             }
-            _Toast("TELNET { OFF }");
-            _Console(false, "►►", "TELNET -> {{#R}OFF{##}}");
+            _Toast("TELNET { OFF }");                                   // confirm to the user
+            _Console(false, "►►", "TELNET -> {{#R}OFF{##}}");           // log the state change
         }
     }
 
@@ -1574,12 +1665,14 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * layout_weight in activity_main.xml). Call after either
      * _TelnetSetEnabled()/_SmartTvTelnetSetEnabled() changes state, and
      * once at startup after both are restored from prefs.
+     *
+     * @returns void — syncs pane visibility to the enabled flags as a side effect.
      */
-    private void _UpdateTelnetPaneVisibility() {
-        View smarttvPane = findViewById(R.id._telnet_smarttv_pane);
-        View difPane = findViewById(R.id._telnet_dif_pane);
-        if (smarttvPane != null) smarttvPane.setVisibility(smarttvTelnetOn ? View.VISIBLE : View.GONE);
-        if (difPane != null) difPane.setVisibility(telnetEnabled ? View.VISIBLE : View.GONE);
+    private void _UpdateTelnetPaneVisibility() {                      // syncs telnet pane visibility to the enabled flags
+        View smarttvPane = findViewById(R.id._telnet_smarttv_pane);    // the SmartTV pane container
+        View difPane = findViewById(R.id._telnet_dif_pane);            // the Diffuser pane container
+        if (smarttvPane != null) smarttvPane.setVisibility(smarttvTelnetOn ? View.VISIBLE : View.GONE); // show/hide the SmartTV pane
+        if (difPane != null) difPane.setVisibility(telnetEnabled ? View.VISIBLE : View.GONE); // show/hide the Diffuser pane
     }
 
     /**
@@ -1588,21 +1681,26 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * MqttTransport; OFF returns it to summary-only ("CLOUD ON/LOST/...").
      *
      * @param on  New state.
+     * @returns void — toggles MQTT wire-tracing as a side effect.
      */
-    private void _MqttLogSetEnabled(boolean on) {
-        if (mqttLogEnabled == on) return;
+    private void _MqttLogSetEnabled(boolean on) {                     // toggles MQTT wire-level tracing on/off
+        if (mqttLogEnabled == on) return;                               // already in the requested state
 
-        mqttLogEnabled = on;
+        mqttLogEnabled = on;                                            // commit the new state
         getSharedPreferences("FuZz_MqttLog", MODE_PRIVATE)
-                .edit().putBoolean("ENABLED", on).apply();
+                .edit().putBoolean("ENABLED", on).apply();               // persist the new state
 
-        _Toast("MQTT LOG { " + (on ? "ON" : "OFF") + " }");
-        _Console(false, "►►", "MQTT LOG -> {{#" + (on ? "G}ON" : "R}OFF") + "{##}}");
+        _Toast("MQTT LOG { " + (on ? "ON" : "OFF") + " }");            // confirm to the user
+        _Console(false, "►►", "MQTT LOG -> {{#" + (on ? "G}ON" : "R}OFF") + "{##}}"); // log the state change
     }
 
-    /** @return true while MQTT R/S wire tracing is enabled (Debug dialog toggle). */
-    public boolean _MqttLogEnabled() {
-        return mqttLogEnabled;
+    /**
+     * Reports whether MQTT wire-level tracing is currently enabled.
+     *
+     * @returns true while MQTT R/S wire tracing is enabled (Debug dialog toggle).
+     */
+    public boolean _MqttLogEnabled() {                                 // reports the MQTT wire-tracing toggle state
+        return mqttLogEnabled;                                          // current cached state
     }
 
     /**
@@ -1617,107 +1715,121 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * readback (the pane's own status chip shows the real connection state).
      *
      * @param on  New state.
+     * @returns void — toggles the SmartTV telnet server + pane as a side effect.
      */
-    private void _SmartTvTelnetSetEnabled(boolean on) {
-        smarttvTelnetOn = on;
+    private void _SmartTvTelnetSetEnabled(boolean on) {                // toggles the SmartTV's remote telnet server + local pane
+        smarttvTelnetOn = on;                                           // commit the new state
         getSharedPreferences("FuZz_SmartTvTelnet", MODE_PRIVATE)
-                .edit().putBoolean("ENABLED", on).apply();
+                .edit().putBoolean("ENABLED", on).apply();               // persist the new state
 
-        DATAs.sendTelnetEnable(on);
-        TELNET.setSmartTvEnabled(on);
-        _UpdateTelnetPaneVisibility();
+        DATAs.sendTelnetEnable(on);                                     // remotely arm/disarm the SmartTV's telnet server
+        TELNET.setSmartTvEnabled(on);                                   // connect/disconnect this app's own client
+        _UpdateTelnetPaneVisibility();                                  // sync pane visibility to the new state
 
-        if (on) {
-            telnetFab.setVisibility(View.VISIBLE);
-        } else if (!telnetEnabled) {
-            _ShowTelnetWindow(false);
-            telnetFab.setVisibility(View.GONE);
+        if (on) {                                                        // just turned on
+            telnetFab.setVisibility(View.VISIBLE);                      // reveal the floating launcher
+        } else if (!telnetEnabled) {                                    // just turned off and the other pane is also off
+            _ShowTelnetWindow(false);                                   // hide the floating window
+            telnetFab.setVisibility(View.GONE);                         // hide the launcher too
         }
 
-        _Toast("TV TELNET { " + (on ? "ON" : "OFF") + " }");
-        _Console(false, "►►", "TV TELNET -> {{#" + (on ? "G}ON" : "R}OFF") + "{##}}");
+        _Toast("TV TELNET { " + (on ? "ON" : "OFF") + " }");           // confirm to the user
+        _Console(false, "►►", "TV TELNET -> {{#" + (on ? "G}ON" : "R}OFF") + "{##}}"); // log the state change
     }
 
-    /** Toggle the floating telnet window (only meaningful while telnet is ON). */
-    private void _ToggleTelnetWindow() {
-        _ShowTelnetWindow(LAY_TELNET.getVisibility() != View.VISIBLE);
+    /**
+     * Toggle the floating telnet window (only meaningful while telnet is ON).
+     *
+     * @returns void — flips the floating window's visibility as a side effect.
+     */
+    private void _ToggleTelnetWindow() {                               // flips the floating telnet window's visibility
+        _ShowTelnetWindow(LAY_TELNET.getVisibility() != View.VISIBLE); // show if hidden, hide if shown
     }
 
     /**
      * Show or hide the floating telnet window.
      * @param show  true to reveal and bring to front, false to hide.
+     * @returns void — shows/hides the floating window as a side effect.
      */
-    private void _ShowTelnetWindow(boolean show) {
-        if (show) {
-            LAY_TELNET.setVisibility(View.VISIBLE);
-            LAY_TELNET.bringToFront();
-        } else {
-            LAY_TELNET.setVisibility(View.GONE);
+    private void _ShowTelnetWindow(boolean show) {                    // shows or hides the floating telnet window
+        if (show) {                                                     // reveal it
+            LAY_TELNET.setVisibility(View.VISIBLE);                     // make it visible
+            LAY_TELNET.bringToFront();                                  // ensure it draws above other pages
+        } else {                                                         // hide it
+            LAY_TELNET.setVisibility(View.GONE);                        // hide it entirely
         }
     }
 
-    /** Drag the floating telnet window by its title bar, clamped to the parent. */
+    /**
+     * Drag the floating telnet window by its title bar, clamped to the parent.
+     *
+     * @returns void — wires the drag-to-move touch listener as a side effect.
+     */
     @SuppressLint("ClickableViewAccessibility")
-    private void _MakeTelnetWindowDraggable() {
-        View handle = findViewById(R.id._telnet_drag);
+    private void _MakeTelnetWindowDraggable() {                       // wires drag-to-move on the telnet window's title bar
+        View handle = findViewById(R.id._telnet_drag);                 // the drag-handle view (title bar)
         final float[] d = new float[4];   // downRawX, downRawY, startTX, startTY
-        handle.setOnTouchListener((v, e) -> {
-            switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    d[0] = e.getRawX(); d[1] = e.getRawY();
-                    d[2] = LAY_TELNET.getTranslationX();
-                    d[3] = LAY_TELNET.getTranslationY();
-                    LAY_TELNET.bringToFront();
-                    return true;
-                case MotionEvent.ACTION_MOVE:
-                    View root = (View) LAY_TELNET.getParent();
-                    float nx = d[2] + (e.getRawX() - d[0]);
-                    float ny = d[3] + (e.getRawY() - d[1]);
+        handle.setOnTouchListener((v, e) -> {                          // custom touch handler implementing the drag
+            switch (e.getActionMasked()) {                                // dispatch on the raw touch action
+                case MotionEvent.ACTION_DOWN:                              // finger down - record the starting state
+                    d[0] = e.getRawX(); d[1] = e.getRawY();                 // record the initial raw touch position
+                    d[2] = LAY_TELNET.getTranslationX();                    // record the window's current X offset
+                    d[3] = LAY_TELNET.getTranslationY();                    // record the window's current Y offset
+                    LAY_TELNET.bringToFront();                              // bring the window to the front while dragging
+                    return true;                                            // consume the down event
+                case MotionEvent.ACTION_MOVE:                              // finger moving - reposition the window
+                    View root = (View) LAY_TELNET.getParent();              // the window's parent, for bounds clamping
+                    float nx = d[2] + (e.getRawX() - d[0]);                 // proposed new X offset
+                    float ny = d[3] + (e.getRawY() - d[1]);                 // proposed new Y offset
                     // keep the window inside the parent bounds
-                    float maxX = root.getWidth()  - LAY_TELNET.getWidth()  - LAY_TELNET.getLeft();
-                    float maxY = root.getHeight() - LAY_TELNET.getHeight() - LAY_TELNET.getTop();
-                    nx = Math.max(-LAY_TELNET.getLeft(), Math.min(nx, maxX));
-                    ny = Math.max(-LAY_TELNET.getTop(),  Math.min(ny, maxY));
-                    LAY_TELNET.setTranslationX(nx);
-                    LAY_TELNET.setTranslationY(ny);
-                    return true;
+                    float maxX = root.getWidth()  - LAY_TELNET.getWidth()  - LAY_TELNET.getLeft(); // max X offset that keeps it on-screen
+                    float maxY = root.getHeight() - LAY_TELNET.getHeight() - LAY_TELNET.getTop();  // max Y offset that keeps it on-screen
+                    nx = Math.max(-LAY_TELNET.getLeft(), Math.min(nx, maxX)); // clamp X to the parent bounds
+                    ny = Math.max(-LAY_TELNET.getTop(),  Math.min(ny, maxY)); // clamp Y to the parent bounds
+                    LAY_TELNET.setTranslationX(nx);                          // apply the clamped X offset
+                    LAY_TELNET.setTranslationY(ny);                          // apply the clamped Y offset
+                    return true;                                            // consume the move event
             }
-            return false;
+            return false;                                                  // let any other action pass through
         });
     }
 
-    /** Make the launcher button movable; a tap (no drag) toggles the window. */
+    /**
+     * Make the launcher button movable; a tap (no drag) toggles the window.
+     *
+     * @returns void — wires the drag/tap touch listener as a side effect.
+     */
     @SuppressLint("ClickableViewAccessibility")
-    private void _MakeFabMovable() {
-        final int slop = ViewConfiguration.get(this).getScaledTouchSlop();
+    private void _MakeFabMovable() {                                  // wires drag-to-move + tap-to-toggle on the launcher button
+        final int slop = ViewConfiguration.get(this).getScaledTouchSlop(); // minimum movement to count as a drag rather than a tap
         final float[] d = new float[4];   // downRawX, downRawY, startTX, startTY
-        final boolean[] moved = { false };
-        telnetFab.setOnTouchListener((v, e) -> {
-            switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    d[0] = e.getRawX(); d[1] = e.getRawY();
-                    d[2] = telnetFab.getTranslationX();
-                    d[3] = telnetFab.getTranslationY();
-                    moved[0] = false;
-                    return true;
-                case MotionEvent.ACTION_MOVE: {
-                    float dx = e.getRawX() - d[0], dy = e.getRawY() - d[1];
-                    if (Math.abs(dx) > slop || Math.abs(dy) > slop) moved[0] = true;
-                    View root = (View) telnetFab.getParent();
-                    float nx = d[2] + dx, ny = d[3] + dy;
-                    float maxX = root.getWidth()  - telnetFab.getWidth()  - telnetFab.getLeft();
-                    float maxY = root.getHeight() - telnetFab.getHeight() - telnetFab.getTop();
-                    nx = Math.max(-telnetFab.getLeft(), Math.min(nx, maxX));
-                    ny = Math.max(-telnetFab.getTop(),  Math.min(ny, maxY));
-                    telnetFab.setTranslationX(nx);
-                    telnetFab.setTranslationY(ny);
-                    return true;
+        final boolean[] moved = { false };                              // tracks whether this gesture moved past the slop
+        telnetFab.setOnTouchListener((v, e) -> {                       // custom touch handler implementing drag + tap
+            switch (e.getActionMasked()) {                                // dispatch on the raw touch action
+                case MotionEvent.ACTION_DOWN:                              // finger down - record the starting state
+                    d[0] = e.getRawX(); d[1] = e.getRawY();                 // record the initial raw touch position
+                    d[2] = telnetFab.getTranslationX();                     // record the button's current X offset
+                    d[3] = telnetFab.getTranslationY();                     // record the button's current Y offset
+                    moved[0] = false;                                       // reset the moved flag for this gesture
+                    return true;                                            // consume the down event
+                case MotionEvent.ACTION_MOVE: {                            // finger moving - reposition or mark as a drag
+                    float dx = e.getRawX() - d[0], dy = e.getRawY() - d[1]; // delta from the initial touch position
+                    if (Math.abs(dx) > slop || Math.abs(dy) > slop) moved[0] = true; // past the slop - this is a drag, not a tap
+                    View root = (View) telnetFab.getParent();               // the button's parent, for bounds clamping
+                    float nx = d[2] + dx, ny = d[3] + dy;                   // proposed new offsets
+                    float maxX = root.getWidth()  - telnetFab.getWidth()  - telnetFab.getLeft(); // max X offset that keeps it on-screen
+                    float maxY = root.getHeight() - telnetFab.getHeight() - telnetFab.getTop();  // max Y offset that keeps it on-screen
+                    nx = Math.max(-telnetFab.getLeft(), Math.min(nx, maxX)); // clamp X to the parent bounds
+                    ny = Math.max(-telnetFab.getTop(),  Math.min(ny, maxY)); // clamp Y to the parent bounds
+                    telnetFab.setTranslationX(nx);                          // apply the clamped X offset
+                    telnetFab.setTranslationY(ny);                          // apply the clamped Y offset
+                    return true;                                            // consume the move event
                 }
-                case MotionEvent.ACTION_UP:
-                    if (!moved[0]) { telnetFab.performClick(); _ToggleTelnetWindow(); }
-                    return true;
+                case MotionEvent.ACTION_UP:                                // finger lifted - decide tap vs drag
+                    if (!moved[0]) { telnetFab.performClick(); _ToggleTelnetWindow(); } // no real movement - treat as a tap
+                    return true;                                            // consume the up event
             }
-            return false;
+            return false;                                                  // let any other action pass through
         });
     }
 
@@ -1738,12 +1850,14 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * reason - see LEDManager.showDualColorPopup().
      *
      * Called by: onCreate(), once NAV_PAGES and LED are both ready.
+     *
+     * @returns void — wires every footer button and starts the dual-color drift as a side effect.
      */
-    private void _Init_PageButtons() {
-        Button btnTerm = findViewById(R.id._btn_page_term);
-        Button btnLeds = findViewById(R.id._btn_page_leds);
-        Button btnSet  = findViewById(R.id._btn_page_set);
-        PAGE_NAV_BTNS = new Button[]{ btnTerm, btnLeds, btnSet };
+    private void _Init_PageButtons() {                                // wires the footer nav + dual-color buttons
+        Button btnTerm = findViewById(R.id._btn_page_term);            // TERM footer button
+        Button btnLeds = findViewById(R.id._btn_page_leds);            // LEDS footer button
+        Button btnSet  = findViewById(R.id._btn_page_set);             // SET footer button
+        PAGE_NAV_BTNS = new Button[]{ btnTerm, btnLeds, btnSet };      // index-parallel to NAV_PAGES
 
         if (btnTerm != null) btnTerm.setOnClickListener(v -> _NavigateToPage(0)); // TERM - NAV_PAGES[0] (LAY_CONSOLE)
         if (btnLeds != null) btnLeds.setOnClickListener(v -> _NavigateToPage(1)); // LEDS - NAV_PAGES[1]
@@ -1754,21 +1868,21 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         // outline when idle, tinted+bordered fill + accent text when selected.
         // _SetLayout() ran once already during onCreate (before this method wires
         // the buttons), so sync the visuals to whatever page that landed on now.
-        for (Button b : PAGE_NAV_BTNS) {
-            if (b != null) b.setTypeface(null, Typeface.BOLD);
+        for (Button b : PAGE_NAV_BTNS) {                                // walk every footer nav button
+            if (b != null) b.setTypeface(null, Typeface.BOLD);         // make the label bold
         }
-        _updatePageButtonStates(navPageIndex);
+        _updatePageButtonStates(navPageIndex);                          // paint the correct selected/idle styling now
 
-        BTN_DualColorOpen = findViewById(R.id._btn_dualcolor_open);
-        if (BTN_DualColorOpen != null) {
-            BTN_DualColorOpen.setTypeface(null, Typeface.BOLD);
-            BTN_DualColorOpen.setOnClickListener(v -> LED.showDualColorPopup());
+        BTN_DualColorOpen = findViewById(R.id._btn_dualcolor_open);    // bind the DUAL COLOR footer button
+        if (BTN_DualColorOpen != null) {                                 // layout actually has the button
+            BTN_DualColorOpen.setTypeface(null, Typeface.BOLD);         // make the label bold
+            BTN_DualColorOpen.setOnClickListener(v -> LED.showDualColorPopup()); // wire it to open the dual-color popup
         }
-        _startDualColorButtonCycle();
+        _startDualColorButtonCycle();                                   // start the endless color-drift animation
     }
 
     /** Duration (ms) of one leg of the DUAL COLOR button's colour drift - slow and gentle on purpose. */
-    private static final int DUAL_COLOR_CYCLE_MS = 6000;
+    private static final int DUAL_COLOR_CYCLE_MS = 6000;               // duration of one drift leg, ms
 
     /**
      * Starts (once) an endless, slow left/right colour drift on the DUAL
@@ -1782,19 +1896,21 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * legible against every hue without needing to track the fill.
      * Called once from _Init_PageButtons(); runs for the Activity's
      * lifetime and is cancelled in onDestroy().
+     *
+     * @returns void — starts the endless drift animation as a side effect.
      */
-    private void _startDualColorButtonCycle() {
-        if (BTN_DualColorOpen == null || dualColorCycleAnim != null) return;
+    private void _startDualColorButtonCycle() {                       // starts the endless dual-color button drift
+        if (BTN_DualColorOpen == null || dualColorCycleAnim != null) return; // no button, or already running
 
-        float dp = getResources().getDisplayMetrics().density;
-        int[] start = _randomDualColorPair();
+        float dp = getResources().getDisplayMetrics().density;         // dp-to-px scale factor
+        int[] start = _randomDualColorPair();                          // roll the starting color pair
 
-        dualColorBtnBg = new DualColorPillDrawable(start[0], start[1]);
-        dualColorBtnBg.setStroke(1.5f * dp, ThemeManager.getColor(this, R.color.skbar_settings_title));
-        BTN_DualColorOpen.setBackground(dualColorBtnBg);
-        BTN_DualColorOpen.setTextColor(ThemeManager.getColor(this, R.color.wheel_label_text));
+        dualColorBtnBg = new DualColorPillDrawable(start[0], start[1]); // build the live-tintable pill background
+        dualColorBtnBg.setStroke(1.5f * dp, ThemeManager.getColor(this, R.color.skbar_settings_title)); // themed border
+        BTN_DualColorOpen.setBackground(dualColorBtnBg);                // apply the background
+        BTN_DualColorOpen.setTextColor(ThemeManager.getColor(this, R.color.wheel_label_text)); // fixed legible text color
 
-        _dualColorCycleStep(start[0], start[1]);
+        _dualColorCycleStep(start[0], start[1]);                        // start the first drift leg
     }
 
     /**
@@ -1802,37 +1918,41 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * (fromC1, fromC2) to a freshly-rolled random pair over
      * DUAL_COLOR_CYCLE_MS, then immediately rolls and starts the next leg
      * on completion - see _startDualColorButtonCycle().
+     *
+     * @param fromC1 Left color to start this leg from.
+     * @param fromC2 Right color to start this leg from.
+     * @returns void — animates one drift leg and schedules the next as a side effect.
      */
-    private void _dualColorCycleStep(int fromC1, int fromC2) {
-        int[] target = _randomDualColorPair();
-        ArgbEvaluator eval = new ArgbEvaluator();
+    private void _dualColorCycleStep(int fromC1, int fromC2) {         // animates one leg of the endless color drift
+        int[] target = _randomDualColorPair();                          // roll this leg's target color pair
+        ArgbEvaluator eval = new ArgbEvaluator();                       // ARGB interpolator
 
-        dualColorCycleAnim = ValueAnimator.ofFloat(0f, 1f);
-        dualColorCycleAnim.setDuration(DUAL_COLOR_CYCLE_MS);
-        dualColorCycleAnim.setInterpolator(new AccelerateDecelerateInterpolator());
-        dualColorCycleAnim.addUpdateListener(a -> {
-            float f = (float) a.getAnimatedValue();
-            int c1 = (int) eval.evaluate(f, fromC1, target[0]);
-            int c2 = (int) eval.evaluate(f, fromC2, target[1]);
-            if (dualColorBtnBg != null) dualColorBtnBg.setColors(c1, c2);
+        dualColorCycleAnim = ValueAnimator.ofFloat(0f, 1f);             // drives the 0..1 morph progress
+        dualColorCycleAnim.setDuration(DUAL_COLOR_CYCLE_MS);            // one leg's duration
+        dualColorCycleAnim.setInterpolator(new AccelerateDecelerateInterpolator()); // smooth ease-in/ease-out
+        dualColorCycleAnim.addUpdateListener(a -> {                     // per-frame update callback
+            float f = (float) a.getAnimatedValue();                     // current morph progress, 0..1
+            int c1 = (int) eval.evaluate(f, fromC1, target[0]);         // interpolated left color
+            int c2 = (int) eval.evaluate(f, fromC2, target[1]);         // interpolated right color
+            if (dualColorBtnBg != null) dualColorBtnBg.setColors(c1, c2); // apply the interpolated colors to the background
         });
         // cancel() also fires onAnimationEnd (after onAnimationCancel), so
         // without this flag onDestroy()'s cancel() would immediately chain
         // into a brand-new animator right as the Activity goes away.
-        dualColorCycleAnim.addListener(new AnimatorListenerAdapter() {
-            private boolean cancelled = false;
+        dualColorCycleAnim.addListener(new AnimatorListenerAdapter() { // lifecycle listener to chain the next leg
+            private boolean cancelled = false;                          // true once onAnimationCancel has fired
 
             @Override
-            public void onAnimationCancel(Animator animation) {
-                cancelled = true;
+            public void onAnimationCancel(Animator animation) {         // called when cancel() is invoked (e.g. onDestroy())
+                cancelled = true;                                        // mark as cancelled so onAnimationEnd doesn't chain
             }
 
             @Override
-            public void onAnimationEnd(Animator animation) {
-                if (!cancelled) _dualColorCycleStep(target[0], target[1]);
+            public void onAnimationEnd(Animator animation) {            // called when this leg finishes (naturally or via cancel)
+                if (!cancelled) _dualColorCycleStep(target[0], target[1]); // chain the next leg unless this was a real cancel
             }
         });
-        dualColorCycleAnim.start();
+        dualColorCycleAnim.start();                                     // start this leg
     }
 
     /**
@@ -1842,22 +1962,24 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * shared since this can start before LED is constructed in onCreate.
      * Brightness is kept high on purpose so BTN_DualColorOpen's fixed dark
      * text stays readable against every hue this ever rolls.
+     *
+     * @returns int[]{c1, c2} — a random high-contrast complementary color pair.
      */
-    private int[] _randomDualColorPair() {
-        Random rnd    = new Random();
-        float  hue1   = rnd.nextFloat() * 360f;
-        float  offset = 120f + (rnd.nextFloat() * 60f);
-        float  hue2   = (hue1 + offset) % 360f;
-        int c1 = Color.HSVToColor(new float[]{hue1, 0.85f, 0.9f});
-        int c2 = Color.HSVToColor(new float[]{hue2, 0.85f, 0.9f});
-        return new int[]{c1, c2};
+    private int[] _randomDualColorPair() {                             // rolls a random high-contrast complementary color pair
+        Random rnd    = new Random();                                    // random source
+        float  hue1   = rnd.nextFloat() * 360f;                         // random base hue, 0-360
+        float  offset = 120f + (rnd.nextFloat() * 60f);                 // complementary offset, 120-180 degrees
+        float  hue2   = (hue1 + offset) % 360f;                         // second hue, wrapped into 0-360
+        int c1 = Color.HSVToColor(new float[]{hue1, 0.85f, 0.9f});      // first color, high saturation + brightness
+        int c2 = Color.HSVToColor(new float[]{hue2, 0.85f, 0.9f});      // second color, high saturation + brightness
+        return new int[]{c1, c2};                                       // return the pair
     }
 
     /** Drives the selected nav button's marching-dash stroke - see _startNavStrokeRun(). */
-    private ValueAnimator navStrokeRunAnim;
+    private ValueAnimator navStrokeRunAnim;                             // shared marching-dash animator for the selected nav button
 
     /** Duration (ms) for the dashes to march exactly one full dash+gap cycle - the loop point, so it never visibly "pops". */
-    private static final int NAV_STROKE_RUN_MS = 600;
+    private static final int NAV_STROKE_RUN_MS = 600;                  // duration of one full dash+gap march cycle
 
     /**
      * Re-paints the TERM/LEDS/SET footer buttons so the one matching
@@ -1868,36 +1990,37 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * on theme switch (applyThemeColors()) so it never goes stale.
      *
      * @param activeIndex  index into NAV_PAGES / PAGE_NAV_BTNS of the page now on screen.
+     * @returns void — repaints the footer nav buttons as a side effect.
      */
-    private void _updatePageButtonStates(int activeIndex) {
-        if (PAGE_NAV_BTNS == null) return;
+    private void _updatePageButtonStates(int activeIndex) {           // repaints the footer nav buttons for the active page
+        if (PAGE_NAV_BTNS == null) return;                              // buttons not wired yet
 
-        float dp = getResources().getDisplayMetrics().density;
-        int colorActive   = ThemeManager.getColor(this, R.color.skbar_settings_title);
-        int colorInactive = ThemeManager.getColor(this, R.color.text_muted_grey);
-        int fillActive    = ThemeManager.getColor(this, R.color.tab_active_tint);
-        int strokeIdle    = ThemeManager.getColor(this, R.color.stroke_line_color);
+        float dp = getResources().getDisplayMetrics().density;         // dp-to-px scale factor
+        int colorActive   = ThemeManager.getColor(this, R.color.skbar_settings_title); // active button text/stroke color
+        int colorInactive = ThemeManager.getColor(this, R.color.text_muted_grey);      // inactive button text color
+        int fillActive    = ThemeManager.getColor(this, R.color.tab_active_tint);      // active button fill color
+        int strokeIdle    = ThemeManager.getColor(this, R.color.stroke_line_color);    // inactive button outline color
 
-        for (int i = 0; i < PAGE_NAV_BTNS.length; i++) {
-            Button b = PAGE_NAV_BTNS[i];
-            if (b == null) continue;
-            boolean sel = (i == activeIndex);
+        for (int i = 0; i < PAGE_NAV_BTNS.length; i++) {                // walk every footer nav button
+            Button b = PAGE_NAV_BTNS[i];                                  // this button
+            if (b == null) continue;                                     // layout may not have every slot
+            boolean sel = (i == activeIndex);                            // is this the active page's button
 
-            if (sel) {
+            if (sel) {                                                   // active - marching-dash accent background
                 RunningStrokeDrawable bg = new RunningStrokeDrawable(
-                        fillActive, colorActive, 1.5f * dp, 6f * dp, 4f * dp);
-                b.setBackground(bg);
-            } else {
-                GradientDrawable bg = new GradientDrawable();
-                bg.setCornerRadius(8 * dp);
-                bg.setColor(Color.TRANSPARENT);
-                bg.setStroke(Math.round(1f * dp), strokeIdle);
-                b.setBackground(bg);
+                        fillActive, colorActive, 1.5f * dp, 6f * dp, 4f * dp); // build the marching-dash drawable
+                b.setBackground(bg);                                      // apply it
+            } else {                                                     // inactive - plain static outline
+                GradientDrawable bg = new GradientDrawable();             // plain rounded-rect background
+                bg.setCornerRadius(8 * dp);                                // rounded corners
+                bg.setColor(Color.TRANSPARENT);                           // no fill
+                bg.setStroke(Math.round(1f * dp), strokeIdle);            // thin idle-colored outline
+                b.setBackground(bg);                                      // apply it
             }
-            b.setTextColor(sel ? colorActive : colorInactive);
+            b.setTextColor(sel ? colorActive : colorInactive);           // tint the label to match selected state
         }
 
-        _startNavStrokeRun();
+        _startNavStrokeRun();                                           // ensure the shared marching-dash animator is running
     }
 
     /**
@@ -1911,25 +2034,27 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * ever created once (it already applies to whichever button is
      * selected NOW, since it reads PAGE_NAV_BTNS[navPageIndex] fresh on
      * every frame rather than holding a stale reference).
+     *
+     * @returns void — starts the shared marching-dash animator as a side effect.
      */
-    private void _startNavStrokeRun() {
-        if (navStrokeRunAnim != null) return;
+    private void _startNavStrokeRun() {                                // starts the shared marching-dash animator, once
+        if (navStrokeRunAnim != null) return;                           // already running
 
-        navStrokeRunAnim = ValueAnimator.ofFloat(0f, 1f);
-        navStrokeRunAnim.setDuration(NAV_STROKE_RUN_MS);
-        navStrokeRunAnim.setRepeatCount(ValueAnimator.INFINITE);
+        navStrokeRunAnim = ValueAnimator.ofFloat(0f, 1f);               // drives the 0..1 dash-phase progress
+        navStrokeRunAnim.setDuration(NAV_STROKE_RUN_MS);                // one full march cycle's duration
+        navStrokeRunAnim.setRepeatCount(ValueAnimator.INFINITE);        // loop forever
         navStrokeRunAnim.setInterpolator(null); // linear - constant marching speed
-        navStrokeRunAnim.addUpdateListener(a -> {
-            if (PAGE_NAV_BTNS == null || navPageIndex < 0 || navPageIndex >= PAGE_NAV_BTNS.length) return;
-            Button selBtn = PAGE_NAV_BTNS[navPageIndex];
-            if (selBtn == null) return;
-            android.graphics.drawable.Drawable bg = selBtn.getBackground();
-            if (!(bg instanceof RunningStrokeDrawable)) return;
-            RunningStrokeDrawable rsd = (RunningStrokeDrawable) bg;
-            float f = (float) a.getAnimatedValue();
-            rsd.setDashPhase(f * rsd.getCycleLengthPx());
+        navStrokeRunAnim.addUpdateListener(a -> {                       // per-frame update callback
+            if (PAGE_NAV_BTNS == null || navPageIndex < 0 || navPageIndex >= PAGE_NAV_BTNS.length) return; // nothing selected yet
+            Button selBtn = PAGE_NAV_BTNS[navPageIndex];                 // the currently-selected button
+            if (selBtn == null) return;                                  // slot not populated
+            android.graphics.drawable.Drawable bg = selBtn.getBackground(); // its current background
+            if (!(bg instanceof RunningStrokeDrawable)) return;         // not currently showing the marching-dash style
+            RunningStrokeDrawable rsd = (RunningStrokeDrawable) bg;     // cast to the marching-dash drawable
+            float f = (float) a.getAnimatedValue();                     // current progress, 0..1
+            rsd.setDashPhase(f * rsd.getCycleLengthPx());               // advance the dash phase proportionally
         });
-        navStrokeRunAnim.start();
+        navStrokeRunAnim.start();                                       // start the animator
     }
 
     /**
@@ -1938,20 +2063,21 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * the three page buttons only ever pass 0/1/2).
      *
      * @param index  Position in NAV_PAGES (TERM / LEDS / SET)
+     * @returns void — switches page and re-requests that page's live data as a side effect.
      */
-    private void _NavigateToPage(int index) {
-        if (index < 0 || index >= NAV_PAGES.length) return;
+    private void _NavigateToPage(int index) {                         // switches page and re-requests that page's live data
+        if (index < 0 || index >= NAV_PAGES.length) return;             // out of range, shouldn't happen
 
-        ConstraintLayout target = NAV_PAGES[index];
+        ConstraintLayout target = NAV_PAGES[index];                     // the page being navigated to
 
-        if (target == LAY_SET) {
-            _SetLayout(LAY_SET);
-            DATAs.sendSetting(-1, SET.SET_Info, SET.SET_TOTAL);
-        } else if (target == LAY_LEDS) {
-            _SetLayout(LAY_LEDS);
-            DATAs.sendGetColor();
-        } else {
-            _SetLayout(LAY_CONSOLE);
+        if (target == LAY_SET) {                                        // navigating to SET
+            _SetLayout(LAY_SET);                                         // switch the visible page
+            DATAs.sendSetting(-1, SET.SET_Info, SET.SET_TOTAL);         // re-request all settings
+        } else if (target == LAY_LEDS) {                                // navigating to LEDS
+            _SetLayout(LAY_LEDS);                                        // switch the visible page
+            DATAs.sendGetColor();                                        // re-request LED colors
+        } else {                                                         // navigating to TERM
+            _SetLayout(LAY_CONSOLE);                                     // switch the visible page
         }
     }
 
@@ -1963,116 +2089,120 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * Load the previously selected background GIF from SharedPreferences
      * and, if valid, move the SET background SeekBar to its index.
      * Called from onCreate.
+     *
+     * @returns void — loads and applies the saved background GIF as a side effect.
      */
-    public void _InitBackgroundImages() {
-        _LoadBackgroundImages();
+    public void _InitBackgroundImages() {                              // loads and applies the previously-saved background GIF
+        _LoadBackgroundImages();                                        // rebuild the GIF list from the saved folder
 
-        if (bgImageList == null || bgImageList.isEmpty()) return;
+        if (bgImageList == null || bgImageList.isEmpty()) return;      // nothing to restore
 
         String savedName = getSharedPreferences("FuZz_Background", MODE_PRIVATE)
-                .getString("BG_FILE", null);
+                .getString("BG_FILE", null);                             // read the previously-selected filename
 
-        if (savedName == null || savedName.isEmpty()) {
-            Log.e("BG_ACTIVITY", "Background image file is not set in shared preferences.");
-            return;
+        if (savedName == null || savedName.isEmpty()) {                // nothing was ever selected
+            Log.e("BG_ACTIVITY", "Background image file is not set in shared preferences."); // log for diagnostics
+            return;                                                      // nothing to apply
         }
 
         // Find the saved file and apply it
-        DocumentFile found = null;
-        for (DocumentFile f : bgImageList) {
-            if (f.getName().equals(savedName)) { found = f; break; }
+        DocumentFile found = null;                                      // matching file, if found
+        for (DocumentFile f : bgImageList) {                             // scan the loaded GIF list
+            if (f.getName().equals(savedName)) { found = f; break; }    // match by filename
         }
 
-        if (found == null || !found.exists()) {
+        if (found == null || !found.exists()) {                        // saved file is missing/deleted
             getSharedPreferences("FuZz_Background", MODE_PRIVATE)
-                    .edit().remove("BG_FILE").apply();
-            Log.e("BG_ACTIVITY", "Background image file not found: " + savedName);
-        } else {
-            _SetBackgroundImage(found);
-            Log.d("BG_ACTIVITY", "Background image loaded: " + found.getName());
+                    .edit().remove("BG_FILE").apply();                   // clear the stale preference
+            Log.e("BG_ACTIVITY", "Background image file not found: " + savedName); // log for diagnostics
+        } else {                                                         // found it - apply it
+            _SetBackgroundImage(found);                                  // display the saved GIF
+            Log.d("BG_ACTIVITY", "Background image loaded: " + found.getName()); // log for diagnostics
         }
     }
 
-    /**
     /**
      * Enumerate .gif files from the persisted directory and rebuild the
      * list consumed by BackgroundPopup.
      * Each thumbnail is a 72×72 dp GifImageView; tapping one calls
      * _SetBackgroundImage() and highlights the selection.
+     *
+     * @returns void — rebuilds bgImageList from the persisted folder as a side effect.
      */
-    public void _LoadBackgroundImages() {
-        bgImagesLoaded = false;
+    public void _LoadBackgroundImages() {                              // rebuilds bgImageList from the persisted background folder
+        bgImagesLoaded = false;                                         // mark as not-yet-loaded until this succeeds
 
         String bgDir = getSharedPreferences("FuZz_Background", MODE_PRIVATE)
-                .getString("BG_DIR", null);
+                .getString("BG_DIR", null);                              // read the persisted folder URI
 
-        if (bgDir == null || bgDir.isEmpty()) {
-            Log.e("BG_ACTIVITY", "Background image directory is empty/not set.");
-            return;
+        if (bgDir == null || bgDir.isEmpty()) {                        // no folder chosen yet
+            Log.e("BG_ACTIVITY", "Background image directory is empty/not set."); // log for diagnostics
+            return;                                                      // nothing to load
         }
 
-        DocumentFile dir = DocumentFile.fromTreeUri(this, Uri.parse(bgDir));
-        if (dir == null || !dir.isDirectory()) {
-            Log.e("BG_ACTIVITY", "BG directory does not exist or is not a directory.");
-            return;
+        DocumentFile dir = DocumentFile.fromTreeUri(this, Uri.parse(bgDir)); // resolve the folder URI to a DocumentFile
+        if (dir == null || !dir.isDirectory()) {                       // folder is missing/invalid
+            Log.e("BG_ACTIVITY", "BG directory does not exist or is not a directory."); // log for diagnostics
+            return;                                                      // nothing to load
         }
 
-        bgImageList = new ArrayList<>();
-        for (DocumentFile f : dir.listFiles()) {
-            if (f.isFile() && f.getName() != null && f.getName().endsWith(".gif")) {
-                bgImageList.add(f);
-                Log.d("BG_ACTIVITY", "BG image found: " + f.getName());
+        bgImageList = new ArrayList<>();                                // fresh list for this scan
+        for (DocumentFile f : dir.listFiles()) {                        // walk every entry in the folder
+            if (f.isFile() && f.getName() != null && f.getName().endsWith(".gif")) { // only real .gif files
+                bgImageList.add(f);                                      // add it to the list
+                Log.d("BG_ACTIVITY", "BG image found: " + f.getName()); // log for diagnostics
             }
         }
 
-        if (bgImageList.isEmpty()) {
-            _Toast("NO GIF IMAGES FOUND");
-            Log.e("BG_ACTIVITY", "No background images found.");
-            return;
+        if (bgImageList.isEmpty()) {                                    // folder had no GIFs
+            _Toast("NO GIF IMAGES FOUND");                              // tell the user
+            Log.e("BG_ACTIVITY", "No background images found.");       // log for diagnostics
+            return;                                                      // nothing more to do
         }
 
         // Rebuild filmstrip thumbnails
-        bgImagesLoaded = true;
+        bgImagesLoaded = true;                                          // mark as successfully loaded
     }
 
-        /**
+    /**
      * Display a GIF as the app background.
      * Saves the file name to SharedPreferences so it survives restarts.
      *
      * @param bgImage  DocumentFile pointing to the .gif to display.
      *                 Must not be null and must exist.
+     * @returns void — displays and persists the chosen background as a side effect.
      */
-    public void _SetBackgroundImage(DocumentFile bgImage) {
-        GifImageView gifView = findViewById(R.id.gifBackground);
+    public void _SetBackgroundImage(DocumentFile bgImage) {            // displays and persists a chosen background GIF
+        GifImageView gifView = findViewById(R.id.gifBackground);       // the background GIF view
 
-        if (bgImage == null || !bgImage.exists()) {
-            Log.e("BG_ACTIVITY", "BG image file does not exist: " + bgImage);
-            _Toast("GIF NOT FOUND" + (bgImage != null ? " > " + bgImage.getName() : ""));
-            return;
+        if (bgImage == null || !bgImage.exists()) {                    // file missing/invalid
+            Log.e("BG_ACTIVITY", "BG image file does not exist: " + bgImage); // log for diagnostics
+            _Toast("GIF NOT FOUND" + (bgImage != null ? " > " + bgImage.getName() : "")); // tell the user
+            return;                                                      // nothing to display
         }
 
         try {
             GifDrawable gif = new GifDrawable(
-                    getContentResolver(), bgImage.getUri());
-            gifView.setImageDrawable(gif);
+                    getContentResolver(), bgImage.getUri());             // decode the GIF from its URI
+            gifView.setImageDrawable(gif);                              // display it
 
             // Update label (strip .gif extension)
-            String name = bgImage.getName();
-            if (name != null && name.endsWith(".gif")) {
-                name = name.substring(0, name.length() - 4);
+            String name = bgImage.getName();                            // filename for logging/labeling
+            if (name != null && name.endsWith(".gif")) {                // strip the extension for display
+                name = name.substring(0, name.length() - 4);            // drop the trailing ".gif"
             }
             // The BG button keeps its own label; the popup shows which GIF
             // is active by outlining its row, so nothing to write here.
 
             // Persist selected file name
             getSharedPreferences("FuZz_Background", MODE_PRIVATE)
-                    .edit().putString("BG_FILE", bgImage.getName()).apply();
-            bgImageSet = bgImage.getName();
+                    .edit().putString("BG_FILE", bgImage.getName()).apply(); // save the filename for next launch
+            bgImageSet = bgImage.getName();                              // remember the currently-displayed filename
 
-            Log.d("BG_ACTIVITY", "Background image set: " + bgImage.getName());
-        } catch (IOException e) {
-            Log.e("BG_ACTIVITY", "Error loading GIF drawable", e);
-            _Toast("GIF NOT SET > " + bgImage.getName());
+            Log.d("BG_ACTIVITY", "Background image set: " + bgImage.getName()); // log for diagnostics
+        } catch (IOException e) {                                       // GIF decode failed
+            Log.e("BG_ACTIVITY", "Error loading GIF drawable", e);      // log the failure
+            _Toast("GIF NOT SET > " + bgImage.getName());               // tell the user
         }
     }
 
@@ -2086,74 +2216,76 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      *
      * Items come from SET.SET_Debug[].
      * BTN_Debug (DBG, Term tab) triggers this from _Init_Global().
+     *
+     * @returns void — shows the debug grid dialog as a side effect.
      */
-    private void _Debug() {
-        AlertDialog.Builder builder = new AlertDialog.Builder(this);
-        LayoutInflater inflater = getLayoutInflater();
-        View view = inflater.inflate(R.layout.lay_debug_list, null);
-        builder.setView(view);
+    private void _Debug() {                                           // shows the debug-item grid dialog
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);   // dialog builder
+        LayoutInflater inflater = getLayoutInflater();                 // layout inflater for the dialog body
+        View view = inflater.inflate(R.layout.lay_debug_list, null);   // inflate the debug-list layout
+        builder.setView(view);                                          // attach it to the dialog
 
         // Fresh inflate every open - never touched by anyone's applyThemeColors(),
         // so paint it here or it always shows the AMBER-original look.
-        ThemeManager.tintFrameStroke(this, view, R.color.stroke_line_color);
-        TextView header = view.findViewById(R.id.dbg_header_label);
-        if (header != null) header.setTextColor(ThemeManager.getColor(this, R.color.text_muted_grey));
+        ThemeManager.tintFrameStroke(this, view, R.color.stroke_line_color); // theme the dialog's frame stroke
+        TextView header = view.findViewById(R.id.dbg_header_label);    // the dialog's header label
+        if (header != null) header.setTextColor(ThemeManager.getColor(this, R.color.text_muted_grey)); // theme it
 
-        GridView gv = view.findViewById(R.id.grid_debug_item);
-        gv.setAdapter(new DebugGridAdapter());
+        GridView gv = view.findViewById(R.id.grid_debug_item);         // the 2-column debug grid
+        gv.setAdapter(new DebugGridAdapter());                          // attach the grid adapter
 
-        AlertDialog alert = builder.create();
-        alert.setCanceledOnTouchOutside(true);
+        AlertDialog alert = builder.create();                           // build the dialog
+        alert.setCanceledOnTouchOutside(true);                          // allow dismissing by tapping outside
 
-        gv.setOnItemClickListener((parent, v, position, id) -> {
+        gv.setOnItemClickListener((parent, v, position, id) -> {       // tap handler for every grid cell
             if (position == SET.SET_Debug.length) {          // virtual TELNET cell
-                _TelnetSetEnabled(!telnetEnabled);
-                ((android.widget.BaseAdapter) gv.getAdapter()).notifyDataSetChanged();
-                return;
+                _TelnetSetEnabled(!telnetEnabled);                       // flip the Diffuser telnet toggle
+                ((android.widget.BaseAdapter) gv.getAdapter()).notifyDataSetChanged(); // refresh the grid to show the new state
+                return;                                                  // handled
             }
             if (position == SET.SET_Debug.length + 1) {       // virtual MQTT LOG cell
-                _MqttLogSetEnabled(!mqttLogEnabled);
-                ((android.widget.BaseAdapter) gv.getAdapter()).notifyDataSetChanged();
-                return;
+                _MqttLogSetEnabled(!mqttLogEnabled);                     // flip the MQTT wire-log toggle
+                ((android.widget.BaseAdapter) gv.getAdapter()).notifyDataSetChanged(); // refresh the grid to show the new state
+                return;                                                  // handled
             }
             if (position == SET.SET_Debug.length + 2) {       // virtual TV TELNET cell
-                _SmartTvTelnetSetEnabled(!smarttvTelnetOn);
-                ((android.widget.BaseAdapter) gv.getAdapter()).notifyDataSetChanged();
-                return;
+                _SmartTvTelnetSetEnabled(!smarttvTelnetOn);              // flip the SmartTV telnet toggle
+                ((android.widget.BaseAdapter) gv.getAdapter()).notifyDataSetChanged(); // refresh the grid to show the new state
+                return;                                                  // handled
             }
             if (position == SET.SET_Debug.length + 3) {       // virtual MQTT CRED cell
-                alert.dismiss();
+                alert.dismiss();                                         // close the debug dialog first
                 _promptMqttCredentials(MQTT != null ? MQTT.getUser() : null,
-                        MQTT != null ? MQTT.getPass() : null, null);
-                return;
+                        MQTT != null ? MQTT.getPass() : null, null);    // open the credentials dialog, pre-filled if saved
+                return;                                                  // handled
             }
             if (position == SET.SET_Debug.length + 4) {       // virtual LOG FLAGS cell
-                alert.dismiss();
-                _showDebugFlagsPopup();
-                return;
+                alert.dismiss();                                         // close the debug dialog first
+                _showDebugFlagsPopup();                                  // open the runtime debug-flags popup
+                return;                                                  // handled
             }
-            DATAs.sendDebug(position);
-            _Toast(" DEBUG  {" + SET.SET_Debug[position] + "}");
+            DATAs.sendDebug(position);                                  // send the real diagnostic-dump request
+            _Toast(" DEBUG  {" + SET.SET_Debug[position] + "}");       // confirm to the user
             _Console(false, "►►",
-                    "DEBUG -> {{#C}" + SET.SET_Debug[position] + "{##}}");
-            _Console(false, "", "");
+                    "DEBUG -> {{#C}" + SET.SET_Debug[position] + "{##}}"); // log the request
+            _Console(false, "", "");                                    // blank spacer line
 
             // DIFFUSER debug also pulls the full refill-cycle history (Dh) -
             // SmartTV never caches that on its own (see DIF::RelayHistoryToApp()),
             // so the regular debug dump alone only has the accum/avg/count
             // summary; this is the only way to see the actual per-cycle
             // breakdown from the app. Reply lands in applyDiffuserHistory().
-            if ("DIFFUSER".equals(SET.SET_Debug[position])) {
-                DATAs.sendDiffuserHistory();
+            if ("DIFFUSER".equals(SET.SET_Debug[position])) {          // this cell is specifically the DIFFUSER category
+                DATAs.sendDiffuserHistory();                             // also pull the full refill-cycle history
             }
         });
 
-        alert.show();
+        alert.show();                                                   // display the dialog
 
-        int w = (int) (getResources().getDisplayMetrics().widthPixels  * 0.82);
-        alert.getWindow().setLayout(w, android.view.WindowManager.LayoutParams.WRAP_CONTENT);
+        int w = (int) (getResources().getDisplayMetrics().widthPixels  * 0.82); // 82% of screen width
+        alert.getWindow().setLayout(w, android.view.WindowManager.LayoutParams.WRAP_CONTENT); // size the dialog window
         alert.getWindow().setBackgroundDrawableResource(
-                android.R.color.transparent);
+                android.R.color.transparent);                           // transparent window chrome (the view supplies its own bg)
     }
 
     /**
@@ -2168,84 +2300,106 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * cached) so a rejected/stale pair can be reviewed or retyped without
      * waiting for one of the narrow automatic re-prompt conditions.
      */
-    private class DebugGridAdapter extends BaseAdapter {
-        @Override public int getCount()             { return SET.SET_Debug.length + 5; }
-        @Override public Object getItem(int i)      {
-            if (i == SET.SET_Debug.length)     return "TELNET";
-            if (i == SET.SET_Debug.length + 1) return "MQTT LOG";
-            if (i == SET.SET_Debug.length + 2) return "TV TELNET";
-            if (i == SET.SET_Debug.length + 3) return "MQTT CRED";
-            if (i == SET.SET_Debug.length + 4) return "LOG FLAGS";
-            return SET.SET_Debug[i];
+    private class DebugGridAdapter extends BaseAdapter {               // backs the 2-column debug grid, real + virtual cells
+        /**
+         * Total cell count: every real SET_Debug entry plus the 5 virtual toggle/action cells.
+         * @returns Total number of grid cells.
+         */
+        @Override public int getCount()             { return SET.SET_Debug.length + 5; } // real cells + 5 virtual cells
+        /**
+         * Returns the label for a given cell, real or virtual.
+         * @param i Cell position.
+         * @returns The cell's label string.
+         */
+        @Override public Object getItem(int i)      {                  // returns the label for a given cell
+            if (i == SET.SET_Debug.length)     return "TELNET";        // virtual TELNET cell label
+            if (i == SET.SET_Debug.length + 1) return "MQTT LOG";      // virtual MQTT LOG cell label
+            if (i == SET.SET_Debug.length + 2) return "TV TELNET";     // virtual TV TELNET cell label
+            if (i == SET.SET_Debug.length + 3) return "MQTT CRED";     // virtual MQTT CRED cell label
+            if (i == SET.SET_Debug.length + 4) return "LOG FLAGS";     // virtual LOG FLAGS cell label
+            return SET.SET_Debug[i];                                   // real debug-category label
         }
-        @Override public long getItemId(int i)      { return i; }
+        /**
+         * Returns the stable row id for a cell (just its position).
+         * @param i Cell position.
+         * @returns The cell's id, equal to its position.
+         */
+        @Override public long getItemId(int i)      { return i; }      // stable id, same as position
 
+        /**
+         * Builds/recycles and binds one grid cell view.
+         *
+         * @param position    Cell position (real or virtual).
+         * @param convertView Recycled view to reuse, or null for a fresh inflate.
+         * @param parent      Parent ViewGroup, per adapter contract.
+         * @returns The bound cell view.
+         */
         @Override
-        public View getView(int position, View convertView, ViewGroup parent) {
-            if (convertView == null) {
+        public View getView(int position, View convertView, ViewGroup parent) { // builds/recycles + binds one grid cell
+            if (convertView == null) {                                  // no recyclable view available
                 convertView = getLayoutInflater()
-                        .inflate(R.layout.lay_debug_item, parent, false);
+                        .inflate(R.layout.lay_debug_item, parent, false); // inflate a fresh cell layout
             }
 
             // Cells are created/recycled here only - never reached by anyone's
             // applyThemeColors(), so paint them on every bind instead.
-            android.graphics.drawable.Drawable cellBg = convertView.getBackground();
-            if (cellBg instanceof android.graphics.drawable.GradientDrawable) {
+            android.graphics.drawable.Drawable cellBg = convertView.getBackground(); // the cell's background drawable
+            if (cellBg instanceof android.graphics.drawable.GradientDrawable) { // only re-tint if it's the expected type
                 ((android.graphics.drawable.GradientDrawable) cellBg.mutate())
-                        .setColor(ThemeManager.getColor(MainActivity.this, R.color.debug_cell_bg));
+                        .setColor(ThemeManager.getColor(MainActivity.this, R.color.debug_cell_bg)); // apply the themed fill
             }
-            TextView name = convertView.findViewById(R.id.dbg_name);
-            TextView sub  = convertView.findViewById(R.id.dbg_sub);
-            TextView icon = convertView.findViewById(R.id.dbg_icon);
-            name.setTextColor(ThemeManager.getColor(MainActivity.this, R.color.text_default));
-            sub.setTextColor(ThemeManager.getColor(MainActivity.this, R.color.text_muted_grey));
+            TextView name = convertView.findViewById(R.id.dbg_name);   // cell name label
+            TextView sub  = convertView.findViewById(R.id.dbg_sub);    // cell subtitle label
+            TextView icon = convertView.findViewById(R.id.dbg_icon);   // cell icon glyph
+            name.setTextColor(ThemeManager.getColor(MainActivity.this, R.color.text_default)); // theme the name label
+            sub.setTextColor(ThemeManager.getColor(MainActivity.this, R.color.text_muted_grey)); // theme the subtitle label
 
             if (position == SET.SET_Debug.length) {          // virtual TELNET cell
-                icon.setText("\uD83D\uDDA5\uFE0F");           // 🖥️
-                name.setText("TELNET");
-                sub.setText(telnetEnabled ? "console ON" : "console OFF");
+                icon.setText("🖥️");           // 🖥️
+                name.setText("TELNET");                                  // cell name
+                sub.setText(telnetEnabled ? "console ON" : "console OFF"); // live state subtitle
                 sub.setTextColor(telnetEnabled
                         ? ThemeManager.getColor(MainActivity.this, R.color.telnet_status_connected)
-                        : ThemeManager.getColor(MainActivity.this, R.color.telnet_status_error));
+                        : ThemeManager.getColor(MainActivity.this, R.color.telnet_status_error)); // tint by live state
             } else if (position == SET.SET_Debug.length + 1) { // virtual MQTT LOG cell
-                icon.setText("\uD83D\uDCE1");                  // 📡
-                name.setText("MQTT LOG");
-                sub.setText(mqttLogEnabled ? "trace ON" : "trace OFF");
+                icon.setText("📡");                  // 📡
+                name.setText("MQTT LOG");                                // cell name
+                sub.setText(mqttLogEnabled ? "trace ON" : "trace OFF"); // live state subtitle
                 sub.setTextColor(mqttLogEnabled
                         ? ThemeManager.getColor(MainActivity.this, R.color.telnet_status_connected)
-                        : ThemeManager.getColor(MainActivity.this, R.color.telnet_status_error));
+                        : ThemeManager.getColor(MainActivity.this, R.color.telnet_status_error)); // tint by live state
             } else if (position == SET.SET_Debug.length + 2) { // virtual TV TELNET cell
                 icon.setText("📺");                  // 📺
-                name.setText("TV TELNET");
-                sub.setText(smarttvTelnetOn ? "server ON" : "server OFF");
+                name.setText("TV TELNET");                               // cell name
+                sub.setText(smarttvTelnetOn ? "server ON" : "server OFF"); // live state subtitle
                 sub.setTextColor(smarttvTelnetOn
                         ? ThemeManager.getColor(MainActivity.this, R.color.telnet_status_connected)
-                        : ThemeManager.getColor(MainActivity.this, R.color.telnet_status_error));
+                        : ThemeManager.getColor(MainActivity.this, R.color.telnet_status_error)); // tint by live state
             } else if (position == SET.SET_Debug.length + 3) { // virtual MQTT CRED cell
                 icon.setText("🔑");                  // 🔑
-                name.setText("MQTT CRED");
-                boolean has = MQTT != null && MQTT.hasCredentials();
-                sub.setText(has ? "saved" : "none saved");
+                name.setText("MQTT CRED");                               // cell name
+                boolean has = MQTT != null && MQTT.hasCredentials();    // whether a pair is currently cached
+                sub.setText(has ? "saved" : "none saved");              // live state subtitle
                 sub.setTextColor(has
                         ? ThemeManager.getColor(MainActivity.this, R.color.telnet_status_connected)
-                        : ThemeManager.getColor(MainActivity.this, R.color.telnet_status_error));
+                        : ThemeManager.getColor(MainActivity.this, R.color.telnet_status_error)); // tint by live state
             } else if (position == SET.SET_Debug.length + 4) { // virtual LOG FLAGS cell
                 icon.setText("🪵");                  // 🪵
-                name.setText("LOG FLAGS");
-                int liveCount = Integer.bitCount(debugNormalMask) + Integer.bitCount(debugVerboseMask);
-                sub.setText(liveCount > 0 ? liveCount + " tier(s) on" : "all off");
+                name.setText("LOG FLAGS");                               // cell name
+                int liveCount = Integer.bitCount(debugNormalMask) + Integer.bitCount(debugVerboseMask); // total live tiers across all modules
+                sub.setText(liveCount > 0 ? liveCount + " tier(s) on" : "all off"); // live state subtitle
                 sub.setTextColor(liveCount > 0
                         ? ThemeManager.getColor(MainActivity.this, R.color.telnet_status_connected)
-                        : ThemeManager.getColor(MainActivity.this, R.color.text_muted_grey));
-            } else {
+                        : ThemeManager.getColor(MainActivity.this, R.color.text_muted_grey)); // tint by live state
+            } else {                                                     // a real SET_Debug cell
                 // SET_Debug drives getCount(), so the icon/subtitle tables can
                 // fall short if only one of the three is extended. Degrade to a
                 // blank cell instead of taking the whole dialog down.
-                name.setText(SET.SET_Debug[position]);
-                icon.setText(position < SET.SET_DebugIcon.length ? SET.SET_DebugIcon[position] : "");
-                sub.setText(position < SET.SET_DebugSub.length  ? SET.SET_DebugSub[position]  : "");
+                name.setText(SET.SET_Debug[position]);                   // real debug-category label
+                icon.setText(position < SET.SET_DebugIcon.length ? SET.SET_DebugIcon[position] : ""); // icon, or blank if the table is short
+                sub.setText(position < SET.SET_DebugSub.length  ? SET.SET_DebugSub[position]  : "");  // subtitle, or blank if the table is short
             }
-            return convertView;
+            return convertView;                                        // return the bound cell view
         }
     }
 
@@ -2257,12 +2411,12 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     private static final int[] DEBUG_FLAG_GROUP_COLOR = {
         R.color.dbgflag_group_network, R.color.dbgflag_group_visual,
         R.color.dbgflag_group_sensor, R.color.dbgflag_group_system
-    };
+    };                                                                  // group id -> accent color resource lookup table
     /** Group id -> section header label, same order as DEBUG_FLAG_GROUP_COLOR. */
-    private static final String[] DEBUG_FLAG_GROUP_NAME = { "NETWORK", "VISUAL", "SENSOR", "SYSTEM" };
+    private static final String[] DEBUG_FLAG_GROUP_NAME = { "NETWORK", "VISUAL", "SENSOR", "SYSTEM" }; // group id -> header label lookup table
 
     /** Segment labels/state indices for the LOG FLAGS popup's per-module control - OFF=0 (normal=false,verbose=false), NORMAL=1 (normal=true,verbose=false), VERBOSE=2 (normal=true,verbose=true). Only 3 states are reachable by construction, unlike the old two-independent-checkboxes design which could show "verbose on, normal off". */
-    private static final String[] DEBUG_FLAG_SEGMENT_LABEL = { "off", "norm", "verb" };
+    private static final String[] DEBUG_FLAG_SEGMENT_LABEL = { "off", "norm", "verb" }; // segment index -> display label
 
     /**
      * Builds and shows the "LOG FLAGS" popup: one row per SmartTV
@@ -2279,123 +2433,130 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * reply lands (applyDebugFlags()).
      *
      * Called by: DebugGridAdapter's "LOG FLAGS" cell.
+     *
+     * @returns void — builds and shows the LOG FLAGS popup as a side effect.
      */
-    private void _showDebugFlagsPopup() {
-        int n = SET.SET_DebugFlagModule.length;
-        debugFlagsSegments = new TextView[n][];
+    private void _showDebugFlagsPopup() {                              // builds and shows the LOG FLAGS popup
+        int n = SET.SET_DebugFlagModule.length;                        // total module count
+        debugFlagsSegments = new TextView[n][];                        // one segmented-control array per module
 
-        int padH = (int) (16 * getResources().getDisplayMetrics().density);
-        int padV = (int) (8  * getResources().getDisplayMetrics().density);
-        int rowPadV = (int) (6 * getResources().getDisplayMetrics().density);
+        int padH = (int) (16 * getResources().getDisplayMetrics().density); // horizontal padding, dp-scaled
+        int padV = (int) (8  * getResources().getDisplayMetrics().density); // vertical padding, dp-scaled
+        int rowPadV = (int) (6 * getResources().getDisplayMetrics().density); // per-row vertical padding, dp-scaled
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(padH, padV, padH, padV);
-        float rootCornerRadius = 16 * getResources().getDisplayMetrics().density;
-        android.graphics.drawable.GradientDrawable rootBg = new android.graphics.drawable.GradientDrawable();
-        rootBg.setColor(ThemeManager.getColor(this, R.color.dbgflag_row_bg));
-        rootBg.setCornerRadius(rootCornerRadius);
-        root.setBackground(rootBg);
-        root.setClipToOutline(true);
+        LinearLayout root = new LinearLayout(this);                    // popup body container
+        root.setOrientation(LinearLayout.VERTICAL);                    // stack groups vertically
+        root.setPadding(padH, padV, padH, padV);                       // apply uniform padding
+        float rootCornerRadius = 16 * getResources().getDisplayMetrics().density; // rounded-corner radius, dp-scaled
+        android.graphics.drawable.GradientDrawable rootBg = new android.graphics.drawable.GradientDrawable(); // popup background
+        rootBg.setColor(ThemeManager.getColor(this, R.color.dbgflag_row_bg)); // themed fill
+        rootBg.setCornerRadius(rootCornerRadius);                       // rounded corners
+        root.setBackground(rootBg);                                     // apply the background
+        root.setClipToOutline(true);                                   // clip children to the rounded corners
 
-        TextView title = new TextView(this);
-        title.setText("LOG FLAGS");
-        title.setTextColor(ThemeManager.getColor(this, R.color.text_muted_grey));
-        title.setTextSize(12);
-        title.setPadding(0, 0, 0, padV);
-        root.addView(title);
+        TextView title = new TextView(this);                            // popup title label
+        title.setText("LOG FLAGS");                                     // title text
+        title.setTextColor(ThemeManager.getColor(this, R.color.text_muted_grey)); // themed color
+        title.setTextSize(12);                                          // small title text
+        title.setPadding(0, 0, 0, padV);                                // space below the title
+        root.addView(title);                                            // add the title
 
-        for (int g = 0; g < DEBUG_FLAG_GROUP_NAME.length; g++) {
-            TextView header = new TextView(this);
-            header.setText(DEBUG_FLAG_GROUP_NAME[g]);
-            header.setTextColor(ThemeManager.getColor(this, DEBUG_FLAG_GROUP_COLOR[g]));
-            header.setTextSize(11);
-            header.setTypeface(header.getTypeface(), android.graphics.Typeface.BOLD);
-            header.setPadding(0, padV, 0, (int) (2 * getResources().getDisplayMetrics().density));
-            root.addView(header);
+        for (int g = 0; g < DEBUG_FLAG_GROUP_NAME.length; g++) {        // walk each of the 4 groups
+            TextView header = new TextView(this);                       // group section header label
+            header.setText(DEBUG_FLAG_GROUP_NAME[g]);                   // header text
+            header.setTextColor(ThemeManager.getColor(this, DEBUG_FLAG_GROUP_COLOR[g])); // group-colored header
+            header.setTextSize(11);                                    // small header text
+            header.setTypeface(header.getTypeface(), android.graphics.Typeface.BOLD); // bold header
+            header.setPadding(0, padV, 0, (int) (2 * getResources().getDisplayMetrics().density)); // header padding
+            root.addView(header);                                       // add the header
 
-            int groupColor = ThemeManager.getColor(this, DEBUG_FLAG_GROUP_COLOR[g]);
+            int groupColor = ThemeManager.getColor(this, DEBUG_FLAG_GROUP_COLOR[g]); // resolved group accent color
             int rowTint = android.graphics.Color.argb(28,
                     android.graphics.Color.red(groupColor),
                     android.graphics.Color.green(groupColor),
-                    android.graphics.Color.blue(groupColor));
+                    android.graphics.Color.blue(groupColor));           // faint group-tinted row background
 
-            for (int i = 0; i < n; i++) {
-                if (SET.SET_DebugFlagGroup[i] != g) continue;
-                final int moduleIndex = i;
+            for (int i = 0; i < n; i++) {                                // walk every module
+                if (SET.SET_DebugFlagGroup[i] != g) continue;           // only rows belonging to this group
+                final int moduleIndex = i;                               // captured for the click listener below
 
-                LinearLayout row = new LinearLayout(this);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-                row.setPadding(padH / 2, rowPadV, padH / 2, rowPadV);
-                row.setBackgroundColor(rowTint);
+                LinearLayout row = new LinearLayout(this);              // one module's row container
+                row.setOrientation(LinearLayout.HORIZONTAL);            // label + segmented control side by side
+                row.setGravity(android.view.Gravity.CENTER_VERTICAL);   // vertically center the row's children
+                row.setPadding(padH / 2, rowPadV, padH / 2, rowPadV);   // row padding
+                row.setBackgroundColor(rowTint);                        // faint group-tinted background
                 LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                rowLp.topMargin = (int) (2 * getResources().getDisplayMetrics().density);
-                row.setLayoutParams(rowLp);
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT); // row layout params
+                rowLp.topMargin = (int) (2 * getResources().getDisplayMetrics().density); // small gap above each row
+                row.setLayoutParams(rowLp);                              // apply the layout params
 
-                TextView label = new TextView(this);
-                label.setText(SET.SET_DebugFlagModule[i]);
-                label.setTextColor(ThemeManager.getColor(this, R.color.text_default));
-                label.setTextSize(13);
+                TextView label = new TextView(this);                    // module name label
+                label.setText(SET.SET_DebugFlagModule[i]);              // module name text
+                label.setTextColor(ThemeManager.getColor(this, R.color.text_default)); // themed text color
+                label.setTextSize(13);                                  // label text size
                 LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(
-                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-                row.addView(label, labelLp);
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f); // expand to fill remaining row width
+                row.addView(label, labelLp);                            // add the label
 
-                final TextView[] segs = _buildSegmentedControl(groupColor);
-                for (int s = 0; s < segs.length; s++) {
-                    final int state = s;
-                    segs[s].setOnClickListener(v -> {
-                        boolean normal  = state >= 1;
-                        boolean verbose = state >= 2;
+                final TextView[] segs = _buildSegmentedControl(groupColor); // build the {off,norm,verb} tap targets
+                for (int s = 0; s < segs.length; s++) {                  // wire each segment's tap handler
+                    final int state = s;                                  // captured segment state for the listener
+                    segs[s].setOnClickListener(v -> {                    // tap handler for this segment
+                        boolean normal  = state >= 1;                     // normal tier on for state 1 and 2
+                        boolean verbose = state >= 2;                     // verbose tier on for state 2 only
                         _renderSegmentState(segs, state, groupColor);   // optimistic - confirmed/corrected by the next TELEM_DEBUG_FLAGS reply
-                        DATAs.sendDebugFlags(moduleIndex, normal, verbose);
+                        DATAs.sendDebugFlags(moduleIndex, normal, verbose); // send the new tier to the board
                     });
-                    row.addView(segs[s]);
+                    row.addView(segs[s]);                                 // add this segment to the row
                 }
                 int initialState = ((debugVerboseMask >> moduleIndex) & 1) != 0 ? 2
-                        : (((debugNormalMask >> moduleIndex) & 1) != 0 ? 1 : 0);
-                _renderSegmentState(segs, initialState, groupColor);
-                debugFlagsSegments[moduleIndex] = segs;
+                        : (((debugNormalMask >> moduleIndex) & 1) != 0 ? 1 : 0); // derive the starting state from the cached masks
+                _renderSegmentState(segs, initialState, groupColor);    // paint the initial state
+                debugFlagsSegments[moduleIndex] = segs;                 // remember this row's segments for live refresh
 
-                root.addView(row);
+                root.addView(row);                                       // add the completed row
             }
         }
 
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(root);
+        ScrollView scroll = new ScrollView(this);                       // scrollable wrapper for the (potentially long) list
+        scroll.addView(root);                                           // wrap the root content
 
-        AlertDialog.Builder builder = new AlertDialog.Builder(this);
-        builder.setView(scroll);
-        AlertDialog alert = builder.create();
-        alert.setCanceledOnTouchOutside(true);
-        alert.setOnDismissListener(d -> debugFlagsSegments = null);
-        alert.show();
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);   // dialog builder
+        builder.setView(scroll);                                        // attach the scrollable content
+        AlertDialog alert = builder.create();                           // build the dialog
+        alert.setCanceledOnTouchOutside(true);                          // allow dismissing by tapping outside
+        alert.setOnDismissListener(d -> debugFlagsSegments = null);    // drop the live-refresh refs once closed
+        alert.show();                                                   // display the dialog
 
-        int w = (int) (getResources().getDisplayMetrics().widthPixels * 0.86);
-        alert.getWindow().setLayout(w, android.view.WindowManager.LayoutParams.WRAP_CONTENT);
-        alert.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+        int w = (int) (getResources().getDisplayMetrics().widthPixels * 0.86); // 86% of screen width
+        alert.getWindow().setLayout(w, android.view.WindowManager.LayoutParams.WRAP_CONTENT); // size the dialog window
+        alert.getWindow().setBackgroundDrawableResource(android.R.color.transparent); // transparent window chrome
 
-        DATAs.sendDebugFlagsQuery();
+        DATAs.sendDebugFlagsQuery();                                    // request the board's current live masks
     }
 
-    /** One module row's {off, norm, verb} tap targets, styling applied by _renderSegmentState(). */
-    private TextView[] _buildSegmentedControl(int groupColor) {
-        int padH = (int) (10 * getResources().getDisplayMetrics().density);
-        int padV = (int) (4  * getResources().getDisplayMetrics().density);
-        TextView[] segs = new TextView[DEBUG_FLAG_SEGMENT_LABEL.length];
-        for (int s = 0; s < segs.length; s++) {
-            TextView t = new TextView(this);
-            t.setText(DEBUG_FLAG_SEGMENT_LABEL[s]);
-            t.setTextSize(10);
-            t.setPadding(padH, padV, padH, padV);
+    /**
+     * Builds one module row's {off, norm, verb} tap targets, styling applied by _renderSegmentState().
+     *
+     * @param groupColor Accent color for this module's group.
+     * @returns TextView[] of the three segment tap targets.
+     */
+    private TextView[] _buildSegmentedControl(int groupColor) {        // builds the {off,norm,verb} tap targets for one row
+        int padH = (int) (10 * getResources().getDisplayMetrics().density); // horizontal segment padding
+        int padV = (int) (4  * getResources().getDisplayMetrics().density); // vertical segment padding
+        TextView[] segs = new TextView[DEBUG_FLAG_SEGMENT_LABEL.length]; // one TextView per segment
+        for (int s = 0; s < segs.length; s++) {                          // build each segment
+            TextView t = new TextView(this);                             // this segment's tap target
+            t.setText(DEBUG_FLAG_SEGMENT_LABEL[s]);                      // segment label text
+            t.setTextSize(10);                                          // small segment text
+            t.setPadding(padH, padV, padH, padV);                       // segment padding
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            if (s > 0) lp.leftMargin = (int) (2 * getResources().getDisplayMetrics().density);
-            t.setLayoutParams(lp);
-            segs[s] = t;
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT); // wrap-content sizing
+            if (s > 0) lp.leftMargin = (int) (2 * getResources().getDisplayMetrics().density); // small gap between segments
+            t.setLayoutParams(lp);                                       // apply the layout params
+            segs[s] = t;                                                 // store this segment
         }
-        return segs;
+        return segs;                                                    // return the three tap targets
     }
 
     /**
@@ -2403,29 +2564,34 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * fill), 1=normal (group color at low alpha, group-colored text),
      * 2=verbose (group color at higher alpha, near-white text) - a visible
      * intensity ramp instead of an arbitrary color per state.
+     *
+     * @param segs       The three segment TextViews for one row.
+     * @param state      Active state, 0=off, 1=normal, 2=verbose.
+     * @param groupColor Accent color for this module's group.
+     * @returns void — repaints the segmented control as a side effect.
      */
-    private void _renderSegmentState(TextView[] segs, int state, int groupColor) {
-        int radius = (int) (5 * getResources().getDisplayMetrics().density);
-        int mutedText = ThemeManager.getColor(this, R.color.text_muted_grey);
-        for (int s = 0; s < segs.length; s++) {
-            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-            bg.setCornerRadius(radius);
-            if (s != state) {
-                bg.setColor(android.graphics.Color.TRANSPARENT);
-                segs[s].setTextColor(mutedText);
-            } else if (state == 0) {
-                bg.setColor(0xFF33312C);
-                segs[s].setTextColor(mutedText);
-            } else if (state == 1) {
+    private void _renderSegmentState(TextView[] segs, int state, int groupColor) { // repaints a row's segmented control for one state
+        int radius = (int) (5 * getResources().getDisplayMetrics().density); // segment corner radius
+        int mutedText = ThemeManager.getColor(this, R.color.text_muted_grey); // muted text color for inactive segments
+        for (int s = 0; s < segs.length; s++) {                          // walk all three segments
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(); // this segment's background
+            bg.setCornerRadius(radius);                                  // rounded corners
+            if (s != state) {                                            // not the active segment
+                bg.setColor(android.graphics.Color.TRANSPARENT);         // no fill
+                segs[s].setTextColor(mutedText);                         // muted text
+            } else if (state == 0) {                                     // active segment, OFF state
+                bg.setColor(0xFF33312C);                                 // neutral dark grey fill
+                segs[s].setTextColor(mutedText);                         // muted text
+            } else if (state == 1) {                                     // active segment, NORMAL state
                 bg.setColor(android.graphics.Color.argb(70,
-                        android.graphics.Color.red(groupColor), android.graphics.Color.green(groupColor), android.graphics.Color.blue(groupColor)));
-                segs[s].setTextColor(groupColor);
-            } else {
+                        android.graphics.Color.red(groupColor), android.graphics.Color.green(groupColor), android.graphics.Color.blue(groupColor))); // low-alpha group color fill
+                segs[s].setTextColor(groupColor);                        // group-colored text
+            } else {                                                     // active segment, VERBOSE state
                 bg.setColor(android.graphics.Color.argb(190,
-                        android.graphics.Color.red(groupColor), android.graphics.Color.green(groupColor), android.graphics.Color.blue(groupColor)));
-                segs[s].setTextColor(0xFFF2F2EE);
+                        android.graphics.Color.red(groupColor), android.graphics.Color.green(groupColor), android.graphics.Color.blue(groupColor))); // high-alpha group color fill
+                segs[s].setTextColor(0xFFF2F2EE);                        // near-white text for maximum contrast
             }
-            segs[s].setBackground(bg);
+            segs[s].setBackground(bg);                                  // apply this segment's background
         }
     }
 
@@ -2436,16 +2602,20 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * open, live-refreshes each row's highlighted segment to match.
      *
      * Called by: DataReceive._recvDebugFlags() (TELEM_DEBUG_FLAGS).
+     *
+     * @param normalMask  Bitmask of modules with the normal tier on.
+     * @param verboseMask Bitmask of modules with the verbose tier on.
+     * @returns void — caches the masks and live-refreshes the popup as a side effect.
      */
-    public void applyDebugFlags(int normalMask, int verboseMask) {
-        debugNormalMask = normalMask;
-        debugVerboseMask = verboseMask;
-        if (debugFlagsSegments == null) return;
-        for (int i = 0; i < debugFlagsSegments.length; i++) {
-            if (debugFlagsSegments[i] == null) continue;
-            int state = ((verboseMask >> i) & 1) != 0 ? 2 : (((normalMask >> i) & 1) != 0 ? 1 : 0);
-            int groupColor = ThemeManager.getColor(this, DEBUG_FLAG_GROUP_COLOR[SET.SET_DebugFlagGroup[i]]);
-            _renderSegmentState(debugFlagsSegments[i], state, groupColor);
+    public void applyDebugFlags(int normalMask, int verboseMask) {     // applies a fresh debug-flags reply from the board
+        debugNormalMask = normalMask;                                   // cache the normal-tier mask
+        debugVerboseMask = verboseMask;                                 // cache the verbose-tier mask
+        if (debugFlagsSegments == null) return;                        // popup isn't open - nothing to live-refresh
+        for (int i = 0; i < debugFlagsSegments.length; i++) {           // walk every module row
+            if (debugFlagsSegments[i] == null) continue;                // this module's row wasn't built (shouldn't happen)
+            int state = ((verboseMask >> i) & 1) != 0 ? 2 : (((normalMask >> i) & 1) != 0 ? 1 : 0); // derive this module's state
+            int groupColor = ThemeManager.getColor(this, DEBUG_FLAG_GROUP_COLOR[SET.SET_DebugFlagGroup[i]]); // this module's group accent color
+            _renderSegmentState(debugFlagsSegments[i], state, groupColor); // repaint the row to match
         }
     }
 
@@ -2464,14 +2634,15 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      *                 {#R} red  {#G} green  {#B} blue  {#Y} yellow
      *                 {#C} cyan {#M} magenta {#O} orange {#W} white
      *                 {##} ends the colour span
+     * @returns void — appends the formatted line to the console as a side effect.
      */
-    public void _Console(boolean rcv, String tag, String message) {
+    public void _Console(boolean rcv, String tag, String message) {    // appends a formatted line to the app-side console
         // The arrows carried the direction but named no module, which left the
         // source column saying nothing useful. Label the two app-side channels
         // instead - [APP] for anything the device reported back, [CMD] for what
         // we sent - and keep the old green/white tint to show the direction.
-        String label = rcv ? "{#G}[APP]{##}" : "{#W}[CMD]{##}";
-        _TermAppend(ConsoleAdapter.LVL_LOCAL, ConsoleAdapter.SRC_LOCAL, label, message);
+        String label = rcv ? "{#G}[APP]{##}" : "{#W}[CMD]{##}";        // direction label, green for received, white for sent
+        _TermAppend(ConsoleAdapter.LVL_LOCAL, ConsoleAdapter.SRC_LOCAL, label, message); // append the formatted line
     }
 
     /**
@@ -2485,22 +2656,27 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * @param source APP_LogSource id, 0..15.
      * @param seq    Rolling packet seq, 0..255.
      * @param text   Message body; [tokens] render as value chips.
+     * @returns void — appends the log line (and any gap warning) as a side effect.
      */
-    public void _ConsoleLog(int level, int source, int seq, String text) {
-        if (lastLogSeq >= 0) {
-            int lost = ((seq - lastLogSeq) & 0xFF) - 1;
-            if (lost > 0) {
+    public void _ConsoleLog(int level, int source, int seq, String text) { // appends one framed log line from the Arduino
+        if (lastLogSeq >= 0) {                                          // we have a previous seq to compare against
+            int lost = ((seq - lastLogSeq) & 0xFF) - 1;                 // number of packets missing between the two seqs
+            if (lost > 0) {                                              // a gap was detected
                 _TermAppend(ConsoleAdapter.LVL_WRN, ConsoleAdapter.SRC_LOCAL, null,
-                        "\u2500\u2500 [" + lost + "] lines lost \u2500\u2500");
+                        "── [" + lost + "] lines lost ──"); // print a gap-warning line
             }
         }
-        lastLogSeq = seq;
-        _TermAppend(level, source, null, text);
+        lastLogSeq = seq;                                                // remember this seq for the next comparison
+        _TermAppend(level, source, null, text);                         // append the actual log line
     }
 
-    /** Forget the seq run - the next packet won't be reported as a gap. */
-    public void _ConsoleResetSeq() {
-        lastLogSeq = -1;
+    /**
+     * Forget the seq run - the next packet won't be reported as a gap.
+     *
+     * @returns void — resets the seq-loss tracker as a side effect.
+     */
+    public void _ConsoleResetSeq() {                                   // resets the seq-loss tracker
+        lastLogSeq = -1;                                                 // forget the last-seen seq
     }
 
     /**
@@ -2516,17 +2692,25 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * anything, so the old recompute kept reporting "still at the bottom"
      * and snapped the view back under the user's finger on every single
      * line, making scroll-up feel completely blocked.
+     *
+     * @param level   APP_LogLevel for this line.
+     * @param source  APP_LogSource id for this line.
+     * @param tag     Optional colored prefix, or null.
+     * @param message Message body.
+     * @returns void — appends the line and conditionally auto-scrolls as a side effect.
      */
-    private void _TermAppend(int level, int source, String tag, String message) {
-        int pos = consoleAdapter.appendLog(level, source, tag, message);
-        if (pos >= 0 && !termUserScrolledAway) RV_Console.scrollToPosition(pos);
+    private void _TermAppend(int level, int source, String tag, String message) { // single append + autoscroll path for every Term line
+        int pos = consoleAdapter.appendLog(level, source, tag, message); // append the line, get its new position
+        if (pos >= 0 && !termUserScrolledAway) RV_Console.scrollToPosition(pos); // auto-scroll only if the user hasn't taken control
     }
 
     /**
      * Clear all lines from the debug console.
+     *
+     * @returns void — clears the console as a side effect.
      */
-    public void _Console_Clear() {
-        consoleAdapter.clear();
+    public void _Console_Clear() {                                    // clears every line from the debug console
+        consoleAdapter.clear();                                         // drop all stored lines
         lastLogSeq = -1;   // fresh run - don't report the next packet as a gap
     }
 
@@ -2535,86 +2719,89 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     /* ====================================================== */
 
     /**
-     * Show a custom animated toast overlay in the app.
-     * Slides in from the top, pulses for 2 s, then fades out.
-     * If a toast is already showing, it is cancelled first.
-     *
-     * @param msg  Message to display.
-     */
-    /**
      * Re-tints this activity's own theme-aware chrome (ConnectInfo label,
      * debug DBG/CLR buttons) and cascades into LEDManager for
      * the LEDS screen - AVLoading/Toast colors are resolved fresh each
      * time they're shown, so they don't need an explicit re-apply here.
      * Called once at startup and again by SettingsManager.applyTheme().
+     *
+     * @returns void — re-tints Main's own chrome and cascades into LED as a side effect.
      */
-    public void applyThemeColors() {
-        int textColor = ThemeManager.getColor(this, R.color.text_default);
-        if (TEXT_ConnectInfo  != null) TEXT_ConnectInfo.setTextColor(textColor);
-        if (BTN_Debug         != null) BTN_Debug.setTextColor(textColor);
-        if (BTN_ClearConsole  != null) BTN_ClearConsole.setTextColor(textColor);
+    public void applyThemeColors() {                                   // re-tints Main's theme-aware chrome and cascades to LED
+        int textColor = ThemeManager.getColor(this, R.color.text_default); // resolved default text color
+        if (TEXT_ConnectInfo  != null) TEXT_ConnectInfo.setTextColor(textColor); // theme the connection label
+        if (BTN_Debug         != null) BTN_Debug.setTextColor(textColor); // theme the debug button
+        if (BTN_ClearConsole  != null) BTN_ClearConsole.setTextColor(textColor); // theme the clear-console button
 
-        ThemeManager.tintFrameStroke(this, BTN_Debug,        R.color.stroke_line_color);
-        ThemeManager.tintFrameStroke(this, BTN_ClearConsole, R.color.stroke_line_color);
-        ThemeManager.tintFrameStroke(this, TEXT_ConnectInfo, R.color.stroke_line_color);
+        ThemeManager.tintFrameStroke(this, BTN_Debug,        R.color.stroke_line_color); // theme the debug button's outline
+        ThemeManager.tintFrameStroke(this, BTN_ClearConsole, R.color.stroke_line_color); // theme the clear-console button's outline
+        ThemeManager.tintFrameStroke(this, TEXT_ConnectInfo, R.color.stroke_line_color); // theme the connection label's outline
 
-        _updatePageButtonStates(navPageIndex);
+        _updatePageButtonStates(navPageIndex);                          // repaint the footer nav buttons with the new theme
 
         // Only re-tint the border/text - the fill keeps drifting undisturbed.
-        if (dualColorBtnBg != null) {
-            float dp = getResources().getDisplayMetrics().density;
-            dualColorBtnBg.setStroke(1.5f * dp, ThemeManager.getColor(this, R.color.skbar_settings_title));
+        if (dualColorBtnBg != null) {                                   // dual-color button background exists
+            float dp = getResources().getDisplayMetrics().density;      // dp-to-px scale factor
+            dualColorBtnBg.setStroke(1.5f * dp, ThemeManager.getColor(this, R.color.skbar_settings_title)); // re-theme its border only
         }
-        if (BTN_DualColorOpen != null) {
-            BTN_DualColorOpen.setTextColor(ThemeManager.getColor(this, R.color.wheel_label_text));
+        if (BTN_DualColorOpen != null) {                                // dual-color button exists
+            BTN_DualColorOpen.setTextColor(ThemeManager.getColor(this, R.color.wheel_label_text)); // re-theme its text
         }
 
-        if (LED != null) LED.applyThemeColors();
+        if (LED != null) LED.applyThemeColors();                       // cascade the theme change into LEDManager
     }
 
-    public void _Toast(String msg) {
-        if (ToastVisible) {
-            LAY_TOAST.setVisibility(View.GONE);
-            ToastHandler.removeCallbacksAndMessages(null);
+    /**
+     * Show a custom animated toast overlay in the app.
+     * Slides in from the top, pulses for 2 s, then fades out.
+     * If a toast is already showing, it is cancelled first.
+     *
+     * @param msg  Message to display.
+     * @returns void — shows the animated toast overlay as a side effect.
+     */
+    public void _Toast(String msg) {                                  // shows the custom animated toast overlay
+        if (ToastVisible) {                                             // a toast is already showing
+            LAY_TOAST.setVisibility(View.GONE);                          // hide it immediately
+            ToastHandler.removeCallbacksAndMessages(null);              // cancel its pending auto-hide
         }
-        ToastVisible = true;
-        TEXT_ToastView.setText(msg);
-        LAY_TOAST.setVisibility(View.VISIBLE);
+        ToastVisible = true;                                            // mark a toast as now showing
+        TEXT_ToastView.setText(msg);                                    // set the new message text
+        LAY_TOAST.setVisibility(View.VISIBLE);                          // show the toast overlay
 
-        TEXT_ToastView.setTextColor(ThemeManager.getColor(this, R.color.toast_text_color));
-        TEXT_ToastView.setTypeface(null, Typeface.BOLD);
-        TEXT_ToastView.setShadowLayer(2, 1, 1, ThemeManager.getColor(this, R.color.toast_shadow_color));
+        TEXT_ToastView.setTextColor(ThemeManager.getColor(this, R.color.toast_text_color)); // themed text color
+        TEXT_ToastView.setTypeface(null, Typeface.BOLD);                // bold text
+        TEXT_ToastView.setShadowLayer(2, 1, 1, ThemeManager.getColor(this, R.color.toast_shadow_color)); // drop shadow for legibility
 
         // Slide in from top
         ObjectAnimator slideIn = ObjectAnimator.ofFloat(
-                TEXT_ToastView, "translationY", -500f, 0f);
-        slideIn.setDuration(1000);
-        slideIn.start();
+                TEXT_ToastView, "translationY", -500f, 0f);             // slide-in animation, off-screen to resting position
+        slideIn.setDuration(1000);                                      // 1s slide-in
+        slideIn.start();                                                 // start it
 
         // Start pulse after slide completes
-        slideIn.addListener(new AnimatorListenerAdapter() {
+        slideIn.addListener(new AnimatorListenerAdapter() {             // chain the pulse once the slide-in finishes
             @Override
-            public void onAnimationEnd(Animator animation) {
+            public void onAnimationEnd(Animator animation) {            // slide-in complete
                 ObjectAnimator pulse = ObjectAnimator.ofFloat(
-                        TEXT_ToastView, "alpha", 1f, 0.5f, 1f);
-                pulse.setDuration(1000);
-                pulse.setRepeatCount(ValueAnimator.INFINITE);
-                pulse.setRepeatMode(ValueAnimator.REVERSE);
-                pulse.start();
+                        TEXT_ToastView, "alpha", 1f, 0.5f, 1f);          // alpha pulse animation
+                pulse.setDuration(1000);                                 // 1s per pulse cycle
+                pulse.setRepeatCount(ValueAnimator.INFINITE);           // pulse forever until the toast hides
+                pulse.setRepeatMode(ValueAnimator.REVERSE);             // ping-pong between full and half alpha
+                pulse.start();                                           // start pulsing
             }
         });
 
         // Fade out after 2 s
-        AlphaAnimation fadeOut = new AlphaAnimation(1f, 0f);
-        fadeOut.setDuration(500);
-        fadeOut.setStartOffset(2000);
-        TEXT_ToastView.startAnimation(fadeOut);
+        AlphaAnimation fadeOut = new AlphaAnimation(1f, 0f);            // fade-out animation
+        fadeOut.setDuration(500);                                       // 0.5s fade
+        fadeOut.setStartOffset(2000);                                   // start 2s after the toast appears
+        TEXT_ToastView.startAnimation(fadeOut);                         // apply the fade-out
 
         // Hide layout after 2.5 s
-        ToastHandler.postDelayed(() -> {
-            LAY_TOAST.setVisibility(View.GONE);
-            ToastVisible = false;
-        }, 2500);
+        ToastHandler.postDelayed(() -> {                                // fully hide + reset state after the fade completes
+            LAY_TOAST.setVisibility(View.GONE);                          // hide the overlay
+            ToastVisible = false;                                        // mark as no longer showing
+        }, 2500);                                                       // matches the fade's start offset + duration
     }
 
     /* ====================================================== */
@@ -2629,23 +2816,24 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * show=false: Turns the spinner cyan and hides it immediately.
      *
      * @param show  true = show loading, false = hide loading.
+     * @returns void — shows/hides the loading spinner as a side effect.
      */
-    public void _LoadingBar(boolean show) {
-        AVLoading_Handler.removeCallbacksAndMessages(null);
-        if (show) {
-            AVLoading.setIndicatorColor(ThemeManager.getColor(this, R.color.loading_active));
-            AVLoading.smoothToShow();
+    public void _LoadingBar(boolean show) {                           // shows or hides the animated loading spinner
+        AVLoading_Handler.removeCallbacksAndMessages(null);            // cancel any pending auto-hide timeout
+        if (show) {                                                     // showing the spinner
+            AVLoading.setIndicatorColor(ThemeManager.getColor(this, R.color.loading_active)); // themed active color
+            AVLoading.smoothToShow();                                   // animate it into view
             // Auto-hide with red colour after 10 s (indicates timeout)
-            AVLoading_Handler.postDelayed(() -> {
-                if (AVLoading.isShown()) {
-                    AVLoading.setIndicatorColor(ContextCompat.getColor(this, R.color.loading_timeout));
-                    AVLoading.smoothToHide();
+            AVLoading_Handler.postDelayed(() -> {                       // schedule the timeout auto-hide
+                if (AVLoading.isShown()) {                               // still showing after 10s - treat as a timeout
+                    AVLoading.setIndicatorColor(ContextCompat.getColor(this, R.color.loading_timeout)); // switch to the timeout color
+                    AVLoading.smoothToHide();                            // animate it away
                 }
-            }, 10000);
-        } else {
-            if (AVLoading.isShown()) {
-                AVLoading.setIndicatorColor(ThemeManager.getColor(this, R.color.loading_idle));
-                AVLoading.smoothToHide();
+            }, 10000);                                                  // 10s timeout window
+        } else {                                                         // hiding the spinner
+            if (AVLoading.isShown()) {                                   // only act if it's actually visible
+                AVLoading.setIndicatorColor(ThemeManager.getColor(this, R.color.loading_idle)); // themed idle color
+                AVLoading.smoothToHide();                                // animate it away
             }
         }
     }
@@ -2656,12 +2844,13 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * than a plain success. Called from DATAs.ackResolve().
      *
      * @param color  Resolved color, see DataSend._colorForResult().
+     * @returns void — hides the spinner tinted by the result as a side effect.
      */
-    public void _LoadingBarResult(int color) {
-        AVLoading_Handler.removeCallbacksAndMessages(null);
-        if (AVLoading.isShown()) {
-            AVLoading.setIndicatorColor(color);
-            AVLoading.smoothToHide();
+    public void _LoadingBarResult(int color) {                        // hides the spinner tinted by a specific ACK result
+        AVLoading_Handler.removeCallbacksAndMessages(null);            // cancel any pending auto-hide timeout
+        if (AVLoading.isShown()) {                                      // only act if it's actually visible
+            AVLoading.setIndicatorColor(color);                         // apply the result-specific tint
+            AVLoading.smoothToHide();                                   // animate it away
         }
     }
 
@@ -2671,18 +2860,25 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * this it only ever self-clears via _LoadingBar()'s 10 s safety timeout,
      * even though the app is already live well before that. One-shot -
      * later calls are no-ops so it never fights the per-command spinner.
+     *
+     * @returns void — intentionally a no-op (see body comment).
      */
-    public void _CancelTransportFallback() {
+    public void _CancelTransportFallback() {                          // intentionally a no-op, kept for the existing DATAr call site
         // No-op: the transport supervisor is now persistent (it self-selects
         // local/cloud and reschedules), so a first confirmation must NOT cancel
         // it — that would disable later failover/recovery. Kept for the existing
         // DATAr call site. Supervision is torn down only in onPause()/onDestroy().
     }
 
-    public void _ClearBootLoading() {
-        if (bootLoadingCleared) return;
-        bootLoadingCleared = true;
-        _LoadingBar(false);
+    /**
+     * Dismisses the boot-time "connecting..." spinner exactly once.
+     *
+     * @returns void — hides the loading bar the first time it's called as a side effect.
+     */
+    public void _ClearBootLoading() {                                 // dismisses the boot spinner exactly once
+        if (bootLoadingCleared) return;                                 // already cleared
+        bootLoadingCleared = true;                                      // mark as cleared, so later calls are no-ops
+        _LoadingBar(false);                                             // hide the spinner
     }
 
     /* ====================================================== */
@@ -2695,14 +2891,15 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      *
      * @param button    View to animate. Must not be null.
      * @param duration  Animation duration in milliseconds.
+     * @returns void — plays the shake animation as a side effect.
      */
-    public void _ShakeButton(View button, int duration) {
+    public void _ShakeButton(View button, int duration) {              // plays a left-right shake animation for tactile confirmation
         // Takes View rather than Button: the animation is pure translationX,
         // and the footer BG / TEST controls are held as TextView references.
         ObjectAnimator shake = ObjectAnimator.ofFloat(
-                button, "translationX", 0f, 10f, -10f, 10f, -10f, 0f);
-        shake.setDuration(duration);
-        shake.start();
+                button, "translationX", 0f, 10f, -10f, 10f, -10f, 0f);  // left-right shake keyframes
+        shake.setDuration(duration);                                    // apply the requested duration
+        shake.start();                                                  // play it
     }
 
     /* ====================================================== */
@@ -2724,12 +2921,13 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * Idempotent - returns immediately if already running.
      *
      * @param textView  The TextView to animate (typically TEXT_ConnectInfo).
+     * @returns void — starts the neon-flicker animation as a side effect.
      */
-    public void _NeonFlickerON(TextView textView) {
-        if (ConnectNeonAnimator != null && ConnectNeonAnimator.isRunning()) return;
+    public void _NeonFlickerON(TextView textView) {                    // starts the neon-flicker effect on a label
+        if (ConnectNeonAnimator != null && ConnectNeonAnimator.isRunning()) return; // already running - idempotent
 
-        int glow = ContextCompat.getColor(this, R.color.text_glow_shadow);
-        textView.setShadowLayer(10f, 0f, 0f, glow);
+        int glow = ContextCompat.getColor(this, R.color.text_glow_shadow); // glow shadow color
+        textView.setShadowLayer(10f, 0f, 0f, glow);                    // apply the constant soft glow
 
         // Irregular flicker beats (three quick dips near the start of each
         // ~3.2s loop, then a long steady stretch) - keyframe fractions, not
@@ -2745,12 +2943,12 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                 Keyframe.ofFloat(0.09f, 1f),
                 Keyframe.ofFloat(0.10f, 0.4f),
                 Keyframe.ofFloat(0.11f, 1f),
-                Keyframe.ofFloat(1f,    1f));
+                Keyframe.ofFloat(1f,    1f));                          // irregular flicker keyframe sequence
 
-        ConnectNeonAnimator = ObjectAnimator.ofPropertyValuesHolder(textView, pvh);
-        ConnectNeonAnimator.setDuration(3200);
-        ConnectNeonAnimator.setRepeatCount(ValueAnimator.INFINITE);
-        ConnectNeonAnimator.start();
+        ConnectNeonAnimator = ObjectAnimator.ofPropertyValuesHolder(textView, pvh); // build the flicker animator
+        ConnectNeonAnimator.setDuration(3200);                          // one full flicker loop's duration
+        ConnectNeonAnimator.setRepeatCount(ValueAnimator.INFINITE);    // loop forever
+        ConnectNeonAnimator.start();                                    // start it
     }
 
     /**
@@ -2758,13 +2956,14 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * fully-opaque, un-glowed state.
      *
      * @param textView  The TextView to reset (typically TEXT_ConnectInfo).
+     * @returns void — stops the neon-flicker animation and resets the label as a side effect.
      */
-    public void _NeonFlickerOFF(TextView textView) {
-        if (ConnectNeonAnimator != null && ConnectNeonAnimator.isRunning()) {
-            ConnectNeonAnimator.cancel();
+    public void _NeonFlickerOFF(TextView textView) {                   // stops the neon-flicker effect and resets the label
+        if (ConnectNeonAnimator != null && ConnectNeonAnimator.isRunning()) { // only cancel if actually running
+            ConnectNeonAnimator.cancel();                               // stop the animator
         }
-        textView.setAlpha(1f);
-        textView.setShadowLayer(0f, 0f, 0f, 0);
+        textView.setAlpha(1f);                                          // restore full opacity
+        textView.setShadowLayer(0f, 0f, 0f, 0);                        // remove the glow
     }
 
     /**
@@ -2773,45 +2972,49 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * whatever the current status text measures (the track's width already
      * follows _connectinfo via ConstraintLayout - see activity_main.xml).
      * Idempotent - returns immediately if already running.
+     *
+     * @returns void — starts the scanline animation as a side effect.
      */
-    public void _ScanlineON() {
-        if (LAY_ConnectScanline == null || VIEW_ConnectScanlineFill == null) return;
-        if (ConnectScanlineAnimator != null && ConnectScanlineAnimator.isRunning()) return;
+    public void _ScanlineON() {                                        // starts the sliding scanline effect
+        if (LAY_ConnectScanline == null || VIEW_ConnectScanlineFill == null) return; // views not bound yet
+        if (ConnectScanlineAnimator != null && ConnectScanlineAnimator.isRunning()) return; // already running - idempotent
 
-        LAY_ConnectScanline.setVisibility(View.VISIBLE);
+        LAY_ConnectScanline.setVisibility(View.VISIBLE);               // show the scanline track
 
         // Wait one layout pass so LAY_ConnectScanline has picked up
         // _connectinfo's just-changed width before we measure it.
-        LAY_ConnectScanline.post(() -> {
-            int trackWidth = LAY_ConnectScanline.getWidth();
+        LAY_ConnectScanline.post(() -> {                                // defer until after the next layout pass
+            int trackWidth = LAY_ConnectScanline.getWidth();            // measure the track's current width
             if (trackWidth <= 0) return;   // not laid out yet - next status change will retry
 
-            int fillWidth = Math.max((int) (trackWidth * 0.4f), 1);
-            ViewGroup.LayoutParams lp = VIEW_ConnectScanlineFill.getLayoutParams();
-            lp.width = fillWidth;
-            VIEW_ConnectScanlineFill.setLayoutParams(lp);
+            int fillWidth = Math.max((int) (trackWidth * 0.4f), 1);    // fill bar is 40% of the track, at least 1px
+            ViewGroup.LayoutParams lp = VIEW_ConnectScanlineFill.getLayoutParams(); // current fill-bar layout params
+            lp.width = fillWidth;                                       // set the computed fill width
+            VIEW_ConnectScanlineFill.setLayoutParams(lp);               // apply the updated params
 
-            float range = trackWidth - fillWidth;
-            ConnectScanlineAnimator = ValueAnimator.ofFloat(0f, range);
-            ConnectScanlineAnimator.setDuration(1400);
-            ConnectScanlineAnimator.setRepeatCount(ValueAnimator.INFINITE);
-            ConnectScanlineAnimator.setRepeatMode(ValueAnimator.REVERSE);
-            ConnectScanlineAnimator.setInterpolator(new AccelerateDecelerateInterpolator());
+            float range = trackWidth - fillWidth;                      // total distance the bar can slide
+            ConnectScanlineAnimator = ValueAnimator.ofFloat(0f, range); // slide-distance animator
+            ConnectScanlineAnimator.setDuration(1400);                  // one slide leg's duration
+            ConnectScanlineAnimator.setRepeatCount(ValueAnimator.INFINITE); // loop forever
+            ConnectScanlineAnimator.setRepeatMode(ValueAnimator.REVERSE); // ping-pong back and forth
+            ConnectScanlineAnimator.setInterpolator(new AccelerateDecelerateInterpolator()); // smooth ease-in/ease-out
             ConnectScanlineAnimator.addUpdateListener(a ->
-                    VIEW_ConnectScanlineFill.setTranslationX((float) a.getAnimatedValue()));
-            ConnectScanlineAnimator.start();
+                    VIEW_ConnectScanlineFill.setTranslationX((float) a.getAnimatedValue())); // apply the slide offset each frame
+            ConnectScanlineAnimator.start();                            // start the animation
         });
     }
 
     /**
      * Stop the scanline effect and hide the track entirely.
+     *
+     * @returns void — stops the scanline animation and hides the track as a side effect.
      */
-    public void _ScanlineOFF() {
-        if (ConnectScanlineAnimator != null && ConnectScanlineAnimator.isRunning()) {
-            ConnectScanlineAnimator.cancel();
+    public void _ScanlineOFF() {                                       // stops the scanline effect and hides the track
+        if (ConnectScanlineAnimator != null && ConnectScanlineAnimator.isRunning()) { // only cancel if actually running
+            ConnectScanlineAnimator.cancel();                           // stop the animator
         }
-        if (LAY_ConnectScanline != null) LAY_ConnectScanline.setVisibility(View.GONE);
-        if (VIEW_ConnectScanlineFill != null) VIEW_ConnectScanlineFill.setTranslationX(0f);
+        if (LAY_ConnectScanline != null) LAY_ConnectScanline.setVisibility(View.GONE); // hide the track
+        if (VIEW_ConnectScanlineFill != null) VIEW_ConnectScanlineFill.setTranslationX(0f); // reset the fill bar's offset
     }
 
     /* ====================================================== */
@@ -2822,25 +3025,25 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * Check whether the device currently has an active WiFi connection.
      * Used by DATAr.isUdpAvailable() and the onResume() flow.
      *
-     * @return true if WiFi is connected.
+     * @returns true if WiFi is connected.
      */
     @SuppressWarnings("deprecation") // NetworkInfo path is the only API available below minSdk 21's ceiling of API 23 (M) - no replacement exists pre-M
-    public boolean _IsWifiConn() {
+    public boolean _IsWifiConn() {                                     // checks whether the device currently has an active WiFi connection
         ConnectivityManager cm = (ConnectivityManager)
-                getSystemService(Context.CONNECTIVITY_SERVICE);
-        if (cm != null) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                Network network = cm.getActiveNetwork();
-                if (network != null) {
-                    NetworkCapabilities capabilities = cm.getNetworkCapabilities(network);
-                    return capabilities != null && capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
+                getSystemService(Context.CONNECTIVITY_SERVICE);         // system connectivity service
+        if (cm != null) {                                                // service is available
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {      // modern API path (M+)
+                Network network = cm.getActiveNetwork();                 // the currently active network
+                if (network != null) {                                   // a network is active
+                    NetworkCapabilities capabilities = cm.getNetworkCapabilities(network); // its capabilities
+                    return capabilities != null && capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI); // true only if it's WiFi
                 }
-            } else {
-                android.net.NetworkInfo ni = cm.getActiveNetworkInfo();
-                return ni != null && ni.getType() == ConnectivityManager.TYPE_WIFI && ni.isConnected();
+            } else {                                                     // legacy pre-M fallback path
+                android.net.NetworkInfo ni = cm.getActiveNetworkInfo();  // legacy active-network info
+                return ni != null && ni.getType() == ConnectivityManager.TYPE_WIFI && ni.isConnected(); // true only if it's connected WiFi
             }
         }
-        return false;
+        return false;                                                   // no connectivity service or no active network
     }
 
     /**
@@ -2853,29 +3056,30 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      *
      * @param mag        |RSSI| in dBm (0 = link down).
      * @param wifiState  NET_WiFiStatus reported by the board (non-zero = OK).
+     * @returns void — updates the Arduino/WiFi status icons as a side effect.
      */
-    public void updateWifiSignal(final int mag, final int wifiState) {
-        runOnUiThread(() -> {
-            if (IMG_WifiIcon == null || IMG_ArdIcon == null) return;
+    public void updateWifiSignal(final int mag, final int wifiState) { // updates the Arduino/WiFi status icons from a link packet
+        runOnUiThread(() -> {                                           // marshal onto the UI thread - 'w' can arrive off it
+            if (IMG_WifiIcon == null || IMG_ArdIcon == null) return;    // icons not bound yet
 
-            final boolean up = (mag != 0) && (wifiState != 0);
+            final boolean up = (mag != 0) && (wifiState != 0);         // link is considered up only if both signals are non-zero
 
             int bars;                                  // match APP_RssiBars() on the board
-            if (mag == 0)       bars = 0;
-            else if (mag <= 55) bars = 4;
-            else if (mag <= 65) bars = 3;
-            else if (mag <= 75) bars = 2;
-            else                bars = 1;
+            if (mag == 0)       bars = 0;                                // link down
+            else if (mag <= 55) bars = 4;                                // strong signal
+            else if (mag <= 65) bars = 3;                                // good signal
+            else if (mag <= 75) bars = 2;                                // weak signal
+            else                bars = 1;                                // very weak signal
 
             IMG_WifiIcon.setImageLevel(bars);          // level-list swaps the glyph
             int wifiTint = !up ? R.color.status_off_red
                     : (bars >= 3 ? R.color.status_on_green
                     : (bars == 2 ? R.color.status_ready_yellow
-                                 : R.color.status_autooff_grey));
-            IMG_WifiIcon.setColorFilter(ContextCompat.getColor(this, wifiTint));
+                                 : R.color.status_autooff_grey));        // tint by signal strength/link state
+            IMG_WifiIcon.setColorFilter(ContextCompat.getColor(this, wifiTint)); // apply the WiFi icon tint
 
             IMG_ArdIcon.setColorFilter(ContextCompat.getColor(this,
-                    up ? R.color.status_on_green : R.color.text_muted_grey));
+                    up ? R.color.status_on_green : R.color.text_muted_grey)); // green if reachable, grey otherwise
         });
     }
 
@@ -2884,27 +3088,29 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * Kept here so subsystems can call Main._UDP_Available() without
      * needing a direct reference to DATAr.
      *
-     * @return true if the UDP socket is open and WiFi is connected.
+     * @returns true if the UDP socket is open and WiFi is connected.
      */
-    public boolean _UDP_Available() {
-        return DATAr != null && DATAr.isUdpAvailable();
+    public boolean _UDP_Available() {                                  // reports whether local UDP is currently usable
+        return DATAr != null && DATAr.isUdpAvailable();                 // delegate to DataReceive's own check
     }
 
     /**
-     * @return true while the MQTT cloud session is live.
+     * Reports whether the MQTT cloud session is live.
+     *
+     * @returns true while the MQTT cloud session is live.
      */
-    public boolean _MqttConnected() {
-        return MQTT != null && MQTT.isConnected();
+    public boolean _MqttConnected() {                                  // reports whether the MQTT cloud session is live
+        return MQTT != null && MQTT.isConnected();                      // delegate to MqttTransport's own check
     }
 
     /**
      * A command can go out if EITHER transport is up: local UDP (WiFi) or
      * the MQTT cloud link. Used by DATAs to guard sends.
      *
-     * @return true if UDP or MQTT can carry a packet right now.
+     * @returns true if UDP or MQTT can carry a packet right now.
      */
-    public boolean _TransportAvailable() {
-        return _UDP_Available() || _MqttConnected();
+    public boolean _TransportAvailable() {                             // reports whether any transport can carry a packet right now
+        return _UDP_Available() || _MqttConnected();                    // true if either transport is live
     }
 
     /**
@@ -2912,9 +3118,10 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * Called by DATAs._transmit() when the local UDP path is unavailable.
      *
      * @param frame  Exact wire frame bytes.
+     * @returns void — publishes the frame over MQTT as a side effect.
      */
-    public void _MqttPublish(byte[] frame) {
-        if (MQTT != null) MQTT.publish(frame);
+    public void _MqttPublish(byte[] frame) {                           // publishes one wire frame over the MQTT cloud link
+        if (MQTT != null) MQTT.publish(frame);                          // delegate to MqttTransport
     }
 
     /**
@@ -2922,20 +3129,22 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * Single source of truth for onResume() and _connectTransport(), so the
      * two never drift apart. (DATAr._confirmLive() covers the other case:
      * it's called from a receive path where liveness is already proven.)
+     *
+     * @returns void — pushes the correct status label as a side effect.
      */
-    private void _refreshTransportStatus() {
-        if (DATAr == null) return;
+    private void _refreshTransportStatus() {                          // decides + pushes the correct status label from live state
+        if (DATAr == null) return;                                      // receiver not constructed yet
         // Cloud is only reported once the board has actually replied over
         // it (DATAr.isMqttArduinoAlive()) - a live MQTT SESSION alone
         // (_MqttConnected()) just means the phone reached the broker, not
         // that the Arduino is on the other end. Runs every SUPERVISE_MS, so
         // this also self-corrects Cloud -> CloudNoReply if the board goes
         // quiet over cloud without the session itself dropping.
-        if (_UDP_Available())                 DATAr._setStatus(DataReceive.Status.Connected);
-        else if (DATAr.isMqttArduinoAlive())    DATAr._setStatus(DataReceive.Status.Cloud);
-        else if (_MqttConnected())             DATAr._setStatus(DataReceive.Status.CloudNoReply);
-        else if (_IsWifiConn())                DATAr._setStatus(DataReceive.Status.NoConnection);
-        else                                   DATAr._setStatus(DataReceive.Status.NoWifi);
+        if (_UDP_Available())                 DATAr._setStatus(DataReceive.Status.Connected); // local UDP proven live
+        else if (DATAr.isMqttArduinoAlive())    DATAr._setStatus(DataReceive.Status.Cloud); // board confirmed reachable over cloud
+        else if (_MqttConnected())             DATAr._setStatus(DataReceive.Status.CloudNoReply); // broker session up, board silent
+        else if (_IsWifiConn())                DATAr._setStatus(DataReceive.Status.NoConnection); // WiFi up but nothing else works
+        else                                   DATAr._setStatus(DataReceive.Status.NoWifi); // no WiFi at all
     }
 
     /* ====================================================== */
@@ -2946,13 +3155,13 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * Convert a 6-character hex colour string to an int[3] {R, G, B}.
      *
      * @param hex  6-char hex string, e.g. "FF3C00"
-     * @return     int[] { R, G, B } each 0-255
+     * @returns int[] { R, G, B } each 0-255
      */
-    public int[] _HexToRgb(String hex) {
+    public int[] _HexToRgb(String hex) {                               // converts a 6-char hex color string to {R,G,B}
         return new int[]{
-            Integer.parseInt(hex.substring(0, 2), 16),
-            Integer.parseInt(hex.substring(2, 4), 16),
-            Integer.parseInt(hex.substring(4, 6), 16)
+            Integer.parseInt(hex.substring(0, 2), 16),                  // red channel, first 2 hex chars
+            Integer.parseInt(hex.substring(2, 4), 16),                  // green channel, next 2 hex chars
+            Integer.parseInt(hex.substring(4, 6), 16)                   // blue channel, last 2 hex chars
         };
     }
 

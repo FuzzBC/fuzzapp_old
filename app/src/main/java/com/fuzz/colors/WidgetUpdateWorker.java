@@ -1,44 +1,51 @@
-package com.fuzz.colors;
+package com.fuzz.colors;                                              // shared package for all FuZz app screens/managers
 
-/*
- * ============================================================
- *  WidgetUpdateWorker.java
- * ============================================================
- *  WorkManager Worker driving both widgets' background refresh - runs
- *  WidgetStatusFetcher.fetch() (headless local-UDP-then-MQTT-cloud, same
- *  fallback order as the live app), caches whatever it got into
- *  SharedPreferences, then pushes the result onto every placed instance
- *  of BOTH FuzzWidgetProvider (4x1 strip) and FuzzWidgetStackProvider
- *  (1x3 stack) - one fetch, two widget shapes. Scheduled periodically via
- *  WidgetScheduling.ensurePeriodicRefresh() (called from either
- *  provider's onEnabled()) and enqueued once on demand from
- *  FuzzWidgetProvider's ACTION_REFRESH handler.
- * ============================================================
+/**
+ * File:        WidgetUpdateWorker.java
+ * Description: WorkManager Worker driving both widgets' background
+ *              refresh - runs WidgetStatusFetcher.fetch() (headless
+ *              local-UDP-then-MQTT-cloud, same fallback order as the live
+ *              app), caches whatever it got into SharedPreferences, then
+ *              pushes the result onto every placed instance of BOTH
+ *              FuzzWidgetProvider (4x1 strip) and FuzzWidgetStackProvider
+ *              (1x3 stack) - one fetch, two widget shapes. Scheduled
+ *              periodically via WidgetScheduling.ensurePeriodicRefresh()
+ *              (called from either provider's onEnabled()) and enqueued
+ *              once on demand from FuzzWidgetProvider's ACTION_REFRESH
+ *              handler.
+ * Author:      FuzzBC
+ * Date:        2026-08-23
  */
 
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
-import android.content.Context;
-import android.content.SharedPreferences;
-import android.os.Build;
-import android.util.Log;
+import android.app.NotificationChannel;                               // notification channel for the foreground-service promotion
+import android.app.NotificationManager;                               // creates the notification channel
+import android.content.Context;                                       // Android context for services/prefs
+import android.content.SharedPreferences;                             // caches the fetched result for the widgets to read
+import android.os.Build;                                              // SDK version checks for channel/foreground-type APIs
+import android.util.Log;                                              // diagnostic logging throughout the work cycle
 
-import androidx.annotation.NonNull;
-import androidx.core.app.NotificationCompat;
-import androidx.work.ForegroundInfo;
-import androidx.work.Worker;
-import androidx.work.WorkerParameters;
+import androidx.annotation.NonNull;                                   // marks non-null constructor/method parameters
+import androidx.core.app.NotificationCompat;                          // builds the foreground-service notification
+import androidx.work.ForegroundInfo;                                  // foreground-service promotion info
+import androidx.work.Worker;                                          // base class this WorkManager worker extends
+import androidx.work.WorkerParameters;                                // constructor parameters passed by WorkManager
 
-public class WidgetUpdateWorker extends Worker {
+public class WidgetUpdateWorker extends Worker {                     // background WorkManager job refreshing both widget shapes
 
-    private static final String TAG = "WIDGET_WORKER";
+    private static final String TAG = "WIDGET_WORKER";               // log tag for this class
 
     /** Silent, minimum-importance channel - only ever posted when a real cold connection is about to be attempted (see doWork()), not on every refresh. */
-    private static final String NOTIF_CHANNEL_ID = "widget_refresh";
-    private static final int    NOTIF_ID         = 4201;
+    private static final String NOTIF_CHANNEL_ID = "widget_refresh"; // notification channel id for the foreground promotion
+    private static final int    NOTIF_ID         = 4201;             // fixed notification id for the foreground promotion
 
-    public WidgetUpdateWorker(@NonNull Context context, @NonNull WorkerParameters params) {
-        super(context, params);
+    /**
+     * Creates the worker. Required constructor signature for WorkManager.
+     *
+     * @param context Application context, supplied by WorkManager.
+     * @param params  Worker parameters, supplied by WorkManager.
+     */
+    public WidgetUpdateWorker(@NonNull Context context, @NonNull WorkerParameters params) { // WorkManager-required constructor
+        super(context, params);                                        // delegate to the base Worker constructor
     }
 
     /**
@@ -48,40 +55,48 @@ public class WidgetUpdateWorker extends Worker {
      * alone can't provide (those only affect the radio, not process
      * lifetime). Best-effort: if promotion fails for any reason, doWork()
      * still proceeds as a plain background attempt rather than aborting.
+     *
+     * @returns void — promotes to foreground, or logs a warning on failure.
      */
-    private void _promoteToForeground() {
+    private void _promoteToForeground() {                            // promotes worker to a foreground service
         try {
-            Context ctx = getApplicationContext();
-            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm != null) {
+            Context ctx = getApplicationContext();                     // resolve the application context
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE); // notification service
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm != null) { // channels required on API 26+
                 NotificationChannel channel = new NotificationChannel(
-                        NOTIF_CHANNEL_ID, "Widget refresh", NotificationManager.IMPORTANCE_MIN);
-                channel.setShowBadge(false);
-                nm.createNotificationChannel(channel);
+                        NOTIF_CHANNEL_ID, "Widget refresh", NotificationManager.IMPORTANCE_MIN); // minimum-importance silent channel
+                channel.setShowBadge(false);                             // no launcher badge for this channel
+                nm.createNotificationChannel(channel);                   // register the channel (idempotent)
             }
             android.app.Notification notification = new NotificationCompat.Builder(ctx, NOTIF_CHANNEL_ID)
-                    .setSmallIcon(R.mipmap._fuzz_icon_foreground)
-                    .setContentTitle("FuZz widget")
-                    .setContentText("Refreshing…")
-                    .setPriority(NotificationCompat.PRIORITY_MIN)
-                    .setOngoing(true)
-                    .build();
+                    .setSmallIcon(R.mipmap._fuzz_icon_foreground)        // app icon for the notification
+                    .setContentTitle("FuZz widget")                      // notification title
+                    .setContentText("Refreshing…")                      // notification body text
+                    .setPriority(NotificationCompat.PRIORITY_MIN)        // lowest priority, minimally intrusive
+                    .setOngoing(true)                                     // not user-dismissible while active
+                    .build();                                             // build the notification
 
             ForegroundInfo info = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
-                    ? new ForegroundInfo(NOTIF_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-                    : new ForegroundInfo(NOTIF_ID, notification);
-            setForegroundAsync(info).get();
-            Log.d(TAG, "promoted to foreground service for this fetch");
-        } catch (Throwable t) {
-            Log.w(TAG, "foreground promotion failed, continuing as background work: " + t.getMessage());
+                    ? new ForegroundInfo(NOTIF_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) // typed foreground info on API 29+
+                    : new ForegroundInfo(NOTIF_ID, notification);         // untyped foreground info on older APIs
+            setForegroundAsync(info).get();                              // block until the promotion actually takes effect
+            Log.d(TAG, "promoted to foreground service for this fetch"); // log the successful promotion
+        } catch (Throwable t) {                                          // promotion failed for any reason
+            Log.w(TAG, "foreground promotion failed, continuing as background work: " + t.getMessage()); // log and continue anyway
         }
     }
 
+    /**
+     * Fetches fresh status, caches it, and refreshes both widget shapes.
+     *
+     * @returns {@link Result#success()} always - a board that's offline is
+     *          not treated as a worker failure.
+     */
     @NonNull
     @Override
-    public Result doWork() {
-        Log.d(TAG, "doWork() starting");
-        Context ctx = getApplicationContext();
+    public Result doWork() {                                        // fetches status, caches it, refreshes both widget types
+        Log.d(TAG, "doWork() starting");                               // log the work cycle start
+        Context ctx = getApplicationContext();                          // resolve the application context
         // Only promote when the app ISN'T already holding a live MQTT
         // session - when it is, WidgetStatusFetcher takes a fast cache-read
         // shortcut with no network call at all (see isLiveSessionUp() there),
@@ -91,28 +106,28 @@ public class WidgetUpdateWorker extends Worker {
         // widget fires) and a real cold MQTT connect follows - exactly the
         // case that needs protection from the OS killing this process
         // mid-connect.
-        if (!MqttTransport.isLiveSessionUp()) {
-            _promoteToForeground();
+        if (!MqttTransport.isLiveSessionUp()) {                         // no existing live session to piggyback on
+            _promoteToForeground();                                      // protect the likely cold-connect attempt
         }
-        WidgetStatusFetcher.Result result = WidgetStatusFetcher.fetch(ctx);
+        WidgetStatusFetcher.Result result = WidgetStatusFetcher.fetch(ctx); // run the headless UDP-then-MQTT fetch
 
-        if (result != null) {
+        if (result != null) {                                            // fetch produced a usable result
             Log.d(TAG, "caching result: transport=[" + result.transport + "] temp=[" + result.tempC
-                    + "] hum=[" + result.humPct + "] diffuserPct=[" + result.diffuserPct + "] noWater=[" + result.noWater + "]");
+                    + "] hum=[" + result.humPct + "] diffuserPct=[" + result.diffuserPct + "] noWater=[" + result.noWater + "]"); // log the result being cached
             SharedPreferences.Editor editor = ctx.getSharedPreferences(
-                    WidgetScheduling.PREFS_NAME, Context.MODE_PRIVATE).edit();
-            if (result.tempC != null)       editor.putInt(WidgetScheduling.KEY_TEMP, result.tempC);
-            if (result.humPct != null)      editor.putInt(WidgetScheduling.KEY_HUM, result.humPct);
-            if (result.diffuserPct != null) editor.putInt(WidgetScheduling.KEY_DIFFUSER_PCT, result.diffuserPct);
-            if (result.noWater != null)     editor.putBoolean(WidgetScheduling.KEY_NO_WATER, result.noWater);
-            editor.putString(WidgetScheduling.KEY_TRANSPORT, result.transport);
-            editor.putLong(WidgetScheduling.KEY_LAST_UPDATE, System.currentTimeMillis());
-            editor.putBoolean(WidgetScheduling.KEY_LAST_FETCH_FAILED, false);
-            editor.apply();
-        } else {
+                    WidgetScheduling.PREFS_NAME, Context.MODE_PRIVATE).edit(); // open the widget cache prefs for editing
+            if (result.tempC != null)       editor.putInt(WidgetScheduling.KEY_TEMP, result.tempC); // cache temperature if present
+            if (result.humPct != null)      editor.putInt(WidgetScheduling.KEY_HUM, result.humPct); // cache humidity if present
+            if (result.diffuserPct != null) editor.putInt(WidgetScheduling.KEY_DIFFUSER_PCT, result.diffuserPct); // cache diffuser percent if present
+            if (result.noWater != null)     editor.putBoolean(WidgetScheduling.KEY_NO_WATER, result.noWater); // cache out-of-water flag if present
+            editor.putString(WidgetScheduling.KEY_TRANSPORT, result.transport); // cache which transport answered
+            editor.putLong(WidgetScheduling.KEY_LAST_UPDATE, System.currentTimeMillis()); // stamp the successful update time
+            editor.putBoolean(WidgetScheduling.KEY_LAST_FETCH_FAILED, false); // clear any prior failure flag
+            editor.apply();                                              // commit the cache update asynchronously
+        } else {                                                          // fetch failed on both transports
             String detail = WidgetStatusFetcher.lastFailReason != null
-                    ? WidgetStatusFetcher.lastFailReason : "unknown failure";
-            Log.d(TAG, "fetch() returned null - board unreachable (" + detail + ") - keeping last cached values but flagging the error");
+                    ? WidgetStatusFetcher.lastFailReason : "unknown failure"; // resolve a human-readable failure detail
+            Log.d(TAG, "fetch() returned null - board unreachable (" + detail + ") - keeping last cached values but flagging the error"); // log the failure
             // Cached temp/hum/diffuser values are deliberately left untouched
             // (still the last real reading), but this flag tells both
             // providers to show "Error" instead of a timestamp that would
@@ -121,13 +136,13 @@ public class WidgetUpdateWorker extends Worker {
             // app is opened (see Main.onCreate()).
             ctx.getSharedPreferences(WidgetScheduling.PREFS_NAME, Context.MODE_PRIVATE)
                     .edit()
-                    .putBoolean(WidgetScheduling.KEY_LAST_FETCH_FAILED, true)
-                    .putString(WidgetScheduling.KEY_LAST_FETCH_ERROR_DETAIL, detail)
+                    .putBoolean(WidgetScheduling.KEY_LAST_FETCH_FAILED, true) // flag the failure for both widget providers
+                    .putString(WidgetScheduling.KEY_LAST_FETCH_ERROR_DETAIL, detail) // store the detailed reason for later display
                     // A FRESH failure - un-ack it even if a previous, different
                     // failure had already been shown/acked, so Main.onCreate()
                     // surfaces this new one instead of treating it as already-seen.
-                    .putBoolean(WidgetScheduling.KEY_LAST_FETCH_ERROR_ACKED, false)
-                    .apply();
+                    .putBoolean(WidgetScheduling.KEY_LAST_FETCH_ERROR_ACKED, false) // reset the acknowledged flag for this fresh failure
+                    .apply();                                             // commit the failure state asynchronously
         }
         // Whether or not this attempt actually reached the board: refresh
         // every placed widget (both shapes) so the strip's "Refreshing…"
@@ -135,10 +150,10 @@ public class WidgetUpdateWorker extends Worker {
         // worker failure (that would trigger WorkManager's own retry/
         // backoff for no reason) - it's just next cycle's problem, same as
         // the app's own transport supervisor treats a dropped link.
-        FuzzWidgetProvider.updateAllWidgets(ctx);
-        FuzzWidgetStackProvider.updateAllWidgets(ctx);
+        FuzzWidgetProvider.updateAllWidgets(ctx);                        // refresh every placed 4x1 strip instance
+        FuzzWidgetStackProvider.updateAllWidgets(ctx);                   // refresh every placed 1x4 stack instance
 
-        Log.d(TAG, "doWork() done");
-        return Result.success();
+        Log.d(TAG, "doWork() done");                                    // log the work cycle end
+        return Result.success();                                        // always report success, regardless of fetch outcome
     }
 }

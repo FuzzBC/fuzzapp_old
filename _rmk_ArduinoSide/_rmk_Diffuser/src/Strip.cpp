@@ -1,7 +1,12 @@
-#include "Strip.h"
-#include "Globals.h"
-#include "Log.h"
-#include "../_rmk_Diffuser_DEF.h"
+// File: Strip.cpp
+// Description: WS2812 rendering, effects, colour helpers. Ported 1:1 from
+//              _FuZzAPP_Diffuser.ino's STRIP namespace.
+// Author: FuzzBC
+// Date: 2026-08-27
+#include "Strip.h"                                                      // this module's own declarations
+#include "Globals.h"                                                    // extern global strip/effect state
+#include "Log.h"                                                        // LOG::logMsg()/vlogMsg macro
+#include "../_rmk_Diffuser_DEF.h"                                       // compile-time constants (STRIP_LED_COUNT, EFFECT_NAMES, ...)
 
 namespace STRIP {
 
@@ -11,7 +16,7 @@ namespace STRIP {
    devices' brightness dials feel the same instead of each having their
    own tuned response. PROGMEM (flash, not RAM) since this only needs to
    be read, not written. */
-static const uint8_t GAMMA8[256] PROGMEM = {
+static const uint8_t GAMMA8[256] PROGMEM = {                           // gamma=1.3 lookup table, indexed by raw brightness value
     0,   0,   0,   1,   1,   2,   2,   2,   3,   3,   4,   4,   5,   5,   6,   6,
     7,   8,   8,   9,   9,  10,  11,  11,  12,  12,  13,  14,  14,  15,  16,  16,
    17,  18,  19,  19,  20,  21,  21,  22,  23,  24,  24,  25,  26,  27,  28,  28,
@@ -31,10 +36,17 @@ static const uint8_t GAMMA8[256] PROGMEM = {
 };
 
 // -- file-local helpers (not part of the public module surface) -----------
+/**
+ * Scales a colour's RGB channels by a linear factor/255 ratio.
+ *
+ * @param base Colour to scale.
+ * @param scale Scale factor, 0-255 (255 = unchanged, 0 = black).
+ * @returns The scaled colour.
+ */
 static inline StripColor scaleColor(const StripColor &base, uint8_t scale) {
-    return { (uint8_t)(((uint16_t)base.r * scale) / 255),
-             (uint8_t)(((uint16_t)base.g * scale) / 255),
-             (uint8_t)(((uint16_t)base.b * scale) / 255) };
+    return { (uint8_t)(((uint16_t)base.r * scale) / 255),             // scale the red channel
+             (uint8_t)(((uint16_t)base.g * scale) / 255),             // scale the green channel
+             (uint8_t)(((uint16_t)base.b * scale) / 255) };           // scale the blue channel
 }
 
 /** Hue-preserving gamma correction, same approach as the SmartTV's
@@ -50,70 +62,121 @@ static inline StripColor scaleColor(const StripColor &base, uint8_t scale) {
     to 0-255 by the SmartTV (DifLink.cpp's TurnOn() maps it from
     [0,LED_BRIGHTNESS_MAX] before sending), the same domain the gamma
     table itself uses, so the lookup is direct. */
+/**
+ * Applies the current global brightness scale to a colour, gamma-corrected
+ * on the dominant channel and rescaled proportionally to preserve hue.
+ *
+ * @param base Colour to brightness-scale.
+ * @returns The brightness- and gamma-corrected colour.
+ */
 static inline StripColor applyBrightness(const StripColor &base) {
-    uint8_t vRaw = base.r;
-    if (base.g > vRaw) vRaw = base.g;
-    if (base.b > vRaw) vRaw = base.b;
-    if (vRaw == 0 || g_stripBrightness == 0) return { 0, 0, 0 };
+    uint8_t vRaw = base.r;                                             // start the dominant-channel search at red
+    if (base.g > vRaw) vRaw = base.g;                                 // green is brighter - it's dominant instead
+    if (base.b > vRaw) vRaw = base.b;                                 // blue is brighter still - it's dominant instead
+    if (vRaw == 0 || g_stripBrightness == 0) return { 0, 0, 0 };     // fully black input or brightness at zero - result is black
 
-    uint8_t scaledV = (uint8_t)(((uint16_t)vRaw * g_stripBrightness + 127) / 255);
+    uint8_t scaledV = (uint8_t)(((uint16_t)vRaw * g_stripBrightness + 127) / 255); // dominant channel scaled by the global brightness (rounded)
     // Never let a nonzero input collapse to a fully-off channel - mirrors
     // Led.cpp's setPixel()/applyGammaScaled() floors, same reasoning: a
     // low-end table entry of 0 shouldn't erase a commanded non-black colour.
-    if (scaledV == 0) scaledV = 1;
-    uint8_t gammaV = pgm_read_byte(&GAMMA8[scaledV]);
-    if (gammaV == 0) gammaV = 1;
+    if (scaledV == 0) scaledV = 1;                                    // floor to 1 so a dim-but-nonzero input never goes fully dark
+    uint8_t gammaV = pgm_read_byte(&GAMMA8[scaledV]);                // gamma-correct the scaled dominant value via the lookup table
+    if (gammaV == 0) gammaV = 1;                                      // floor the gamma result the same way, for the same reason
 
-    return {
+    return {                                                             // rescale R/G/B proportionally to the gamma-corrected dominant value
         (uint8_t)(((uint16_t)base.r * gammaV + vRaw / 2) / vRaw),
         (uint8_t)(((uint16_t)base.g * gammaV + vRaw / 2) / vRaw),
         (uint8_t)(((uint16_t)base.b * gammaV + vRaw / 2) / vRaw)
     };
 }
 
+/**
+ * Computes an LED index's distance from the strip's visual centre.
+ *
+ * @param i LED index, 0 to STRIP_LED_COUNT-1.
+ * @returns Distance from the centre pair, 0 (nearest) upward.
+ */
 static inline uint8_t centreDistance(uint8_t i) {
-    uint8_t mid = STRIP_LED_COUNT / 2;
-    return (i < mid) ? (uint8_t)(mid - 1 - i) : (uint8_t)(i - mid);
+    uint8_t mid = STRIP_LED_COUNT / 2;                                 // midpoint index, splitting the strip into two halves
+    return (i < mid) ? (uint8_t)(mid - 1 - i) : (uint8_t)(i - mid);   // distance counted outward from the centre pair
 }
 
+/**
+ * Advances one fire-effect heat array by one simulation frame (cool, propagate, spark).
+ *
+ * @param heat Heat array to mutate in place, one byte per LED along this arm.
+ * @param armLen Number of LEDs in this arm.
+ * @returns void.
+ */
 static void fireArmStep(uint8_t *heat, uint8_t armLen) {
-    const uint8_t COOLING  = 55;
-    const uint8_t SPARKING = 120;
-    for (uint8_t i = 0; i < armLen; i++) {
-        uint8_t cool = (uint8_t)random(0, ((uint16_t)COOLING * 10) / armLen + 2);
-        heat[i] = (uint8_t)max((int)heat[i] - (int)cool, 0);
+    const uint8_t COOLING  = 55;                                       // cooling intensity - higher means faster heat decay
+    const uint8_t SPARKING = 120;                                      // spark probability, out of 255
+    for (uint8_t i = 0; i < armLen; i++) {                            // cool every LED in the arm by a random amount
+        uint8_t cool = (uint8_t)random(0, ((uint16_t)COOLING * 10) / armLen + 2); // per-LED random cooling amount, scaled by arm length
+        heat[i] = (uint8_t)max((int)heat[i] - (int)cool, 0);          // apply cooling, clamped at zero
     }
-    for (uint8_t i = armLen - 1; i >= 2; i--) {
-        heat[i] = (uint8_t)(((uint16_t)heat[i - 1] + heat[i - 2] + heat[i - 2]) / 3);
+    for (uint8_t i = armLen - 1; i >= 2; i--) {                       // propagate heat upward (away from the spark source)
+        heat[i] = (uint8_t)(((uint16_t)heat[i - 1] + heat[i - 2] + heat[i - 2]) / 3); // blend from the two LEDs behind this one
     }
-    if (random(255) < SPARKING) {
-        uint8_t y = (uint8_t)random(2);
-        heat[y] = (uint8_t)min((int)heat[y] + (int)random(160, 255), 255);
+    if (random(255) < SPARKING) {                                     // roll for a new spark this frame
+        uint8_t y = (uint8_t)random(2);                                // spark lands at one of the first two LEDs (the heat source end)
+        heat[y] = (uint8_t)min((int)heat[y] + (int)random(160, 255), 255); // add a bright random spark, clamped at max heat
     }
 }
 
+/**
+ * Maps a heat value (0-255) to a fire-palette colour (black -> red -> yellow -> white).
+ *
+ * @param heat Heat intensity, 0-255.
+ * @returns The corresponding fire-palette colour.
+ */
 static inline StripColor heatColor(uint8_t heat) {
-    uint8_t t192     = (uint8_t)(((uint16_t)heat * 191) / 255);
-    uint8_t heatramp = (uint8_t)((t192 & 0x3F) << 2);
-    if (t192 < 64)       return { heatramp, 0, 0 };
-    else if (t192 < 128) return { 255, heatramp, 0 };
-    else                 return { 255, 255, heatramp };
+    uint8_t t192     = (uint8_t)(((uint16_t)heat * 191) / 255);      // scale heat into the classic FastLED fire palette's 0-191 range
+    uint8_t heatramp = (uint8_t)((t192 & 0x3F) << 2);                // ramp value within the current third of the palette
+    if (t192 < 64)       return { heatramp, 0, 0 };                  // coolest third - ramping red only
+    else if (t192 < 128) return { 255, heatramp, 0 };                // middle third - full red, ramping green (toward yellow)
+    else                 return { 255, 255, heatramp };              // hottest third - full red+green, ramping blue (toward white)
 }
 
+/**
+ * Scales down every LED's target colour by a decay factor, in place.
+ *
+ * @param factor Decay factor, 0-255 (255 = unchanged, 0 = fully decayed to black).
+ * @returns void.
+ */
 static inline void stripDecayAll(uint8_t factor) {
-    for (uint8_t i = 0; i < STRIP_LED_COUNT; i++)
-        g_stripTgt[i] = scaleColor(g_stripTgt[i], factor);
+    for (uint8_t i = 0; i < STRIP_LED_COUNT; i++)                    // every LED on the strip
+        g_stripTgt[i] = scaleColor(g_stripTgt[i], factor);           // decay its target colour toward black by the given factor
 }
 
+/**
+ * Sets every LED's target colour to one solid colour.
+ *
+ * @param r Red channel, 0-255.
+ * @param g Green channel, 0-255.
+ * @param b Blue channel, 0-255.
+ * @returns void.
+ */
 static void stripSetTargetAll(uint8_t r, uint8_t g, uint8_t b) {
-    for (uint8_t i = 0; i < STRIP_LED_COUNT; i++) g_stripTgt[i] = { r, g, b };
+    for (uint8_t i = 0; i < STRIP_LED_COUNT; i++) g_stripTgt[i] = { r, g, b }; // set every LED's target to the same colour
 }
 
+/**
+ * Sets LED targets to a half/half dual-colour split across the strip.
+ *
+ * @param r1 First half's red channel.
+ * @param g1 First half's green channel.
+ * @param b1 First half's blue channel.
+ * @param r2 Second half's red channel.
+ * @param g2 Second half's green channel.
+ * @param b2 Second half's blue channel.
+ * @returns void.
+ */
 static void stripSetTargetDual(uint8_t r1, uint8_t g1, uint8_t b1,
                                 uint8_t r2, uint8_t g2, uint8_t b2) {
-    uint8_t half = STRIP_LED_COUNT / 2;
-    for (uint8_t i = 0; i < STRIP_LED_COUNT; i++)
-        g_stripTgt[i] = (i < half) ? StripColor{ r1, g1, b1 } : StripColor{ r2, g2, b2 };
+    uint8_t half = STRIP_LED_COUNT / 2;                               // dividing index between the two halves
+    for (uint8_t i = 0; i < STRIP_LED_COUNT; i++)                    // every LED on the strip
+        g_stripTgt[i] = (i < half) ? StripColor{ r1, g1, b1 } : StripColor{ r2, g2, b2 }; // assign colour 1 or colour 2 by half
 }
 
 // Distance-proportional step timing, same technique as the SmartTV's
@@ -122,12 +185,19 @@ static void stripSetTargetDual(uint8_t r1, uint8_t g1, uint8_t b1,
 // per-tick amount, so small changes felt sluggish and big ones slow.
 // Sizing the step from how far THIS fade actually has to travel converges
 // any distance in the same tick count, no per-effect tuning needed.
-static const int STRIP_SMOOTH_TICKS = 4;
+static const int STRIP_SMOOTH_TICKS = 4;                               // target number of ticks for any fade distance to converge
 
+/**
+ * Computes a distance-proportional fade step size that converges any
+ * remaining distance in a fixed number of ticks (STRIP_SMOOTH_TICKS).
+ *
+ * @param distance Remaining distance to travel for this channel.
+ * @returns Step size, clamped to [1, 255].
+ */
 static inline uint8_t stripDynamicInc(int distance) {
-    if (distance <= 0) return 1;
-    int inc = (distance + STRIP_SMOOTH_TICKS - 1) / STRIP_SMOOTH_TICKS;   // ceil
-    return (uint8_t)((inc < 1) ? 1 : (inc > 255 ? 255 : inc));
+    if (distance <= 0) return 1;                                       // nothing left to travel - minimum nonzero step
+    int inc = (distance + STRIP_SMOOTH_TICKS - 1) / STRIP_SMOOTH_TICKS;   // ceil division so the fade never overshoots the tick budget
+    return (uint8_t)((inc < 1) ? 1 : (inc > 255 ? 255 : inc));       // clamp to a valid byte-sized step
 }
 
 /** Steps `cur` toward `tgt` proportional to each channel's own remaining
@@ -139,163 +209,203 @@ static inline uint8_t stripDynamicInc(int distance) {
     still rising - the strip briefly shows a colour that isn't anywhere on
     the black->orange line). maxDist is recomputed fresh from live state
     every call, so this needs no persistent remainder. */
+/**
+ * Steps one LED's current colour toward its target colour, proportionally
+ * across all three channels so intermediate colours stay on the correct
+ * blend line instead of one channel finishing early.
+ *
+ * @param cur Current colour, updated in place by one step.
+ * @param tgt Target colour to step toward.
+ * @returns True if a step was applied (still converging); false if `cur` already equals `tgt`.
+ */
 static bool stripStepColorProportional(StripColor &cur, const StripColor &tgt) {
-    int dr = (int)tgt.r - (int)cur.r;
-    int dg = (int)tgt.g - (int)cur.g;
-    int db = (int)tgt.b - (int)cur.b;
-    if (dr == 0 && dg == 0 && db == 0) return false;
+    int dr = (int)tgt.r - (int)cur.r;                                 // remaining distance on the red channel
+    int dg = (int)tgt.g - (int)cur.g;                                 // remaining distance on the green channel
+    int db = (int)tgt.b - (int)cur.b;                                 // remaining distance on the blue channel
+    if (dr == 0 && dg == 0 && db == 0) return false;                 // already at target - nothing to do
 
-    int adr = abs(dr), adg = abs(dg), adb = abs(db);
-    int maxDist = adr;
-    if (adg > maxDist) maxDist = adg;
-    if (adb > maxDist) maxDist = adb;
-    const int inc = stripDynamicInc(maxDist);
+    int adr = abs(dr), adg = abs(dg), adb = abs(db);                 // absolute per-channel distances
+    int maxDist = adr;                                                 // start the max-distance search at red
+    if (adg > maxDist) maxDist = adg;                                 // green is farther - it's the limiting channel
+    if (adb > maxDist) maxDist = adb;                                 // blue is farther still - it's the limiting channel
+    const int inc = stripDynamicInc(maxDist);                        // step size sized to converge the limiting channel on schedule
 
     if (maxDist <= inc) {
         // Final tick - snap every channel to target together, not one at a
         // time, so the last step itself can't introduce a mismatch.
-        cur = tgt;
-        return true;
+        cur = tgt;                                                      // snap all channels to target simultaneously
+        return true;                                                    // a step was applied
     }
 
-    if (dr != 0) cur.r = (uint8_t)(cur.r + (dr * inc + (dr > 0 ? maxDist / 2 : -(maxDist / 2))) / maxDist);
-    if (dg != 0) cur.g = (uint8_t)(cur.g + (dg * inc + (dg > 0 ? maxDist / 2 : -(maxDist / 2))) / maxDist);
-    if (db != 0) cur.b = (uint8_t)(cur.b + (db * inc + (db > 0 ? maxDist / 2 : -(maxDist / 2))) / maxDist);
-    return true;
+    if (dr != 0) cur.r = (uint8_t)(cur.r + (dr * inc + (dr > 0 ? maxDist / 2 : -(maxDist / 2))) / maxDist); // step red proportionally, rounded
+    if (dg != 0) cur.g = (uint8_t)(cur.g + (dg * inc + (dg > 0 ? maxDist / 2 : -(maxDist / 2))) / maxDist); // step green proportionally, rounded
+    if (db != 0) cur.b = (uint8_t)(cur.b + (db * inc + (db > 0 ? maxDist / 2 : -(maxDist / 2))) / maxDist); // step blue proportionally, rounded
+    return true;                                                        // a step was applied
 }
 
+/**
+ * Converts a hue value to an RGB colour on a simple three-segment colour wheel.
+ *
+ * @param h Hue, 0-255 (wraps around the full colour wheel).
+ * @param r Output reference for the red channel.
+ * @param g Output reference for the green channel.
+ * @param b Output reference for the blue channel.
+ * @returns void.
+ */
 static void stripWheel(uint8_t h, uint8_t &r, uint8_t &g, uint8_t &b) {
-    if (h < 85)       { r = 255 - h * 3; g = h * 3;        b = 0; }
-    else if (h < 170) { h -= 85;  r = 0; g = 255 - h * 3;  b = h * 3; }
-    else              { h -= 170; r = h * 3; g = 0;        b = 255 - h * 3; }
+    if (h < 85)       { r = 255 - h * 3; g = h * 3;        b = 0; }   // first third: red fading down, green rising
+    else if (h < 170) { h -= 85;  r = 0; g = 255 - h * 3;  b = h * 3; } // second third: green fading down, blue rising
+    else              { h -= 170; r = h * 3; g = 0;        b = 255 - h * 3; } // third third: blue fading down, red rising
 }
 
+/**
+ * Computes a triangle waveform value from a phase input, for pulse/fade effects.
+ *
+ * @param phase Phase position, 0-255 (one full triangle cycle).
+ * @returns Triangle wave amplitude, 0-255.
+ */
 static inline uint8_t triWave(uint8_t phase) {
-    return (phase < 128) ? (uint8_t)(phase * 2) : (uint8_t)((255 - phase) * 2);
+    return (phase < 128) ? (uint8_t)(phase * 2) : (uint8_t)((255 - phase) * 2); // rising ramp for the first half, falling ramp for the second
 }
 
+/**
+ * Advances the out-of-water single-LED chase animation by one frame.
+ *
+ * @returns void.
+ */
 static void stripOowChaseFrame() {
-    static uint8_t pos      = 0;
-    static uint8_t hopTicks = 0;
-    if (++hopTicks < 4) return;
-    hopTicks = 0;
-    for (uint8_t i = 0; i < STRIP_LED_COUNT; i++) g_stripTgt[i] = { 0, 0, 0 };
-    g_stripTgt[pos] = g_effectBase1;
-    pos = (pos + 1) % STRIP_LED_COUNT;
+    static uint8_t pos      = 0;                                       // current lit LED position, persists across calls
+    static uint8_t hopTicks = 0;                                       // frame counter throttling how often the chase actually hops
+    if (++hopTicks < 4) return;                                        // only advance every 4th call - controls chase speed
+    hopTicks = 0;                                                       // reset the throttle counter
+    for (uint8_t i = 0; i < STRIP_LED_COUNT; i++) g_stripTgt[i] = { 0, 0, 0 }; // blank every LED
+    g_stripTgt[pos] = g_effectBase1;                                  // light only the current chase position
+    pos = (pos + 1) % STRIP_LED_COUNT;                                // advance to the next position, wrapping around
 }
 
+/**
+ * Advances the parfum breathing fill/drain animation by one frame.
+ *
+ * @returns void.
+ */
 static void stripParfumBreatheFrame() {
-    static uint8_t hopTicks = 0;
-    if (++hopTicks < PARFUM_BREATHE_STEP_TICKS) return;
-    hopTicks = 0;
+    static uint8_t hopTicks = 0;                                       // frame counter throttling how often the breathe level changes
+    if (++hopTicks < PARFUM_BREATHE_STEP_TICKS) return;               // only advance every PARFUM_BREATHE_STEP_TICKS calls
+    hopTicks = 0;                                                       // reset the throttle counter
 
-    if (g_parfumBreatheDir > 0) {
-        if (g_parfumBreatheLevel < STRIP_LED_COUNT) g_parfumBreatheLevel++;
-        else                                         g_parfumBreatheDir = -1;
-    } else {
-        if (g_parfumBreatheLevel > 0) {
-            g_parfumBreatheLevel--;
-        } else {
-            uint8_t r, g, b; stripWheel((uint8_t)random(256), r, g, b);
-            g_parfumBreatheColor = { r, g, b };
-            g_parfumBreatheDir   = 1;
-            g_parfumBreatheLevel = 1;
+    if (g_parfumBreatheDir > 0) {                                     // currently filling (lighting more LEDs)
+        if (g_parfumBreatheLevel < STRIP_LED_COUNT) g_parfumBreatheLevel++; // still room to fill further - advance the fill level
+        else                                         g_parfumBreatheDir = -1; // fully filled - reverse to draining
+    } else {                                                             // currently draining (lighting fewer LEDs)
+        if (g_parfumBreatheLevel > 0) {                                // still LEDs lit
+            g_parfumBreatheLevel--;                                     // drain one more LED
+        } else {                                                         // fully drained - pick a new colour and start filling again
+            uint8_t r, g, b; stripWheel((uint8_t)random(256), r, g, b); // random new hue for the next breathe cycle
+            g_parfumBreatheColor = { r, g, b };                       // adopt the new colour
+            g_parfumBreatheDir   = 1;                                  // switch back to filling
+            g_parfumBreatheLevel = 1;                                  // start the new cycle at one lit LED
         }
     }
 
-    uint8_t    levelScale = (uint8_t)(((uint16_t)g_parfumBreatheLevel * 255) / STRIP_LED_COUNT);
-    StripColor lit        = applyBrightness(scaleColor(g_parfumBreatheColor, levelScale));
-    for (uint8_t i = 0; i < STRIP_LED_COUNT; i++)
-        g_stripTgt[PARFUM_BREATHE_ORDER[i]] = (i < g_parfumBreatheLevel) ? lit : StripColor{ 0, 0, 0 };
+    uint8_t    levelScale = (uint8_t)(((uint16_t)g_parfumBreatheLevel * 255) / STRIP_LED_COUNT); // fill level expressed as a 0-255 brightness scale
+    StripColor lit        = applyBrightness(scaleColor(g_parfumBreatheColor, levelScale)); // the lit LEDs' rendered colour this frame
+    for (uint8_t i = 0; i < STRIP_LED_COUNT; i++)                    // walk the breathe fill order (not raw index order)
+        g_stripTgt[PARFUM_BREATHE_ORDER[i]] = (i < g_parfumBreatheLevel) ? lit : StripColor{ 0, 0, 0 }; // lit if within the current fill level, else off
 }
 
+/**
+ * Dispatches to and renders one frame of the currently active animated
+ * effect (0-7, selected via g_animEffect).
+ *
+ * @returns void.
+ */
 static void stripEffectFrame() {
-    g_animPhase++;
-    uint8_t half = STRIP_LED_COUNT / 2;
-    switch (g_animEffect) {
-        case 0: {
-            uint8_t triL = triWave(g_animPhase);
-            uint8_t triR = g_effectDual ? triWave((uint8_t)(g_animPhase + 128)) : triL;
-            for (uint8_t i = 0; i < STRIP_LED_COUNT; i++) {
-                bool right = g_effectDual && i >= half;
-                g_stripTgt[i] = scaleColor(right ? g_effectBase2 : g_effectBase1, right ? triR : triL);
+    g_animPhase++;                                                     // advance the shared animation phase counter for this frame
+    uint8_t half = STRIP_LED_COUNT / 2;                                // dividing index between the two strip halves
+    switch (g_animEffect) {                                            // dispatch on the currently selected animated effect
+        case 0: {                                                        // FADE - pulse brightness via a triangle wave, optionally dual-phase
+            uint8_t triL = triWave(g_animPhase);                       // left/primary half's triangle-wave brightness
+            uint8_t triR = g_effectDual ? triWave((uint8_t)(g_animPhase + 128)) : triL; // right half's brightness, phase-offset if dual
+            for (uint8_t i = 0; i < STRIP_LED_COUNT; i++) {           // every LED on the strip
+                bool right = g_effectDual && i >= half;                // whether this LED belongs to the "right"/secondary half
+                g_stripTgt[i] = scaleColor(right ? g_effectBase2 : g_effectBase1, right ? triR : triL); // scale the appropriate base colour by this half's wave value
             }
             break;
         }
-        case 1: {
-            uint8_t maxDist = (STRIP_LED_COUNT + 1) / 2;
-            uint8_t width   = (uint8_t)(((uint16_t)triWave(g_animPhase) * maxDist) / 255);
-            for (uint8_t i = 0; i < STRIP_LED_COUNT; i++) {
-                const StripColor &base = (g_effectDual && i >= half) ? g_effectBase2 : g_effectBase1;
-                g_stripTgt[i] = (centreDistance(i) <= width) ? base : StripColor{ 0, 0, 0 };
+        case 1: {                                                        // PULSE - a widening/narrowing band centred on the strip
+            uint8_t maxDist = (STRIP_LED_COUNT + 1) / 2;               // maximum possible centre-distance on this strip
+            uint8_t width   = (uint8_t)(((uint16_t)triWave(g_animPhase) * maxDist) / 255); // current pulse half-width, from the triangle wave
+            for (uint8_t i = 0; i < STRIP_LED_COUNT; i++) {           // every LED on the strip
+                const StripColor &base = (g_effectDual && i >= half) ? g_effectBase2 : g_effectBase1; // this LED's base colour (dual-aware)
+                g_stripTgt[i] = (centreDistance(i) <= width) ? base : StripColor{ 0, 0, 0 }; // lit if within the current pulse width, else off
             }
             break;
         }
-        case 2: {
-            static uint8_t hopTicks = 0;
-            if (++hopTicks < 8) break;
-            hopTicks = 0;
-            for (uint8_t i = 0; i < STRIP_LED_COUNT; i++) g_stripTgt[i] = { 0, 0, 0 };
-            uint8_t led = (uint8_t)random(STRIP_LED_COUNT);
-            g_stripTgt[led] = applyBrightness({ (uint8_t)random(256), (uint8_t)random(256), (uint8_t)random(256) });
+        case 2: {                                                        // RANDOM - one random LED gets a random colour periodically
+            static uint8_t hopTicks = 0;                                // frame counter throttling how often a new random LED lights
+            if (++hopTicks < 8) break;                                 // only update every 8th call
+            hopTicks = 0;                                                // reset the throttle counter
+            for (uint8_t i = 0; i < STRIP_LED_COUNT; i++) g_stripTgt[i] = { 0, 0, 0 }; // blank every LED
+            uint8_t led = (uint8_t)random(STRIP_LED_COUNT);           // pick a random LED index
+            g_stripTgt[led] = applyBrightness({ (uint8_t)random(256), (uint8_t)random(256), (uint8_t)random(256) }); // light it with a random colour
             break;
         }
-        case 3: {
-            for (uint8_t i = 0; i < STRIP_LED_COUNT; i++) {
-                uint8_t h = g_animPhase + (uint8_t)(i * (256 / STRIP_LED_COUNT));
-                uint8_t r, g, b; stripWheel(h, r, g, b);
-                g_stripTgt[i] = applyBrightness({ r, g, b });
+        case 3: {                                                        // RAINBOW - a hue gradient sweeping continuously around the strip
+            for (uint8_t i = 0; i < STRIP_LED_COUNT; i++) {           // every LED on the strip
+                uint8_t h = g_animPhase + (uint8_t)(i * (256 / STRIP_LED_COUNT)); // this LED's hue, offset by its position and the current phase
+                uint8_t r, g, b; stripWheel(h, r, g, b);              // convert the hue to RGB
+                g_stripTgt[i] = applyBrightness({ r, g, b });         // apply brightness and set the target
             }
             break;
         }
-        case 4: {
-            static uint8_t hopTicks = 0;
-            for (uint8_t i = 0; i < STRIP_LED_COUNT; i++) {
-                const StripColor &base = (g_effectDual && i >= half) ? g_effectBase2 : g_effectBase1;
-                StripColor restLevel = scaleColor(base, 40);
-                StripColor decayed   = scaleColor(g_stripTgt[i], 220);
-                g_stripTgt[i].r = max(restLevel.r, decayed.r);
-                g_stripTgt[i].g = max(restLevel.g, decayed.g);
-                g_stripTgt[i].b = max(restLevel.b, decayed.b);
+        case 4: {                                                        // SPARKLE - base colour with occasional bright random sparkle LEDs
+            static uint8_t hopTicks = 0;                                // frame counter throttling how often a new sparkle fires
+            for (uint8_t i = 0; i < STRIP_LED_COUNT; i++) {           // every LED on the strip, decayed toward its resting level each frame
+                const StripColor &base = (g_effectDual && i >= half) ? g_effectBase2 : g_effectBase1; // this LED's base colour (dual-aware)
+                StripColor restLevel = scaleColor(base, 40);          // dim resting-level version of the base colour
+                StripColor decayed   = scaleColor(g_stripTgt[i], 220); // this LED's current colour, decayed slightly toward black
+                g_stripTgt[i].r = max(restLevel.r, decayed.r);       // never decay below the resting level on red
+                g_stripTgt[i].g = max(restLevel.g, decayed.g);       // never decay below the resting level on green
+                g_stripTgt[i].b = max(restLevel.b, decayed.b);       // never decay below the resting level on blue
             }
-            if (++hopTicks < 3) break;
-            hopTicks = 0;
-            uint8_t i = (uint8_t)random(STRIP_LED_COUNT);
-            g_stripTgt[i] = (g_effectDual && i >= half) ? g_effectBase2 : g_effectBase1;
+            if (++hopTicks < 3) break;                                 // only fire a new sparkle every 3rd call
+            hopTicks = 0;                                                // reset the throttle counter
+            uint8_t i = (uint8_t)random(STRIP_LED_COUNT);             // pick a random LED to sparkle
+            g_stripTgt[i] = (g_effectDual && i >= half) ? g_effectBase2 : g_effectBase1; // flash it to full base colour
             break;
         }
-        case 5: {
-            const uint8_t armLen = STRIP_LED_COUNT / 2;
-            static uint8_t heatL[STRIP_LED_COUNT / 2] = {};
-            static uint8_t heatR[STRIP_LED_COUNT / 2] = {};
-            fireArmStep(heatL, armLen);
-            fireArmStep(heatR, armLen);
-            for (uint8_t pos = 0; pos < armLen; pos++) {
-                g_stripTgt[pos]                       = applyBrightness(heatColor(heatL[pos]));
-                g_stripTgt[STRIP_LED_COUNT - 1 - pos] = applyBrightness(heatColor(heatR[pos]));
+        case 5: {                                                        // FIRE - two independent fire simulations, one per half, mirrored outward
+            const uint8_t armLen = STRIP_LED_COUNT / 2;               // number of LEDs in each fire arm
+            static uint8_t heatL[STRIP_LED_COUNT / 2] = {};          // left arm's persistent heat array
+            static uint8_t heatR[STRIP_LED_COUNT / 2] = {};          // right arm's persistent heat array
+            fireArmStep(heatL, armLen);                               // advance the left arm's fire simulation by one frame
+            fireArmStep(heatR, armLen);                               // advance the right arm's fire simulation by one frame
+            for (uint8_t pos = 0; pos < armLen; pos++) {              // render both arms outward from the centre
+                g_stripTgt[pos]                       = applyBrightness(heatColor(heatL[pos])); // left arm LED, heat-mapped to colour
+                g_stripTgt[STRIP_LED_COUNT - 1 - pos] = applyBrightness(heatColor(heatR[pos])); // right arm LED, mirrored from the far end
             }
             break;
         }
-        case 6: {
-            static int8_t  pos      = 0;
-            static int8_t  dir      = 1;
-            static uint8_t hopTicks = 0;
-            if (++hopTicks < 4) break;
-            hopTicks = 0;
-            for (uint8_t i = 0; i < STRIP_LED_COUNT; i++) g_stripTgt[i] = { 0, 0, 0 };
-            g_stripTgt[pos] = (g_effectDual && pos >= half) ? g_effectBase2 : g_effectBase1;
-            if (pos + dir < 0 || pos + dir >= STRIP_LED_COUNT) dir = (int8_t)-dir;
-            pos = (int8_t)(pos + dir);
+        case 6: {                                                        // BOUNCE - a single LED bouncing back and forth along the strip
+            static int8_t  pos      = 0;                               // current bounce position, persists across calls
+            static int8_t  dir      = 1;                               // current bounce direction, +1 or -1
+            static uint8_t hopTicks = 0;                               // frame counter throttling how often the bounce hops
+            if (++hopTicks < 4) break;                                 // only advance every 4th call
+            hopTicks = 0;                                                // reset the throttle counter
+            for (uint8_t i = 0; i < STRIP_LED_COUNT; i++) g_stripTgt[i] = { 0, 0, 0 }; // blank every LED
+            g_stripTgt[pos] = (g_effectDual && pos >= half) ? g_effectBase2 : g_effectBase1; // light the current bounce position
+            if (pos + dir < 0 || pos + dir >= STRIP_LED_COUNT) dir = (int8_t)-dir; // reverse direction at either end of the strip
+            pos = (int8_t)(pos + dir);                                 // advance to the next bounce position
             break;
         }
-        case 7: {
-            static uint8_t hopTicks = 0;
-            stripDecayAll(235);
-            if (++hopTicks < 3) break;
-            hopTicks = 0;
-            uint8_t led = (uint8_t)random(STRIP_LED_COUNT);
-            uint8_t r, g, b; stripWheel((uint8_t)random(256), r, g, b);
-            g_stripTgt[led] = applyBrightness({ r, g, b });
+        case 7: {                                                        // CONFETTI - a decaying trail with occasional random colourful sparks
+            static uint8_t hopTicks = 0;                                // frame counter throttling how often a new spark fires
+            stripDecayAll(235);                                         // fade every LED's target slightly toward black every frame
+            if (++hopTicks < 3) break;                                 // only fire a new spark every 3rd call
+            hopTicks = 0;                                                // reset the throttle counter
+            uint8_t led = (uint8_t)random(STRIP_LED_COUNT);           // pick a random LED to spark
+            uint8_t r, g, b; stripWheel((uint8_t)random(256), r, g, b); // pick a random hue for the spark
+            g_stripTgt[led] = applyBrightness({ r, g, b });          // light the sparked LED with the random colour
             break;
         }
     }
@@ -303,149 +413,242 @@ static void stripEffectFrame() {
 
 // -- public module surface --------------------------------------------------
 
+/**
+ * Applies a turn-on payload (colours, effect, brightness, speed) to the strip.
+ *
+ * @param p Decoded DIFFUSER_TURN_ON payload.
+ * @returns void.
+ */
 void applyDnPayload(const DnPayload &p) {
-    g_stripBrightness = p.brightness;
-    g_effectTickMs    = (p.speedMs >= STRIP_EFFECT_SPEED_MIN_MS) ? p.speedMs : STRIP_EFFECT_SPEED_MIN_MS;
+    g_stripBrightness = p.brightness;                                  // adopt the requested brightness scale
+    g_effectTickMs    = (p.speedMs >= STRIP_EFFECT_SPEED_MIN_MS) ? p.speedMs : STRIP_EFFECT_SPEED_MIN_MS; // adopt the requested speed, floor-clamped
 
     // r1/r2 swapped vs received order - corrects a physical L/R inversion.
     // base1 always ends up on LED0-4, base2 on LED5-9.
-    StripColor c1 = applyBrightness({ p.r1, p.g1, p.b1 });
-    StripColor c2 = applyBrightness({ p.r2, p.g2, p.b2 });
-    g_effectBase1 = c2;
-    g_effectBase2 = c1;
-    g_effectDual  = p.dual;
+    StripColor c1 = applyBrightness({ p.r1, p.g1, p.b1 });           // brightness-corrected primary colour
+    StripColor c2 = applyBrightness({ p.r2, p.g2, p.b2 });           // brightness-corrected secondary colour
+    g_effectBase1 = c2;                                               // base1 (LED0-4) takes the secondary colour, correcting the L/R swap
+    g_effectBase2 = c1;                                               // base2 (LED5-9) takes the primary colour, correcting the L/R swap
+    g_effectDual  = p.dual;                                           // remember whether this is a dual-colour payload
 
-    if (p.dual) stripApplyDual(c2.r, c2.g, c2.b, c1.r, c1.g, c1.b);
-    else        stripApplyStatic(c1.r, c1.g, c1.b);
-    if (p.effect != 0) stripApplyEffectSet(p.effect);
+    if (p.dual) stripApplyDual(c2.r, c2.g, c2.b, c1.r, c1.g, c1.b); // dual-colour payload - split the strip accordingly
+    else        stripApplyStatic(c1.r, c1.g, c1.b);                  // single-colour payload - apply it to the whole strip
+    if (p.effect != 0) stripApplyEffectSet(p.effect);                // an animated effect was also requested - apply it on top
 }
 
+/**
+ * Looks up an effect's display name by index.
+ *
+ * @param ee Effect index, 0 (static) through STRIP_EFFECT_COUNT.
+ * @returns The effect's name, or "?" if the index is out of range.
+ */
 const char* effectName(uint8_t ee) {
-    if (ee <= STRIP_EFFECT_COUNT) return EFFECT_NAMES[ee];
-    return "?";
+    if (ee <= STRIP_EFFECT_COUNT) return EFFECT_NAMES[ee];           // valid index - look up its name
+    return "?";                                                        // out of range - unknown
 }
 
+/**
+ * Activates the blue out-of-water chase alert on the strip.
+ *
+ * @returns void.
+ */
 void startOowAlert() {
-    g_oowAlertActive = true;
-    g_effectBase1     = { 0, 90, 255 };
-    g_effectDual      = false;
-    LOG::logMsg("WATER", "out of water - blue Chase alert until mode-off command");
-    g_stripMode = STRIP_OOW_CHASE;
+    g_oowAlertActive = true;                                          // record that the alert is now active
+    g_effectBase1     = { 0, 90, 255 };                              // the alert's fixed blue chase colour
+    g_effectDual      = false;                                        // the alert is never a dual-colour effect
+    LOG::logMsg("WATER", "out of water - blue Chase alert until mode-off command"); // announce the alert to the log
+    g_stripMode = STRIP_OOW_CHASE;                                   // switch the strip's rendering mode to the chase
 }
 
+/**
+ * Activates the parfum random-colour breathing cue on the strip.
+ *
+ * @returns void.
+ */
 void startParfumBreathe() {
-    uint8_t r, g, b; stripWheel((uint8_t)random(256), r, g, b);
-    g_parfumBreatheColor = { r, g, b };
-    g_parfumBreatheLevel = 0;
-    g_parfumBreatheDir   = 1;
-    g_stripMode = STRIP_PARFUM_BREATHE;
+    uint8_t r, g, b; stripWheel((uint8_t)random(256), r, g, b);     // pick a random starting hue for the breathe cycle
+    g_parfumBreatheColor = { r, g, b };                              // adopt the random colour
+    g_parfumBreatheLevel = 0;                                         // start fully drained (no LEDs lit yet)
+    g_parfumBreatheDir   = 1;                                          // start in the filling direction
+    g_stripMode = STRIP_PARFUM_BREATHE;                              // switch the strip's rendering mode to the breathe cue
 }
 
+/**
+ * Sets the strip to dual static colour mode, split half/half.
+ *
+ * @param r1 First half's red channel.
+ * @param g1 First half's green channel.
+ * @param b1 First half's blue channel.
+ * @param r2 Second half's red channel.
+ * @param g2 Second half's green channel.
+ * @param b2 Second half's blue channel.
+ * @returns void.
+ */
 void stripApplyDual(uint8_t r1, uint8_t g1, uint8_t b1,
                      uint8_t r2, uint8_t g2, uint8_t b2) {
-    g_stripMode = STRIP_DUAL;
-    stripSetTargetDual(r1, g1, b1, r2, g2, b2);
-    vlogMsg("STRIP", "dual -> #%02X%02X%02X / #%02X%02X%02X", r1, g1, b1, r2, g2, b2);
+    g_stripMode = STRIP_DUAL;                                         // switch the strip's rendering mode to dual static
+    stripSetTargetDual(r1, g1, b1, r2, g2, b2);                      // set the half/half target colours
+    vlogMsg("STRIP", "dual -> #%02X%02X%02X / #%02X%02X%02X", r1, g1, b1, r2, g2, b2); // verbose-log the applied colours
 }
 
+/**
+ * Advances the strip to the next animated effect index, wrapping around.
+ *
+ * @returns void.
+ */
 void stripApplyEffectNext() {
-    g_stripMode  = STRIP_ANIM;
-    g_animEffect = (g_animEffect + 1) % STRIP_EFFECT_COUNT;
-    vlogMsg("STRIP", "effect -> #%u (%s)", g_animEffect + 1, effectName(g_animEffect + 1));
+    g_stripMode  = STRIP_ANIM;                                        // switch the strip's rendering mode to animated
+    g_animEffect = (g_animEffect + 1) % STRIP_EFFECT_COUNT;         // advance to the next effect index, wrapping at the count
+    vlogMsg("STRIP", "effect -> #%u (%s)", g_animEffect + 1, effectName(g_animEffect + 1)); // verbose-log the newly selected effect
 }
 
+/**
+ * Sets a specific effect index (0 = static, 1-8 = animated).
+ *
+ * @param n Effect index to select.
+ * @returns void.
+ */
 void stripApplyEffectSet(uint8_t n) {
-    if (n == 0) {
-        g_stripMode = STRIP_STATIC;
-        vlogMsg("STRIP", "effect -> #0 (STATIC)");
-        return;
+    if (n == 0) {                                                       // effect 0 means "static", not an animated effect
+        g_stripMode = STRIP_STATIC;                                   // switch the strip's rendering mode to static
+        vlogMsg("STRIP", "effect -> #0 (STATIC)");                   // verbose-log the switch to static
+        return;                                                         // done - no animated effect to select
     }
-    g_stripMode  = STRIP_ANIM;
-    g_animEffect = n - 1;
-    vlogMsg("STRIP", "effect -> #%u (%s)", n, effectName(n));
+    g_stripMode  = STRIP_ANIM;                                        // switch the strip's rendering mode to animated
+    g_animEffect = n - 1;                                              // adopt the requested effect (0-based internally, 1-based externally)
+    vlogMsg("STRIP", "effect -> #%u (%s)", n, effectName(n));       // verbose-log the newly selected effect
 }
 
+/**
+ * Sets the strip to a single solid static colour.
+ *
+ * @param r Red channel, 0-255.
+ * @param g Green channel, 0-255.
+ * @param b Blue channel, 0-255.
+ * @returns void.
+ */
 void stripApplyStatic(uint8_t r, uint8_t g, uint8_t b) {
-    g_stripMode = STRIP_STATIC;
-    stripSetTargetAll(r, g, b);
-    vlogMsg("STRIP", "static -> #%02X%02X%02X", r, g, b);
+    g_stripMode = STRIP_STATIC;                                       // switch the strip's rendering mode to static
+    stripSetTargetAll(r, g, b);                                       // set every LED's target to this colour
+    vlogMsg("STRIP", "static -> #%02X%02X%02X", r, g, b);           // verbose-log the applied colour
 }
 
+/**
+ * Turns the strip fully off.
+ *
+ * @returns void.
+ */
 void stripOff() {
-    g_stripMode = STRIP_OFF;
-    stripSetTargetAll(0, 0, 0);
+    g_stripMode = STRIP_OFF;                                          // switch the strip's rendering mode to off
+    stripSetTargetAll(0, 0, 0);                                       // fade every LED's target to black
 }
 
+/**
+ * Encodes the current strip mode/effect as a single status code.
+ *
+ * @returns 0 for off, 1 for static, 2 for dual, 3+effect index for animated.
+ */
 uint8_t stripStatusCode() {
-    switch (g_stripMode) {
-        case STRIP_STATIC: return 1;
-        case STRIP_DUAL:   return 2;
-        case STRIP_ANIM:   return 3 + g_animEffect;
-        default:           return 0;
+    switch (g_stripMode) {                                             // dispatch on the current strip rendering mode
+        case STRIP_STATIC: return 1;                                  // static mode - fixed code 1
+        case STRIP_DUAL:   return 2;                                  // dual mode - fixed code 2
+        case STRIP_ANIM:   return 3 + g_animEffect;                  // animated mode - code offset by the active effect index
+        default:           return 0;                                  // off (or any other transient mode) - code 0
     }
 }
 
+/**
+ * Decodes a strip status code to its display name.
+ *
+ * @param code Status code, as returned by stripStatusCode().
+ * @returns The corresponding display name string.
+ */
 const char* stripStatusName(uint8_t code) {
-    if (code == 0) return "OFF";
-    if (code == 1) return "STATIC";
-    if (code == 2) return "DUAL";
-    return effectName(code - 2);
+    if (code == 0) return "OFF";                                      // code 0 - strip is off
+    if (code == 1) return "STATIC";                                   // code 1 - solid static colour
+    if (code == 2) return "DUAL";                                     // code 2 - dual static colour
+    return effectName(code - 2);                                       // codes 3+ - look up the animated effect's name
 }
 
+/**
+ * Timed tick driving animated-effect frame advancement, when in ANIM mode.
+ *
+ * @returns void.
+ */
 void tickStripEffect() {
-    static unsigned long last = 0;
-    if (g_stripMode != STRIP_ANIM) return;
-    unsigned long now = millis();
-    if (now - last < g_effectTickMs) return;
-    last = now;
-    stripEffectFrame();
+    static unsigned long last = 0;                                     // timestamp of the last frame advance
+    if (g_stripMode != STRIP_ANIM) return;                            // not in animated mode - nothing to tick
+    unsigned long now = millis();                                      // current time
+    if (now - last < g_effectTickMs) return;                          // not yet due for the next frame at the current speed
+    last = now;                                                          // record this frame's time
+    stripEffectFrame();                                                 // advance the active animated effect by one frame
 }
 
+/**
+ * Timed tick fading each LED's current colour toward its target colour.
+ *
+ * @returns void.
+ */
 void tickStripFade() {
-    static unsigned long last = 0;
-    unsigned long now = millis();
-    if (now - last < STRIP_TICK_MS) return;
-    last = now;
+    static unsigned long last = 0;                                     // timestamp of the last fade tick
+    unsigned long now = millis();                                      // current time
+    if (now - last < STRIP_TICK_MS) return;                           // not yet due for the next fade tick
+    last = now;                                                          // record this tick's time
 
-    bool changed = false;
-    for (uint8_t i = 0; i < STRIP_LED_COUNT; i++)
-        changed |= stripStepColorProportional(g_stripCur[i], g_stripTgt[i]);
-    if (!changed) return;
+    bool changed = false;                                               // whether any LED actually moved this tick
+    for (uint8_t i = 0; i < STRIP_LED_COUNT; i++)                     // every LED on the strip
+        changed |= stripStepColorProportional(g_stripCur[i], g_stripTgt[i]); // step it toward its target, tracking whether anything moved
+    if (!changed) return;                                              // nothing moved - skip the (relatively expensive) show() call
 
-    for (uint8_t i = 0; i < STRIP_LED_COUNT; i++)
-        g_strip.setPixelColor(i, g_strip.Color(g_stripCur[i].r, g_stripCur[i].g, g_stripCur[i].b));
-    g_strip.show();
+    for (uint8_t i = 0; i < STRIP_LED_COUNT; i++)                     // every LED on the strip
+        g_strip.setPixelColor(i, g_strip.Color(g_stripCur[i].r, g_stripCur[i].g, g_stripCur[i].b)); // push this LED's current colour into the driver buffer
+    g_strip.show();                                                      // send the updated frame to the physical LEDs
 }
 
+/**
+ * Timed tick driving the out-of-water single-LED chase, when active.
+ *
+ * @returns void.
+ */
 void tickStripOowChase() {
-    static unsigned long last = 0;
-    if (g_stripMode != STRIP_OOW_CHASE) return;
-    unsigned long now = millis();
-    if (now - last < STRIP_EFFECT_TICK_MS) return;
-    last = now;
-    stripOowChaseFrame();
+    static unsigned long last = 0;                                     // timestamp of the last chase frame
+    if (g_stripMode != STRIP_OOW_CHASE) return;                       // chase alert not active - nothing to tick
+    unsigned long now = millis();                                      // current time
+    if (now - last < STRIP_EFFECT_TICK_MS) return;                    // not yet due for the next frame
+    last = now;                                                          // record this frame's time
+    stripOowChaseFrame();                                               // advance the chase animation by one frame
 }
 
+/**
+ * Timed tick driving the parfum breathing animation, when active.
+ *
+ * @returns void.
+ */
 void tickStripParfumBreathe() {
-    static unsigned long last = 0;
-    if (g_stripMode != STRIP_PARFUM_BREATHE) return;
-    unsigned long now = millis();
-    if (now - last < STRIP_EFFECT_TICK_MS) return;
-    last = now;
-    stripParfumBreatheFrame();
+    static unsigned long last = 0;                                     // timestamp of the last breathe frame
+    if (g_stripMode != STRIP_PARFUM_BREATHE) return;                  // breathe cue not active - nothing to tick
+    unsigned long now = millis();                                      // current time
+    if (now - last < STRIP_EFFECT_TICK_MS) return;                    // not yet due for the next frame
+    last = now;                                                          // record this frame's time
+    stripParfumBreatheFrame();                                         // advance the breathe animation by one frame
 }
 
+/**
+ * Timed tick driving the WiFi-connecting rainbow cue animation, when active.
+ *
+ * @returns void.
+ */
 void tickStripWifiCue() {
-    static unsigned long last = 0;
-    if (g_stripMode != STRIP_WIFI_CUE) return;
-    unsigned long now = millis();
-    if (now - last < STRIP_EFFECT_TICK_MS) return;
-    last = now;
-    g_animPhase++;
-    for (uint8_t i = 0; i < STRIP_LED_COUNT; i++) {
-        uint8_t h = g_animPhase + (uint8_t)(i * (256 / STRIP_LED_COUNT));
-        uint8_t r, gc, b; stripWheel(h, r, gc, b);
-        g_stripTgt[i] = { r, gc, b };
+    static unsigned long last = 0;                                     // timestamp of the last cue frame
+    if (g_stripMode != STRIP_WIFI_CUE) return;                        // WiFi cue not active - nothing to tick
+    unsigned long now = millis();                                      // current time
+    if (now - last < STRIP_EFFECT_TICK_MS) return;                    // not yet due for the next frame
+    last = now;                                                          // record this frame's time
+    g_animPhase++;                                                      // advance the shared animation phase counter
+    for (uint8_t i = 0; i < STRIP_LED_COUNT; i++) {                   // every LED on the strip
+        uint8_t h = g_animPhase + (uint8_t)(i * (256 / STRIP_LED_COUNT)); // this LED's hue, offset by position and current phase
+        uint8_t r, gc, b; stripWheel(h, r, gc, b);                    // convert the hue to RGB
+        g_stripTgt[i] = { r, gc, b };                                 // set this LED's target colour for the rainbow sweep
     }
 }
 
