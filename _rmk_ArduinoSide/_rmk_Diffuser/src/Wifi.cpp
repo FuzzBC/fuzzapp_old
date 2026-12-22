@@ -8,11 +8,17 @@
 #include "Log.h"                                                        // LOG::logMsg()/dbgWrite()/vlogMsg macro
 #include "Strip.h"                                                      // STRIP::stripOff()/tickStripWifiCue()/tickStripFade()
 #include "ModeButton.h"                                                 // MODE::pulseModeShort()/pulseModeRaw()/applyShutdown()/tickPinRelease()
-#include "ProtoLink.h"                                                  // PROTOLINK::udpOpen()
+#include "ProtoLink.h"                                                // PROTOLINK::udpOpen()
+#include "Usage.h"                                                    // USAGE::saveUsageToEeprom()
 #include "../_rmk_Diffuser_DEF.h"                                       // compile-time constants (WIFI_SSID, OTA_HOSTNAME, ...)
 #include <ArduinoOTA.h>                                                 // over-the-air firmware update support
 
-namespace WIFI {
+namespace WIFI {                                                      // WiFi and OTA module
+
+static const unsigned long WIFI_CONNECT_GIVEUP_MS = 45000UL;           // runtime connect attempt abandoned after this, so tickWifi() can retry (> boot's 30 s timeout)
+static unsigned long       s_connStartMs = 0;                         // when the current non-blocking connect attempt began
+static StripMode           s_prevStripMode = STRIP_OFF;               // strip mode the connecting cue replaced
+static StripColor          s_prevStripTgt[STRIP_LED_COUNT];           // LED targets the connecting cue replaced
 
 /**
  * Starts a non-blocking WiFi.begin() connection attempt and switches the
@@ -20,11 +26,16 @@ namespace WIFI {
  *
  * @returns void.
  */
-static void beginWifiConnect() {
+static void beginWifiConnect() {                                      // starts a non-blocking WiFi.begin() connection attempt and switches the strip to the connecting cue animation
     WiFi.begin(WIFI_SSID, WIFI_PASS);                                 // start the non-blocking connection attempt
     g_wifiConnecting = true;                                          // mark a connection attempt as now in progress
+    s_connStartMs    = millis();                                       // remember when this attempt began, for the give-up timeout
     g_wifiConnNextMs = millis();                                       // schedule the first connecting-cue tick immediately
-    g_stripMode      = STRIP_WIFI_CUE;                                // switch the strip's rendering mode to the connecting cue
+    if (g_stripMode != STRIP_WIFI_CUE) {                              // first attempt after the strip showed something else
+        s_prevStripMode = g_stripMode;                                // keep the mode to restore after the reconnect
+        memcpy(s_prevStripTgt, g_stripTgt, sizeof(s_prevStripTgt));   // keep the LED targets as well
+    }
+    g_stripMode     = STRIP_WIFI_CUE;                                 // switch the strip's rendering mode to the connecting cue
     g_animPhase      = 0;                                              // reset the animation phase for the fresh cue
 }
 
@@ -39,7 +50,7 @@ static void beginWifiConnect() {
  *
  * @returns void.
  */
-static void startWifiSequence() {
+static void startWifiSequence() {                                     // begins the post-connect MODE-stepping calibration sequence, used to discover the current mode by stepping the button and watching for the mirrored
     if (g_parfumActive) {                                              // a parfum window is running - don't disturb it with calibration presses
         vlogMsg("SEQ", "parfum active - calibration deferred");     // verbose-log the deferral
         g_seqPhase = SEQ_DONE;                                        // mark the sequence as (trivially) done - no calibration this boot
@@ -67,7 +78,7 @@ static void startWifiSequence() {
  *
  * @returns void.
  */
-void connectWiFi() {
+void connectWiFi() {                                                  // performs a blocking WiFi connect with timeout, used only during setup()
     if (WiFi.status() == WL_CONNECTED) return;                       // already connected - nothing to do
     LOG::logMsg("WIFI", "connecting to %s", WIFI_SSID);             // announce the connection attempt
     WiFi.mode(WIFI_STA);                                               // ensure station mode, not AP mode
@@ -93,9 +104,12 @@ void connectWiFi() {
  *
  * @returns void.
  */
-void finishWifiConnect() {
+void finishWifiConnect() {                                            // finishes a successful WiFi connection
     g_wifiConnecting = false;                                          // the connection attempt is now resolved
-    STRIP::stripOff();                                                 // clear the connecting cue from the strip
+    if (g_stripMode == STRIP_WIFI_CUE) {                              // the cue still owns the strip - nothing newer replaced it
+        g_stripMode = s_prevStripMode;                                // give the strip back to whatever ran before the drop (OFF at boot)
+        memcpy(g_stripTgt, s_prevStripTgt, sizeof(s_prevStripTgt));   // restore the LED targets it had
+    }
     LOG::logMsg("WIFI", "OK: %s", WiFi.localIP().toString().c_str()); // announce the successful connection and assigned IP
     g_telnetSrv.begin();                                               // start the Telnet console server
     g_telnetSrv.setNoDelay(true);                                     // disable Nagle's algorithm for responsive console output
@@ -113,17 +127,20 @@ void finishWifiConnect() {
  *
  * @returns void.
  */
-void setupOTA() {
+void setupOTA() {                                                     // configures and starts ArduinoOTA with its start/end/progress/error callbacks
     ArduinoOTA.setHostname(OTA_HOSTNAME);                             // advertise this device under its configured OTA hostname
     ArduinoOTA.setPassword(OTA_PASSWORD);                             // require the configured OTA password
     ArduinoOTA.onStart([]() {                                          // callback fired when an OTA update begins
-        LOG::logMsg("OTA", "start: %s",                              // announce the update kind (firmware sketch or filesystem image)
-            (ArduinoOTA.getCommand() == U_FLASH) ? "sketch" : "filesystem");
+        pinMode(MODE_PIN, INPUT);                                     // loop() stops during the transfer - never leave the button held
+        g_modePinPending = false;                                     // the pin has just been released
+        USAGE::saveUsageToEeprom(false);                              // the device reboots afterwards - keep the usage counted so far
+        LOG::logMsg("OTA", "start: %s",                               // announce the update kind (firmware sketch or filesystem image)
+                  (ArduinoOTA.getCommand() == U_FLASH) ? "sketch" : "filesystem"); // name of the image being written
     });
     ArduinoOTA.onEnd([]()                     { LOG::logMsg("OTA", "done - rebooting"); ESP.restart(); }); // callback fired on successful completion - reboot into the new firmware
     ArduinoOTA.onProgress([](unsigned int p, unsigned int t) {       // callback fired periodically during transfer
 #ifdef DIF_DEBUG_VERBOSE
-        LOG::dbgPrintf("[OTA   ] %u%%\r", p / (t / 100));           // verbose builds: print a live percentage on one line
+        LOG::dbgPrintf("[OTA  ] %u%%\r", t ? (unsigned)((uint64_t)p * 100U / t) : 0U); // live percentage, safe for any image size
 #else
         (void)p; (void)t;                                             // non-verbose builds: suppress unused-parameter warnings
 #endif
@@ -147,7 +164,7 @@ void setupOTA() {
  *
  * @returns void.
  */
-void tickLed() {
+void tickLed() {                                                      // blinks the status LED while WiFi is disconnected, or holds it solid (active-LOW off) once connected
     if (WiFi.status() == WL_CONNECTED) digitalWrite(LED_PIN, HIGH); // connected - hold the LED off (active-LOW)
     else                               digitalWrite(LED_PIN, !digitalRead(LED_PIN)); // disconnected - toggle the LED to blink
 }
@@ -157,7 +174,7 @@ void tickLed() {
  *
  * @returns void.
  */
-void tickWifi() {
+void tickWifi() {                                                     // detects a lost WiFi connection and restarts the connect sequence
     if (WiFi.status() == WL_CONNECTED) return;                       // still connected - nothing to do
     if (g_wifiConnecting) return;                                     // a connection attempt is already in progress - don't start another
     LOG::logMsg("WIFI", "lost - reconnecting...");                  // announce the detected loss
@@ -171,11 +188,16 @@ void tickWifi() {
  *
  * @returns void.
  */
-void tickWifiConnecting() {
+void tickWifiConnecting() {                                           // polls a non-blocking WiFi connect attempt's progress, printing a periodic dot and finishing the connection once it succeeds
     if (!g_wifiConnecting) return;                                    // no connection attempt in progress - nothing to poll
     if (WiFi.status() == WL_CONNECTED) { finishWifiConnect(); return; } // the attempt has succeeded - finish up and stop polling
     unsigned long now = millis();                                      // current time
-    if (now < g_wifiConnNextMs) return;                               // not yet due for the next progress dot
+    if (now - s_connStartMs > WIFI_CONNECT_GIVEUP_MS) {               // attempt has hung - without this g_wifiConnecting stays true and tickWifi() never retries
+        g_wifiConnecting = false;                                      // release the flag so tickWifi() starts a fresh attempt on its next check
+        LOG::logMsg("WIFI", "connect attempt timed out - will retry"); // announce the give-up
+        return;                                                         // nothing more to do this call
+    }
+    if ((long)(now - g_wifiConnNextMs) < 0) return;                   // not yet due for the next progress dot (wrap-safe)
     LOG::dbgWrite(".");                                                // print a progress dot while still connecting
     g_wifiConnNextMs = now + WIFI_SEQ_STEP_MS;                       // schedule the next progress dot
 }
@@ -186,17 +208,18 @@ void tickWifiConnecting() {
  *
  * @returns void.
  */
-void tickWifiSequence() {
+void tickWifiSequence() {                                             // steps the MODE button through the post-connect calibration sequence, one press per call once each prior press's confirmation has settled
     if (!wifiSequenceActive()) return;                                // no calibration sequence in progress - nothing to do
     if (g_modePending) return;                                        // a press is already awaiting buzzer confirmation - wait for it
     if (g_modePinPending) return;                                     // the MODE pin is still being held from a prior press - wait for release
 
     unsigned long now = millis();                                      // current time
-    if (now < g_seqNextMs) return;                                    // not yet due for the next calibration step
+    if ((long)(now - g_seqNextMs) < 0) return;                        // not yet due for the next calibration step (wrap-safe)
 
     if (g_seqModeAttempts >= WIFI_SEQ_MODE_MAX_ATTEMPTS) {           // exceeded the safety cap on calibration attempts
         LOG::logMsg("SEQ", "MODE step cap reached - forcing long-press shutdown"); // announce the forced fallback
         MODE::pulseModeRaw(BTN_LONG_MS);                              // force a long-press to guarantee a known (off) state
+        g_shutdownCmdPending = true;                                  // its beeps are expected, and new presses must wait until it ends
         MODE::applyShutdown();                                         // adopt the off state to match the forced shutdown
         g_seqPhase = SEQ_DONE;                                         // mark the calibration sequence as finished (via the fallback)
         return;                                                          // nothing more to do this call
@@ -214,7 +237,7 @@ void tickWifiSequence() {
  *
  * @returns True if the sequence is active (not NONE and not DONE); false otherwise.
  */
-bool wifiSequenceActive() {
+bool wifiSequenceActive() {                                           // reports whether the post-connect calibration sequence is currently in progress
     return g_seqPhase != SEQ_NONE && g_seqPhase != SEQ_DONE;         // active in either of the in-progress phases
 }
 

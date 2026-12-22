@@ -20,6 +20,7 @@
 #include "DifLink.h"                                                    // DIF::AutoOn/AutoOff diffuser triggers
 #include "Udpraw.h"                                                     // (transitively required by Globals/Led usage below)
 #include <math.h>                                                       // round() used in the collision effect's HB scale factor
+#include <TimeLib.h>                                                    // hour()/minute()/second()/day()/month()/year() (Debug()'s trigger log)
 
 namespace MOTION {                                                      // motion-sensor subsystem namespace
 
@@ -64,11 +65,11 @@ void Status() {                                                          // debo
             }
         }
 
-        if (motionOn && ((MOTION::State.LastCheck + MOTION_CHECK_TIME) < TimeNow)) { // confirmed trigger, and the check-rate limiter allows processing it
+        if (motionOn && (TimeNow - MOTION::State.LastCheck > MOTION_CHECK_TIME)) { // confirmed motion, at most once per interval (rollover-safe)
             if (MOTION::State.Status > motON) {                         // a zone is already lit (motCOM/motBED/motAUTOOFF)
                 if (!MOTION::State.AutoOffTime && simulatedBed) {       // BED still active and no auto-off timer armed yet
-                    MOTION::State.AutoOffTime = TimeNow + ((uint32_t)EE::Get(EE_MOTION_AUTO_OFF_TIME) * 60000); // arm the auto-off deadline
-                } else if (MOTION::State.AutoOffTime && TimeNow >= MOTION::State.AutoOffTime) { // auto-off deadline has passed
+                    MOTION::State.AutoOffTime = (TimeNow + (uint32_t)EE::Get(EE_MOTION_AUTO_OFF_TIME) * 60000UL) | 1UL; // deadline, never exactly 0 because 0 means "not armed"
+                } else if (MOTION::State.AutoOffTime && (int32_t)(TimeNow - MOTION::State.AutoOffTime) >= 0) { // deadline reached (rollover-safe)
                     DLOG_MOTION("auto-off timer elapsed - going motAUTOOFF");   // log the transition
                     MOTION::State.Status = motAUTOOFF;                    // mark the zone as auto-off pending
                     SCHED::KillAllUnlocked();                             // clear any stray unlocked tasks
@@ -89,13 +90,13 @@ void Status() {                                                          // debo
                     // an oversight. Don't "fix" this to also cover COM
                     // without checking that's actually still wanted.
                     if (simulatedBed) {                                   // only BED renews colour
-                        if (EE::Get(EE_MOTION_RANDOM_COLOR) && ((MOTION::State.LastChangeColor + S_TO_MS(EE::Get(EE_MOTION_RENEW_COLOR_TIME))) < TimeNow)) { // random-colour mode and renewal interval elapsed
+                        if (EE::Get(EE_MOTION_RANDOM_COLOR) && (TimeNow - MOTION::State.LastChangeColor > S_TO_MS(EE::Get(EE_MOTION_RENEW_COLOR_TIME)))) { // time for new random colours (rollover-safe)
                             for (int i = 0; i < LED_NUM_TOTAL; i++) {     // walk every physical LED
                                 if ((LED::State.CurrentColor[i].r + LED::State.CurrentColor[i].g + LED::State.CurrentColor[i].b) > 0) { // this LED is currently lit
-                                    LED::State.PackedRGBValue = LED::getRandomColor(); // pick a fresh random colour
-                                    LED::State.TargetColor[i].r = (LED::State.PackedRGBValue >> 16) & 255; // unpack red channel
-                                    LED::State.TargetColor[i].g = (LED::State.PackedRGBValue >> 8) & 255; // unpack green channel
-                                    LED::State.TargetColor[i].b = LED::State.PackedRGBValue & 255; // unpack blue channel
+                                    const uint32_t rgb = LED::getRandomColor(); // pick a fresh random colour
+                                    LED::State.TargetColor[i].r = (uint8_t)(rgb >> 16); // unpack red channel
+                                    LED::State.TargetColor[i].g = (uint8_t)(rgb >> 8); // unpack green channel
+                                    LED::State.TargetColor[i].b = (uint8_t)rgb; // unpack blue channel
                                 }
                             }
                             SCHED::AddTask("MOTION_Status", "T_MOTION_CHANGE_COLOR", T_MOTION_CHANGE_COLOR, SCHED::Unit::MS,
@@ -154,7 +155,7 @@ void Status() {                                                          // debo
                     DIF_Colorx motionColor = { r, g, b, r, g, b };       // build the diffuser colour payload
                     DIF::AutoOn(EE_DIF_MODE_MOTION, &motionColor);       // push it to the diffuser
                 } else {                                                  // fixed motion colour
-                    DIF_Colorx motionColor = { MOTION::State.Color.r, MOTION::State.Color.g, MOTION::State.Color.b,
+                    DIF_Colorx motionColor = { MOTION::State.Color.r, MOTION::State.Color.g, MOTION::State.Color.b, // motion colour for both halves
                                                 MOTION::State.Color.r, MOTION::State.Color.g, MOTION::State.Color.b }; // build the diffuser colour payload from the fixed colour
                     DIF::AutoOn(EE_DIF_MODE_MOTION, &motionColor);       // push it to the diffuser
                 }
@@ -1038,5 +1039,52 @@ const EffectHandler MOTION_ON_HANDLERS[] = {                        // dispatch 
     T_EFFECT_MOTION_ON_5_TheCollision                                   // slot 5: edges zip inward then bloom
 };
 const int MOTION_ON_HANDLERS_COUNT = sizeof(MOTION_ON_HANDLERS) / sizeof(MOTION_ON_HANDLERS[0]); // number of registered motion-on sub-effects
+
+/**
+ * DIAG_HEALTH CAT_MOTION - logs this module's full state: wiring/config,
+ * EE-backed settings, live detection state, and the trigger log ring
+ * buffer.
+ *
+ * @returns void — logs the MOTION diagnostics as a side effect.
+ */
+void Debug() {                                                        // prints this module's settings and live state
+    static const char* const MOTION_NAME[] = { "AUTOOFF", "OFF", "ON", "COM", "BED" }; // status id -> display name, in flash
+
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_MOTION, "MOTION", __func__, "==== MOTION  config ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_MOTION, "MOTION", __func__, "Com pin [%d] bed pin [%d]", MOTION_PIN_COM, MOTION_PIN_BED); // report com pin, bed pin
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_MOTION, "MOTION", __func__, "Check every [%d] ms time fix [%d] ms", MOTION_CHECK_TIME, MOTION_TIME_FIX); // report check every, time fix
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_MOTION, "MOTION", __func__, "Log slots [%d] collision bloom max ticks [%d]", MOTION_LOG_INDEX_MAX, MOTION_COLLISION_BLOOM_MAX_TICKS); // report log slots, collision bloom max ticks
+
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_MOTION, "MOTION", __func__, "==== MOTION  settings ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_MOTION, "MOTION", __func__, "Brightness [%d] on time [%d] s on effect [%d]", // report brightness, on time, on effect
+        EE::Get(EE_MOTION_BRIGHTNESS), EE::Get(EE_MOTION_ON_TIME), EE::Get(EE_MOTION_ON_EFF));
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_MOTION, "MOTION", __func__, "Random colour [%s] divide brightness [%s]", // report random colour, divide brightness
+        EE::Get(EE_MOTION_RANDOM_COLOR) ? "ON" : "OFF", EE::Get(EE_MOTION_DIVIDE_BRIGHTNESS) ? "ON" : "OFF");
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_MOTION, "MOTION", __func__, "Renew colour [%d] s auto-off after [%d] min", // report renew colour, auto-off after
+        EE::Get(EE_MOTION_RENEW_COLOR_TIME), EE::Get(EE_MOTION_AUTO_OFF_TIME));
+
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_MOTION, "MOTION", __func__, "==== MOTION  state ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_MOTION, "MOTION", __func__, "Status [%s] trigger [%s] transitioning [%s]", // report status, trigger, transitioning
+        (MOTION::State.Status < 5) ? MOTION_NAME[MOTION::State.Status] : "?", MOTION::State.Trigger ? "yes" : "no", MOTION::State.Transitioning ? "yes" : "no");
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_MOTION, "MOTION", __func__, "Colour [%d,%d,%d]", MOTION::State.Color.r, MOTION::State.Color.g, MOTION::State.Color.b); // report colour
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_MOTION, "MOTION", __func__, "Last trigger [%lu] ms ago last check [%lu] ms ago colour renewed [%lu] ms ago", // report last trigger, last check, colour renewed
+        TimeNow - MOTION::State.TriggerTime, TimeNow - MOTION::State.LastCheck, TimeNow - MOTION::State.LastChangeColor);
+    if (MOTION::State.AutoOffTime) {                                  // the auto-off timer is running
+        APP::termMsgLog(APP_LOG_INF, APP_SRC_MOTION, "MOTION", __func__, "Auto-off in [%ld] ms", (long)(MOTION::State.AutoOffTime - TimeNow)); // report auto-off in
+    } else {                                                          // timer not running
+        APP::termMsgLog(APP_LOG_INF, APP_SRC_MOTION, "MOTION", __func__, "Auto-off armed [OFF]"); // report the auto-off timer is not running
+    }
+
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_MOTION, "MOTION", __func__, "==== MOTION  trigger log ===="); // section header
+    for (int i = 0; i < MOTION_LOG_INDEX_MAX; i++) {                  // every log entry
+        if (MOTION::State.LOG[i].epoch == 0) continue;                // never used, skip
+        const uint32_t ep = MOTION::State.LOG[i].epoch;               // its timestamp
+        const uint8_t  by = MOTION::State.LOG[i].TriggerBy;           // what triggered it
+        APP::termMsgLog(APP_LOG_INF, APP_SRC_MOTION, "MOTION", __func__, "[%s%d:%s%d:%s%d] [%s%d-%s%d-%d] by [%s]", // report one trigger: when and by which sensor
+            TIMEVAL(hour(ep)), TIMEVAL(minute(ep)), TIMEVAL(second(ep)),
+            TIMEVAL(day(ep)), TIMEVAL(month(ep)), year(ep),
+            (by < 5) ? MOTION_NAME[by] : "?");
+    }
+}
 
 } // namespace MOTION

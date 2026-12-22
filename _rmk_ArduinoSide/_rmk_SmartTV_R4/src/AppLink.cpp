@@ -6,10 +6,14 @@
  *              sink (termMsgLog(), feeding UDP/MQTT telemetry + Serial +
  *              Telnet from one call), the dirty-gated telemetry push
  *              system (updStatus() and its per-group helpers), the
- *              compressed TELEM_COLOR_SYNC pipeline, every DIAG_HEALTH
- *              category dump, the full inbound-opcode dispatcher
- *              (dispatch()/dispatchFrame()), and the background
- *              keep-alive/watchdog tasks that keep the link honest.
+ *              compressed TELEM_COLOR_SYNC pipeline, the full
+ *              inbound-opcode dispatcher (dispatch()/dispatchFrame()), and
+ *              the background keep-alive/watchdog tasks that keep the
+ *              link honest. Every DIAG_HEALTH category dump now lives in
+ *              Diag.cpp (moved out 2026-09-05 when the original 7
+ *              categories grew into a full per-module set, one per
+ *              DBG::Module - see Diag.h) - this file just unpacks the
+ *              payload and calls DIAG::Dump(category).
  * Author:      FuzzBC
  * Date:        2026-08-27
  */
@@ -28,6 +32,7 @@
 #include "Hb.h"                                                      // HB::EndTask/StartEffect, HB handler-table count
 #include "Telnet.h"                                                  // TELNET::IsEnabled/Verbosity/Mirror/SetEnabled
 #include "Debug.h"                                                   // DLOG_APP/DLOGV_APP macros, Debug::print/log
+#include "Diag.h"                                                    // DIAG::Dump() - every DIAG_HEALTH per-category dump
 #include <Frame.h>                                                   // BuildFrame/ParseFrame, Pack/Unpack, opcode payload structs
 #include <string.h>                                                  // memcpy, strlen
 #include <stdio.h>                                                   // snprintf, vsnprintf
@@ -52,7 +57,8 @@ static int      _txP_min = -1;                                       // last-sen
 static int      _txU_accum = -1, _txU_avg = -1, _txU_cnt = -1, _txU_tot = -1; // last-sent TELEM_DIFFUSER_USAGE fields
 static bool     _txF_init = false; static uint16_t _txF_mask = 0;    // last-sent TELEM_FAULTS init flag + mask
 
-static uint8_t _binTxBuffer[APP_UDP_MAX_BUFFER_SIZE];                // shared scratch buffer for TELEM_COLOR_SYNC compression
+static uint8_t _binTxBuffer[APP_UDP_MAX_BUFFER_SIZE];                 // colour-sync assembly buffer
+static IPAddress g_udpFrom(0, 0, 0, 0);                               // sender of the UDP frame being handled
 
 // -- outbound plumbing -------------------------------------------------
 
@@ -66,7 +72,7 @@ static uint8_t _binTxBuffer[APP_UDP_MAX_BUFFER_SIZE];                // shared s
  */
 static void rawSend(const uint8_t *frame, size_t n) {               // sends frame bytes via the active MQTT or UDP transport
     if (State.Suspended) return;                                     // link is suspended (app gone silent) - don't send
-    if (!NET::IsConnected()) return;                                  // no WiFi - nothing to send over
+    if (!NET::Connected_Cached()) return;                             // no WiFi - the cached flag avoids a modem round trip per frame
 
     if (State.ActiveProtocol == APP_TRANSPORT_MQTT) {                // MQTT is the active transport
         MQTT::Publish(frame, n);                                      // publish over the cloud link
@@ -77,17 +83,23 @@ static void rawSend(const uint8_t *frame, size_t n) {               // sends fra
 
     unsigned long startTime = millis();                               // start of the beginPacket retry window
     bool started = false;                                             // whether beginPacket() succeeded
-    while (millis() - startTime < APP_UDP_TIMEOUT) {                  // retry beginPacket() within the timeout
+    uint8_t tries = 0;                                                // beginPacket() attempts so far
+    while (tries++ < 2 || millis() - startTime < APP_UDP_TIMEOUT) {   // retry within the timeout, and always at least once: a lost modem answer alone outlasts it
         if (APP_UDP.beginPacket(APP_RECV_IP, APP_UDP_PORT)) { started = true; break; } // packet opened successfully
     }
     if (!started) return;                                             // never managed to open the packet - give up
 
     APP_UDP.write(frame, n);                                          // write the frame bytes
 
+    static bool lastFailed = false;                                   // the previous packet could not be sent, the app may be gone
+    bool sent = false;                                                // whether this packet was accepted
+    NET::SetModemWait(NET_SEND_WAIT_MS);                              // a refused packet shows up as a missing answer, do not wait long for it
     unsigned long endStart = millis();                                // start of the endPacket retry window
-    while (millis() - endStart < APP_UDP_TIMEOUT) {                   // retry endPacket() within the timeout
-        if (APP_UDP.endPacket() == 1) break;                          // packet sent successfully
-    }
+    do {                                                              // one attempt always, more only if the app was reachable before
+        sent = (APP_UDP.endPacket() == 1);                            // the chip keeps the data, so a repeat sends the same packet
+    } while (!sent && !lastFailed && millis() - endStart < NET_SEND_LIMIT_MS); // repeat while the chip looks up the phone
+    lastFailed = !sent;                                               // with the app gone, the next packets get a single short attempt
+    NET::SetModemWait(NET_MODEM_WAIT_MS);                             // back to the normal limit
 }
 
 /**
@@ -172,26 +184,33 @@ void termMsgLog(uint8_t level, uint8_t source, const char *ns, const char *func,
         return;                                                        // suppress entirely
     }
 
-    char text[160];                                                    // formatted message buffer
-    int off = snprintf(text, sizeof(text), "[%s::%s] ", ns, func);    // format the "[ns::func] " prefix
+    // One buffer serves all three outputs (it used to be three, 500 bytes of a
+    // 1024 byte stack). The text sits at offset 6: the two bytes in front of it
+    // carry level+source for the app frame, and afterwards the same six bytes
+    // become the "[INF] " tag of the console line.
+    const size_t TEXT_MAX = 160;                                      // longest text including its terminator
+    const size_t TAG_LEN  = 6;                                        // length of "[INF] "
+    char  buf[TAG_LEN + TEXT_MAX + 1];                                // tag + text + newline
+    char *text = buf + TAG_LEN;                                       // where the text itself starts
+    int off = snprintf(text, TEXT_MAX, "[%s::%s] ", ns, func);        // "[NS::func] " prefix
     if (off < 0) off = 0;                                              // guard against a formatting error
-    if ((size_t)off < sizeof(text)) {                                  // room left for the actual message
+    if ((size_t)off < TEXT_MAX) {                                     // room left for the message
         va_list args;                                                   // variadic argument list
         va_start(args, format);                                        // begin reading the variadic arguments
-        vsnprintf(text + off, sizeof(text) - off, format, args);       // format the message after the prefix
+        vsnprintf(text + off, TEXT_MAX - off, format, args);          // append the formatted message
         va_end(args);                                                   // done reading the variadic arguments
     }
 
     size_t textLen = strlen(text);                                     // length of the formatted line
-    uint8_t payload[2 + sizeof(text)];                                 // LOG telemetry payload buffer
-    payload[0] = level;                                                 // encode the severity
-    payload[1] = source;                                                // encode the source module
-    memcpy(payload + 2, text, textLen);                                 // append the formatted text
-    sendTelemetry(Opcode::LOG, payload, 2 + textLen);                  // send as a LOG telemetry frame
+    buf[TAG_LEN - 2] = (char)level;                                   // frame payload byte 0: severity
+    buf[TAG_LEN - 1] = (char)source;                                  // frame payload byte 1: module id
+    sendTelemetry(Opcode::LOG, (const uint8_t *)(buf + TAG_LEN - 2), 2 + textLen); // send level + source + text to the app
 
-    static const char* LEVEL_TAG[] = { "ERR", "WRN", "INF", "DBG", "SEC", "GAP" }; // level id -> display tag
-    char line[176];                                                     // Serial/Telnet-formatted line buffer
-    snprintf(line, sizeof(line), "[%s] %s\n", (level <= APP_LOG_GAP) ? LEVEL_TAG[level] : "?", text); // format the tagged, newline-terminated line
+    static const char LEVEL_TAG[][TAG_LEN + 1] = { "[ERR] ", "[WRN] ", "[INF] ", "[DBG] ", "[SEC] ", "[GAP] " }; // level id -> console tag, in flash
+    memcpy(buf, (level <= APP_LOG_GAP) ? LEVEL_TAG[level] : "[  ?] ", TAG_LEN); // overwrite the six header bytes with the tag
+    buf[TAG_LEN + textLen] = '\n';                                    // end the line
+    buf[TAG_LEN + textLen + 1] = '\0';                                // terminate it
+    const char *line = buf;                                           // the finished console line
 
     // ERR/WRN/INF always eligible; DBG (the runtime per-module debug tier -
     // see DebugConfig.h) too, since a DLOG_x()/DLOGV_x() call already only
@@ -369,7 +388,7 @@ static void flushColorSync(bool force) {                            // compresse
         const CRGB c = LED::State.CurrentColor[i];                     // this run's starting colour
 
         int run = 1;                                                    // length of the matching-colour run starting at i
-        while (i + run < LED_START_I_HB && run < 255
+        while (i + run < LED_START_I_HB && run < 255                  // extend the run while the next pixel has changed to the same colour
                && LED::IsChanged(i + run)
                && LED::State.CurrentColor[i + run].r == c.r
                && LED::State.CurrentColor[i + run].g == c.g
@@ -551,7 +570,7 @@ static bool pushFaults() {                                          // computes 
         f = _testFaultsMask;                                            // use the forced mask verbatim
     } else {                                                            // real detection
         f = 0;                                                          // start with no faults
-        if (WiFi.status() != WL_CONNECTED || NET_WifiSt != netWifiOK) f |= APP_FAULT_WIFI; // WiFi unstable
+        if (!NET::Connected_Cached() || NET_WifiSt != netWifiOK) f |= APP_FAULT_WIFI; // WiFi down or still recovering
         if (RTC_Status != rtcOK || NET::RTC_EpochUTC() == 0)          f |= APP_FAULT_NTP; // NTP not synced
         if (State.SaveFailed)                                          f |= APP_FAULT_EEPROM; // last EEPROM write didn't verify
         if (isnan(BME::State.Temperature) || isnan(BME::State.Humidity)) f |= APP_FAULT_BME; // climate sensor unavailable
@@ -583,6 +602,17 @@ static bool pushFaults() {                                          // computes 
 void updStatus(const char *by) {                                    // pushes every dirty-gated telemetry group
     (void)by;                                                          // unused parameter, kept for call-site documentation
 
+    // One shared scratch buffer for every send below, sized to the largest
+    // payload needed (TELEM_DIFFUSER_STATUS's 12B) - each send fills it and
+    // hands it straight to sendTelemetry() before the next one touches it,
+    // so nothing needs to survive between blocks. Was 6 separate same-sized-
+    // as-needed buffers (29B total if the compiler didn't already coalesce
+    // their non-overlapping stack slots); this board's free RAM is down to
+    // a razor-thin margin against its fixed heap/stack reservation, so one
+    // shared 12B buffer instead of six ad-hoc ones is worth doing here even
+    // though it touches otherwise-unrelated blocks.
+    uint8_t txbuf[TELEM_DIFFUSER_STATUS_SIZE];                         // shared packed-payload scratch buffer
+
     const uint8_t tv = (TV::State.Status) ? 1 : 0;                     // TV on/off, as a wire byte
     const uint8_t mo = MOTION::State.Status;                           // motion status, as a wire byte
     const uint8_t ur = (UDPRAW::State.Status) ? 1 : 0;                 // ambilight active, as a wire byte
@@ -592,9 +622,8 @@ void updStatus(const char *by) {                                    // pushes ev
     if (tv != _txS_tv || mo != _txS_mo || ur != _txS_ur || am != _txS_am || ds != _txS_ds) { // at least one status field changed
         _txS_tv = tv; _txS_mo = mo; _txS_ur = ur; _txS_am = am; _txS_ds = ds; // update the dirty-gate cache
         TelemStatusPayload p{ tv, mo, ur, am, ds };                     // wire payload struct
-        uint8_t buf[TELEM_STATUS_SIZE];                                  // packed payload buffer
-        size_t n = Pack(p, buf);                                         // pack the struct into wire bytes
-        sendTelemetry(Opcode::TELEM_STATUS, buf, n);                   // send the telemetry frame
+        size_t n = Pack(p, txbuf);                                       // pack the struct into the shared scratch buffer
+        sendTelemetry(Opcode::TELEM_STATUS, txbuf, n);                 // send the telemetry frame
     }
 
     const int8_t  tp = (isnan(BME::State.Temperature)) ? (int8_t)-128 : (int8_t)constrain((int)BME::State.Temperature, -127, 127); // temperature, clamped/sentinel-on-NaN
@@ -602,25 +631,22 @@ void updStatus(const char *by) {                                    // pushes ev
     if ((int)tp != _txH_tp || (int)hu != _txH_hu) {                    // climate fields changed
         _txH_tp = tp; _txH_hu = hu;                                     // update the dirty-gate cache
         TelemClimatePayload p{ tp, hu };                                // wire payload struct
-        uint8_t buf[TELEM_CLIMATE_SIZE];                                 // packed payload buffer
-        size_t n = Pack(p, buf);                                         // pack the struct into wire bytes
-        sendTelemetry(Opcode::TELEM_CLIMATE, buf, n);                  // send the telemetry frame
+        size_t n = Pack(p, txbuf);                                       // pack the struct into the shared scratch buffer
+        sendTelemetry(Opcode::TELEM_CLIMATE, txbuf, n);                // send the telemetry frame
     }
 
     const uint8_t en = (LED::State.Enabled) ? 1 : 0;                   // LED enabled, as a wire byte
     if ((int)en != _txE_en) {                                          // enable state changed
         _txE_en = en;                                                   // update the dirty-gate cache
         TelemEnablePayload p{ en };                                     // wire payload struct
-        uint8_t buf[TELEM_ENABLE_SIZE];                                  // packed payload buffer
-        size_t n = Pack(p, buf);                                         // pack the struct into wire bytes
-        sendTelemetry(Opcode::TELEM_ENABLE, buf, n);                   // send the telemetry frame
+        size_t n = Pack(p, txbuf);                                       // pack the struct into the shared scratch buffer
+        sendTelemetry(Opcode::TELEM_ENABLE, txbuf, n);                 // send the telemetry frame
     }
 
     if ((int)DIF::State.ParfumMin != _txP_min && (DIF::State.ParfumMin > 0 || _txP_min > 0)) { // parfum minutes changed, and at least one side is non-zero
         TelemParfumRemainingPayload p{ DIF::State.ParfumMin };          // wire payload struct
-        uint8_t buf[TELEM_PARFUM_REMAINING_SIZE];                        // packed payload buffer
-        size_t n = Pack(p, buf);                                         // pack the struct into wire bytes
-        sendTelemetry(Opcode::TELEM_PARFUM_REMAINING, buf, n);         // send the telemetry frame
+        size_t n = Pack(p, txbuf);                                       // pack the struct into the shared scratch buffer
+        sendTelemetry(Opcode::TELEM_PARFUM_REMAINING, txbuf, n);       // send the telemetry frame
     }
     _txP_min = DIF::State.ParfumMin;                                    // update the dirty-gate cache unconditionally
 
@@ -628,12 +654,22 @@ void updStatus(const char *by) {                                    // pushes ev
         ((int)DIF::State.UsageAccumMin != _txU_accum || (int)DIF::State.UsageAvgMin != _txU_avg ||
          (int)DIF::State.UsageRefillCount != _txU_cnt || (int)DIF::State.UsageTotalRefills != _txU_tot)) { // diffuser is responsive AND some usage field changed
         TelemDiffuserUsagePayload p{ DIF::State.UsageAccumMin, DIF::State.UsageAvgMin, DIF::State.UsageRefillCount, DIF::State.UsageTotalRefills }; // wire payload struct
-        uint8_t buf[TELEM_DIFFUSER_USAGE_SIZE];                          // packed payload buffer
-        size_t n = Pack(p, buf);                                         // pack the struct into wire bytes
-        sendTelemetry(Opcode::TELEM_DIFFUSER_USAGE, buf, n);           // send the telemetry frame
+        size_t n = Pack(p, txbuf);                                       // pack the struct into the shared scratch buffer
+        sendTelemetry(Opcode::TELEM_DIFFUSER_USAGE, txbuf, n);         // send the telemetry frame
     }
     _txU_accum = DIF::State.UsageAccumMin; _txU_avg = DIF::State.UsageAvgMin; // update the dirty-gate cache unconditionally
     _txU_cnt   = DIF::State.UsageRefillCount; _txU_tot = DIF::State.UsageTotalRefills; // update the dirty-gate cache unconditionally
+
+    // The app's force-shutdown lock banner needs the real forced_shutdown
+    // bit - see RelayDiffuserStatus() below, called directly from
+    // DifLink.cpp's handleStatus() instead of from here. That path already
+    // has the diffuser's own just-parsed frame bytes on hand (nothing new
+    // to build) and detects the one-bit change against DIF::State.ForcedShutdown
+    // itself (no new dirty-gate cache needed) - both matter on this board,
+    // whose free RAM is down to a razor-thin margin against its fixed
+    // heap/stack reservation (a plain local struct+buffer here was enough
+    // to make the linker's .stack_dummy/.heap sections overlap and fail to
+    // link).
 
     updLux();                                                           // push lux if it changed
     pushLink();                                                         // push link quality if it changed
@@ -651,6 +687,15 @@ void updStatus(const char *by) {                                    // pushes ev
  * telemetry frames anyway, and waiting on 3 separate MQTT messages to
  * arrive was a real contributor to that fetch's flakiness (a longer window
  * for the connection to die in). One request, one reply, done.
+ *
+ * The reply is sent on State.RxProtocol (whichever transport THIS query
+ * actually arrived on), not State.ActiveProtocol - rawSend() otherwise
+ * always routes by ActiveProtocol alone, which would silently send the
+ * reply out over UDP (to a phone that isn't on the LAN to receive it) any
+ * time the board's last full session happened to be local, even though
+ * this specific query just proved a live MQTT round-trip. ActiveProtocol
+ * is saved/restored around the send so the board's real session state
+ * isn't disturbed by answering this one stateless query.
  *
  * @returns void — sends the widget status telemetry as a side effect.
  */
@@ -670,8 +715,134 @@ static void handleWidgetStatusQuery() {                             // answers a
     TelemWidgetStatusPayload p{ tp, hu, diffuserPct, noWater };        // wire payload struct
     uint8_t buf[TELEM_WIDGET_STATUS_SIZE];                              // packed payload buffer
     size_t n = Pack(p, buf);                                             // pack the struct into wire bytes
+
+    uint8_t savedActive = State.ActiveProtocol;                         // remember the board's real active transport
+    State.ActiveProtocol = State.RxProtocol;                             // reply via whichever transport this query arrived on
     sendTelemetry(Opcode::TELEM_WIDGET_STATUS, buf, n);                // send the telemetry frame
+    State.ActiveProtocol = savedActive;                                  // restore the real active transport, untouched
+
     DLOG_APP("WIDGET_STATUS_QUERY -> temp=[%d] hum=[%d] diffuserPct=[%d] noWater=[%d]", (int)tp, (int)hu, (int)diffuserPct, (int)noWater); // log the reply
+}
+
+// ---------------------------------------------------------------------
+// LIVE_MONITOR - DBG > REALTIME popup's 4-channel live dashboard
+// ---------------------------------------------------------------------
+// Deliberately owns ZERO persistent RAM of its own - this board's SRAM
+// is already fully committed (see TELEM_LIVE_MONITOR's protocol note on
+// the loop-timing channel that got cut for exactly this reason; even a
+// single new static byte was enough to push the link past its fixed
+// heap/stack layout). Everything this feature needs to remember - which
+// scheduler task is "mine", the armed flag, the lease-expiry timestamp -
+// rides entirely in the scheduler's own pre-allocated state
+// (SCHED::MAX_TASKS Scratch slots exist whether or not this feature uses
+// one): the task is found by name via findLiveMonitorTask() instead of
+// being cached in a dedicated static, and Scratch.phase/paramA hold the
+// armed flag / lease deadline - Scratch.phase: 1 while armed, 0 while
+// disarmed; Scratch.paramA: the millis() timestamp the current lease
+// expires.
+//
+// Lease-based streaming: SET_LIVE_MONITOR(on=1) arms it AND extends the
+// lease; the popup keeps resending it (a keepalive/re-arm, well inside
+// LIVE_MONITOR_LEASE_MS) for as long as it's open. If the lease expires
+// without a re-arm - the app crashed, the popup was killed, the link
+// dropped - the task notices on its own next tick and disarms itself, so
+// nothing can leave the board streaming forever into the void.
+// SET_LIVE_MONITOR(on=0) disarms immediately instead of waiting out the
+// lease. The task, once created on first arm, is never destroyed again -
+// disarming just parks it at phase==0 (a near-free no-op tick every
+// LIVE_MONITOR_PUSH_MS) rather than paying AddTask()/KillId() churn on
+// every popup open/close.
+static const uint32_t LIVE_MONITOR_LEASE_MS = 5000;                  // auto-disarm if not re-armed within this long
+static const uint32_t LIVE_MONITOR_PUSH_MS  = 200;                   // push cadence while armed
+// Task name is a literal at both use sites (findLiveMonitorTask() and
+// AddTask() in applyLiveMonitor() below) rather than a shared named
+// constant, deliberately - a "const char*" (pointer itself mutable, only
+// the pointee const) is NOT guaranteed flash-only placement the way this
+// file's/Profile.cpp's existing "const char* const" constants are; two
+// identical literals cost nothing extra (the compiler folds duplicate
+// string literals) and sidesteps the question entirely.
+
+static void T_LiveMonitorPush(SCHED::TaskId taskId);                 // forward decl - the task's own periodic callback, defined below
+
+/**
+ * Finds this feature's own scheduler task by name - the zero-RAM
+ * substitute for caching its TaskId in a static (see the block comment
+ * above). O(SCHED::MAX_TASKS) string compares, only ever called from
+ * applyLiveMonitor() (an app-command handler, not a hot path).
+ *
+ * @returns The task's id, or SCHED::TASK_ID_NONE if it hasn't been created yet.
+ */
+static SCHED::TaskId findLiveMonitorTask() {                         // locates the live-monitor task by name, no cached id
+    for (SCHED::TaskId id = 0; id < SCHED::MAX_TASKS; id++) {          // walk every possible slot
+        if (strcmp(SCHED::TaskName(id), "LiveMonitor") == 0) return id; // name matches - this is it
+    }
+    return SCHED::TASK_ID_NONE;                                         // not created yet
+}
+
+/**
+ * SET_LIVE_MONITOR handler - arms/re-arms or disarms the live-monitor
+ * stream. Lazily creates its scheduler task on first arm; every later
+ * call (arm, re-arm, or disarm) finds and reuses that same task via its
+ * Scratch.
+ *
+ * @param on true to arm/re-arm (extends the lease), false to disarm immediately.
+ * @returns void — updates the armed/lease state (in the task's Scratch) as a side effect.
+ */
+static void applyLiveMonitor(bool on) {                              // arms/re-arms or disarms the live-monitor stream
+    SCHED::TaskId id = findLiveMonitorTask();                          // look up the existing task, if any
+
+    if (on && id == SCHED::TASK_ID_NONE) {                              // first-ever arm - create the periodic task
+        id = SCHED::AddTask("APP", "LiveMonitor", T_LiveMonitorPush,
+                SCHED::Unit::MS, LIVE_MONITOR_PUSH_MS, 0, false);        // repeats every LIVE_MONITOR_PUSH_MS, not locked (killable if ever needed)
+        if (id == SCHED::TASK_ID_NONE) {                                 // task table was full (SCHED::MAX_TASKS all in use)
+            DLOG_APP("SET_LIVE_MONITOR -> could not start, task table full"); // log and give up - nothing to arm
+            return;                                                   // nothing further to do
+        }
+    }
+    if (id == SCHED::TASK_ID_NONE) return;                              // never armed and this is a disarm - nothing to do
+
+    SCHED::Scratch &s = SCHED::ScratchFor(id);                          // this task's private state
+    s.phase = on ? 1 : 0;                                                // armed flag
+    if (on) s.paramA = (int32_t)(millis() + LIVE_MONITOR_LEASE_MS);     // (re)start the lease window
+    DLOG_APP("SET_LIVE_MONITOR -> %s", on ? "armed" : "disarmed");     // log the change
+}
+
+/**
+ * The live-monitor task's own periodic callback - runs every
+ * LIVE_MONITOR_PUSH_MS once created (see applyLiveMonitor()), for the
+ * rest of the board's uptime. No-op while disarmed (Scratch.phase==0);
+ * while armed, auto-disarms once the lease (Scratch.paramA) expires,
+ * otherwise pushes one TELEM_LIVE_MONITOR frame carrying all 4 REALTIME
+ * dashboard channels (TV sense pin, motion pins, light sensor, WiFi+free
+ * RAM) in one frame, so the popup's tiles update together instead of
+ * drifting out of sync.
+ *
+ * @param taskId This task's own id, for reading/writing its Scratch.
+ * @returns void — may send telemetry / clear the armed flag as a side effect.
+ */
+static void T_LiveMonitorPush(SCHED::TaskId taskId) {                // periodic live-monitor lease check + telemetry push
+    SCHED::Scratch &s = SCHED::ScratchFor(taskId);                     // this task's private state
+    if (s.phase == 0) return;                                          // disarmed - nothing to do this tick
+
+    if ((int32_t)(millis() - (uint32_t)s.paramA) >= 0) {                // lease expired without a re-arm
+        s.phase = 0;                                                     // auto-disarm
+        DLOG_APP("SET_LIVE_MONITOR -> lease expired, auto-disarmed");  // log the timeout
+        return;                                                       // nothing further to do
+    }
+
+    TelemLiveMonitorPayload p{};                                        // wire payload struct
+    p.tv_pin_raw    = (uint16_t)constrain(TV::State.PinValue, 0, 65535);   // raw TV-sense ADC reading
+    p.tv_pin_state  = TV::State.Status ? 1 : 0;                            // debounced TV on/off
+    p.motion_com    = MOTION::PinStatus(MOTION_PIN_COM);                    // raw COM motion pin
+    p.motion_bed    = MOTION::PinStatus(MOTION_PIN_BED);                    // raw BED motion pin
+    p.light_raw     = (uint16_t)constrain(LISENS::State.Average, 0, 65535); // smoothed light-sensor ADC reading
+    p.light_bracket = (uint8_t)constrain(LISENS::State.Lux, 1, 4);          // classified 1-4 lux bracket
+    p.rssi_dbm      = NET::RssiDbm();                                       // real WiFi RSSI, dBm
+    p.free_ram      = (uint16_t)constrain(getFreeRam(), 0, 65535);          // approximate free RAM, bytes
+
+    uint8_t buf[TELEM_LIVE_MONITOR_SIZE];                                  // packed payload buffer
+    size_t n = Pack(p, buf);                                                // pack the struct into wire bytes
+    sendTelemetry(Opcode::TELEM_LIVE_MONITOR, buf, n);                    // send the telemetry frame
 }
 
 /**
@@ -742,7 +913,10 @@ static void TxCacheReset() {                                        // arms ever
  * @returns void — sends the ACK to the app as a side effect.
  */
 void RelayDiffuserAck(uint8_t appSeq, Proto::AckResult result) {   // forwards a diffuser ACK result to the app
-    sendAck(appSeq, (uint8_t)result);                                  // send the ACK with the relayed result
+    for (uint8_t i = 0; i < APP_DEDUP_SLOTS; i++) {                   // find the command in the retransmit ring
+        if (State.Seen[i].valid && State.Seen[i].seq == appSeq) State.Seen[i].result = (uint8_t)result; // a late retry now gets the diffuser's real answer
+    }
+    sendAck(appSeq, (uint8_t)result);                                 // pass the diffuser's answer on
 }
 
 /**
@@ -754,6 +928,22 @@ void RelayDiffuserAck(uint8_t appSeq, Proto::AckResult result) {   // forwards a
  */
 void RelayDiffuserHistory(const uint8_t *payload, size_t len) {    // forwards a diffuser history payload to the app
     sendTelemetry(Opcode::TELEM_DIFFUSER_HISTORY, payload, len);      // relay it unchanged as telemetry
+}
+
+/**
+ * Forwards a diffuser status payload to the app, unchanged - same pattern
+ * as RelayDiffuserHistory() above. Called only when DifLink.cpp's
+ * handleStatus() sees the forced_shutdown bit actually change, so the
+ * app's force-shutdown lock banner (DiffuserUsagePopup) stays live without
+ * this board needing any new persistent dirty-gate storage of its own -
+ * see handleStatus()'s own comment for why that matters here.
+ *
+ * @param payload Raw TELEM_DIFFUSER_STATUS payload bytes, as received from the diffuser.
+ * @param len Payload length in bytes.
+ * @returns void — relays the payload as telemetry as a side effect.
+ */
+void RelayDiffuserStatus(const uint8_t *payload, size_t len) {     // forwards a diffuser status payload to the app
+    sendTelemetry(Opcode::TELEM_DIFFUSER_STATUS, payload, len);       // relay it unchanged as telemetry
 }
 
 // -- background tasks ------------------------------------------------------
@@ -784,7 +974,7 @@ static void T_KeepAlive(SCHED::TaskId tID) {                        // sends a k
 static void T_WatchdogCheck(SCHED::TaskId tID) {                    // clears the stale app IP after a UDP receive timeout
     (void)tID;                                                         // unused parameter, silence the warning
     if (APP_RECV_IP != INADDR_NONE && APP_RECV_IP != IPAddress(0, 0, 0, 0)) { // a real app IP is currently cached
-        if ((Ard.LastUdpReceive + ARD_TIMEOUT) <= TimeNow) {            // no UDP packet from it in too long
+        if (TimeNow - Ard.LastUdpReceive >= ARD_TIMEOUT) {            // silent for too long (rollover-safe)
             APP_RECV_IP = INADDR_NONE;                                   // clear the stale IP
         }
     }
@@ -868,6 +1058,36 @@ static void T_END_TEST_MODE(SCHED::TaskId taskId) {                 // auto-canc
     SCHED::KillId(taskId);                                              // stop this auto-cancel task
 }
 
+/**
+ * Starts the keep-alive ping, or restarts its countdown if already running.
+ *
+ * @returns void.
+ */
+static void armKeepAlive() {                                          // starts or restarts the keep-alive ping
+    if (State.KeepAliveID == SCHED::TASK_ID_NONE)                     // not running
+        State.KeepAliveID = SCHED::AddTask("APP_Connected", "T_KeepAlive", T_KeepAlive, SCHED::Unit::MS, KeepAlive_MS, KeepAlive_MS, true); // register it
+    else                                                              // already running
+        SCHED::ResetTime(State.KeepAliveID);                          // traffic just proved the link, wait a full interval again
+}
+
+/**
+ * Starts a colour (mode 0) or brightness (mode 1) fade of the selected LEDs.
+ * A fade of the same kind re-reads its targets on every tick, so dragging a
+ * slider keeps feeding the running one instead of stacking a task per step.
+ *
+ * @param by      Name of the caller, for the log.
+ * @param mode    0 = colour, 1 = brightness.
+ * @param delayMs Delay before the first step, ms.
+ * @returns void.
+ */
+static void startSmoothChange(const char *by, int mode, uint32_t delayMs) { // starts a fade unless one of its kind is running
+    for (SCHED::TaskId id = 0; id < SCHED::MAX_TASKS; id++) {         // look at every task slot
+        if (strcmp(SCHED::TaskName(id), "T_SMOOTH_CHANGE") == 0 && SCHED::ScratchFor(id).paramA == mode) return; // already fading, it picks the new target up
+    }
+    const SCHED::TaskId id = SCHED::AddTask(by, "T_SMOOTH_CHANGE", LED::T_SMOOTH_CHANGE, SCHED::Unit::MS, SMOOTH_CHANGE_TICK_MS, delayMs, false); // register the fade
+    SCHED::ScratchFor(id).paramA = mode;                              // tell it which kind it is
+}
+
 // -- HELLO / welcome ---------------------------------------------------
 
 /**
@@ -896,11 +1116,8 @@ static void cmdConnected(uint8_t transport) {                       // handles H
 
     updColors_Force();                                                 // force a full colour sync
 
-    State.Suspended = false;                                            // the link is definitely live now
-    if (State.KeepAliveID == SCHED::TASK_ID_NONE)                       // no keepalive task registered yet
-        State.KeepAliveID = SCHED::AddTask("APP_Connected", "T_KeepAlive", T_KeepAlive, SCHED::Unit::MS, KeepAlive_MS, KeepAlive_MS, true); // register it
-    else                                                                 // keepalive task already exists
-        SCHED::ResetTime(State.KeepAliveID);                            // just restart its interval countdown
+    State.Suspended = false;                                          // the app is here
+    armKeepAlive();                                                   // start or restart the keep-alive ping
 }
 
 // -- test mode -----------------------------------------------------------
@@ -913,14 +1130,14 @@ static void cmdConnected(uint8_t transport) {                       // handles H
  */
 static const char* TestModeName(uint8_t m) {                        // returns a human-readable test mode name
     switch (m) {                                                         // map the raw value to its display name
-        case _testmode_none:       return "none";
-        case _testmode_tvOn:       return "TV ON";
-        case _testmode_tvOff:      return "TV OFF";
-        case _testmode_udpraw:     return "UDPRAW";
-        case _testmode_motionCom:  return "MOTION COM";
-        case _testmode_motionBed:  return "MOTION BED";
-        case _testmode_dif:        return "DIFFUSER";
-        case _testmode_lux:        return "LUX";
+        case _testmode_none:       return "none";                     // no test running
+        case _testmode_tvOn:       return "TV ON";                    // TV simulated on
+        case _testmode_tvOff:      return "TV OFF";                   // TV simulated off
+        case _testmode_udpraw:     return "UDPRAW";                   // ambilight stream simulated
+        case _testmode_motionCom:  return "MOTION COM";               // COM motion simulated
+        case _testmode_motionBed:  return "MOTION BED";               // BED motion simulated
+        case _testmode_dif:        return "DIFFUSER";                 // diffuser test
+        case _testmode_lux:        return "LUX";                      // light level forced
         default:                   return "UNKNOWN";                    // unrecognized raw value
     }
 }
@@ -936,21 +1153,20 @@ static const char* TestModeName(uint8_t m) {                        // returns a
  * @returns AckResult::OK on a valid value, REJECTED otherwise.
  */
 static AckResult cmdTestDiffuser(uint8_t val, uint8_t relaySeq) {  // exercises the diffuser from the Test Mode UI
-    DIF::ArmRelay(relaySeq);                                            // arm the relay for whichever command below fires
+    if (val != 0x00 && val != 0xFF && val > DIF_MODE_MAX) return AckResult::REJECTED; // reject first: an armed relay would attach itself to the next diffuser command
+    DIF::ArmRelay(relaySeq);                                          // the diffuser's own ack answers the app
 
-    if (val == 0x00) {                                                   // shutdown requested
+    if (val == 0x00) {                                                // 0 = switch off
         DIF::Shutdown();                                                 // shut the diffuser off
     } else if (val == 0xFF) {                                            // re-push with a fresh random colour pair
         const uint32_t c1 = LED::getRandomColor();                      // roll the first random colour
         const uint32_t c2 = LED::getRandomColor();                      // roll the second random colour
-        DIF_Colorx c = { (uint8_t)(c1 >> 16), (uint8_t)(c1 >> 8), (uint8_t)c1,
+        DIF_Colorx c = { (uint8_t)(c1 >> 16), (uint8_t)(c1 >> 8), (uint8_t)c1, // two random colours, split into channels
                          (uint8_t)(c2 >> 16), (uint8_t)(c2 >> 8), (uint8_t)c2 }; // pack both into a dual colour struct
         const uint8_t mode = (DIF::State.Mode >= 1 && DIF::State.Mode <= DIF_MODE_MAX) ? DIF::State.Mode : 1; // reuse the current/last valid mode, or default to 1
         DIF::TurnOn(mode, EE::Get(EE_DIF_EFFECT), &c);                  // turn on with the fresh random colours
-    } else if (val <= DIF_MODE_MAX) {                                    // a specific mode requested
-        DIF::TurnOn(val, EE::Get(EE_DIF_EFFECT));                        // turn on in that mode, deriving colour from the strip
-    } else {                                                              // out-of-range value
-        return AckResult::REJECTED;                                      // reject it
+    } else {                                                          // 1..DIF_MODE_MAX = that mode
+        DIF::TurnOn(val, EE::Get(EE_DIF_EFFECT));                     // current colours and effect
     }
     return AckResult::OK;                                                // command accepted
 }
@@ -1029,13 +1245,18 @@ static AckResult applySettingsWrite(const uint8_t *pairs, size_t len) { // valid
 
         bool rejected = false;                                          // whether this specific pair's value is invalid
         switch (item) {                                                  // validate against the matching handler-table count, where applicable
-            case EE_TV_ON_EFF:     if (value >= TV::TV_ON_HANDLERS_COUNT)     rejected = true; break;
-            case EE_TV_OFF_EFF:    if (value >= TV::TV_OFF_HANDLERS_COUNT)    rejected = true; break;
-            case EE_TV_ON_HB_EFF:  if (value >= TV::HB_ON_HANDLERS_COUNT)     rejected = true; break;
-            case EE_MOTION_ON_EFF: if (value >= MOTION::MOTION_ON_HANDLERS_COUNT) rejected = true; break;
-            case EE_HB_EFFECT:     if (value > HB::EFFECT_HANDLERS_COUNT)     rejected = true; break;
-            case EE_DIF_EFFECT:    if (value > DIF_EFFECT_COUNT)              rejected = true; break;
-            case EE_DIF_BRIGHTNESS: if (value > APP_BRIGHT)                   rejected = true; break;
+            case EE_TV_ON_EFF:     if (value >= TV::TV_ON_HANDLERS_COUNT)     rejected = true; break; // no such TV-on effect
+            case EE_TV_OFF_EFF:    if (value >= TV::TV_OFF_HANDLERS_COUNT)    rejected = true; break; // no such TV-off effect
+            case EE_TV_ON_HB_EFF:  if (value >= TV::HB_ON_HANDLERS_COUNT)     rejected = true; break; // no such HeartBeat turn-on effect
+            case EE_MOTION_ON_EFF: if (value >= MOTION::MOTION_ON_HANDLERS_COUNT) rejected = true; break; // no such motion effect
+            case EE_HB_EFFECT:     if (value > HB::EFFECT_HANDLERS_COUNT)     rejected = true; break; // no such HeartBeat idle effect (0 = none is allowed)
+            case EE_DIF_EFFECT:    if (value > DIF_EFFECT_COUNT)              rejected = true; break; // no such diffuser effect
+            case EE_DIF_BRIGHTNESS: if (value > APP_BRIGHT) rejected = true; break; // above the brightness ceiling
+            case EE_DIF_MODE_TV:                                      // the diffuser modes all share one range: 0 = off, 1..DIF_MODE_MAX
+            case EE_DIF_MODE_MOTION:                                  // same range
+            case EE_DIF_MODE_UDPRAW:                                  // same range
+            case EE_DIF_MODE_AMBIENT:                                 // same range
+            case EE_DIF_IDLE_MODE: if (value > DIF_MODE_MAX) rejected = true; break; // no such diffuser mode
             default: break;                                              // no extra range check needed
         }
         if (rejected) { anyRejected = true; continue; }                 // skip this invalid pair
@@ -1083,9 +1304,13 @@ static AckResult applyAmbientMode(bool on) {                        // turns amb
 
         Am.Status = true;                                                // mark ambient mode as active
         MOTION::State.Status = motOFF;                                  // suspend motion detection while ambient mode owns the strip
-        LED::setRandomColor(false);                                     // clear the "random colour pending" flag
+        LED::setRandomColor(false);                                   // ambient uses its own stored colours
 
-        SCHED::Scratch &S = SCHED::ScratchFor(SCHED::AddTask("APP_AmbientMode", "T_AMBIENT_MODE_ON", LED::T_AMBIENT_MODE_ON, SCHED::Unit::MS, SMOOTH_CHANGE_TICK_MS, 0, false)); // register the ambient-on fade task
+        HB::EndTask();                                                // the idle HB effect would fight the ambient fade
+        SCHED::KillAllUnlocked();                                     // so would any fade or TV-off sequence still running
+        TV::State.Transitioning = false;                              // whichever TV sequence was running is gone now
+        MOTION::State.Transitioning = false;                          // same for motion
+        SCHED::Scratch &S = SCHED::ScratchFor(SCHED::AddTask("APP_AmbientMode", "T_AMBIENT_MODE_ON", LED::T_AMBIENT_MODE_ON, SCHED::Unit::MS, SMOOTH_CHANGE_TICK_MS, 0, false)); // start the ambient fade
         S.phase = 1;                                                     // initialize its phase
 
         uint16_t sumR = 0, sumG = 0, sumB = 0, litCount = 0;             // running sums for the diffuser's average colour
@@ -1168,8 +1393,7 @@ static void handleLedSetColor(const uint8_t *payload, size_t len) { // applies L
     LED::setRandomColor(false);                                         // clear the "random colour pending" flag
     LED::setColorToSelected(p.r, p.g, p.b);                             // stage the colour as the target for every selected LED
 
-    SCHED::Scratch &S = SCHED::ScratchFor(SCHED::AddTask("ChangeColor", "T_SMOOTH_CHANGE", LED::T_SMOOTH_CHANGE, SCHED::Unit::MS, SMOOTH_CHANGE_TICK_MS, 20, false)); // register the smooth-change animation task
-    S.paramA = 0;   // colour mode
+    startSmoothChange("ChangeColor", 0, 20);                          // fade the selected LEDs to the new colour
 
     if (EE::Get(EE_HB_DUAL_COLOR) != 0) {                                // HB was in dual-colour mode
         EE::Set(EE_HB_DUAL_COLOR, 0);                                    // a plain colour set switches HB back to solid
@@ -1239,8 +1463,8 @@ static void handleLedSetDualColor(const uint8_t *payload, size_t len) { // appli
  */
 static void handleLedGetDualColor() {                               // sends current dual-colour telemetry
     TelemDualColorPayload p{                                            // wire payload struct
-        LED::State.CurrentColor[LED::UCOM(0)].r, LED::State.CurrentColor[LED::UCOM(0)].g, LED::State.CurrentColor[LED::UCOM(0)].b,
-        LED::State.CurrentColor[LED::UCOM(1)].r, LED::State.CurrentColor[LED::UCOM(1)].g, LED::State.CurrentColor[LED::UCOM(1)].b
+        LED::State.CurrentColor[LED::UCOM(0)].r, LED::State.CurrentColor[LED::UCOM(0)].g, LED::State.CurrentColor[LED::UCOM(0)].b, // left colour
+        LED::State.CurrentColor[LED::UCOM(1)].r, LED::State.CurrentColor[LED::UCOM(1)].g, LED::State.CurrentColor[LED::UCOM(1)].b // right colour
     };
     uint8_t buf[TELEM_DUAL_COLOR_SIZE];                                  // packed payload buffer
     size_t n = Pack(p, buf);                                             // pack the struct into wire bytes
@@ -1284,7 +1508,7 @@ static void handleLedSetBrightness(const uint8_t *payload, size_t len) { // appl
     if (isUdpraw) {                                                      // ambilight is active
         LED::UDPRAW_SetColor(LED::State.StreamColor.r, LED::State.StreamColor.g, LED::State.StreamColor.b, br); // re-apply the stream colour at the new brightness
         updDeltaColors();                                                // flag a colour sync
-        DIF_Colorx colorOverride = { LED::State.StreamColor.r, LED::State.StreamColor.g, LED::State.StreamColor.b,
+        DIF_Colorx colorOverride = { LED::State.StreamColor.r, LED::State.StreamColor.g, LED::State.StreamColor.b, // stream colour for both halves
                                      LED::State.StreamColor.r, LED::State.StreamColor.g, LED::State.StreamColor.b }; // stage the stream colour for the diffuser
         DIF::PushLiveIfActive(&colorOverride);                          // re-push the diffuser's live colour
         return;                                                          // done
@@ -1294,8 +1518,7 @@ static void handleLedSetBrightness(const uint8_t *payload, size_t len) { // appl
 
     LED::setBrightnessToSelected(br);                                   // stage the brightness as the target for every selected LED
 
-    SCHED::Scratch &S = SCHED::ScratchFor(SCHED::AddTask("ChangeBrightness", "T_SMOOTH_CHANGE", LED::T_SMOOTH_CHANGE, SCHED::Unit::MS, SMOOTH_CHANGE_TICK_MS, 50, false)); // register the smooth-change animation task
-    S.paramA = 1;   // brightness mode
+    startSmoothChange("ChangeBrightness", 1, 50);                     // fade the selected LEDs to the new brightness
 
     MOTION::State.Status = motOFF;                                      // suspend motion detection - a manual brightness set takes precedence
 }
@@ -1313,7 +1536,9 @@ static void handleLedSetEnable() {                                  // toggles t
         MOTION::State.Status = motOFF;                                  // suspend motion detection
         UDPRAW::State.Status = false;                                   // clear ambilight state
 
-        LED::ForceOffAndKillTasks("Enable_Disable");                    // force every LED off and kill all animation tasks
+        LED::ForceOffAndKillTasks("Enable_Disable");                  // everything dark, every animation stopped
+        TV::State.Transitioning = false;                              // the TV sequence was just killed - a stale flag would block MQTT reconnects
+        MOTION::State.Transitioning = false;                          // same for motion
         DIF::Shutdown();                                                 // shut the diffuser off
 
         updDeltaColors();                                                // flag a colour sync
@@ -1364,186 +1589,43 @@ static void handleDiffuserParfumStart(const uint8_t *payload, size_t len, uint8_
     DIF::Parfum(p.minutes, p.mode);                                     // forward the parfum-start command
 }
 
-/**
- * DIAG_HEALTH categories - real, distinct dumps (not the original 22-item
- * per-module '"K" debug switch, which never had a wire opcode in this
- * protocol to begin with - see Debug.h's class doc). Kept small and
- * honest: each one prints genuinely different fields, unlike the app's
- * old debug grid where every entry collapsed to this same HEALTH block
- * regardless of which was tapped.
- */
-enum DiagCategory {                                                    // DIAG_HEALTH sub-category ids
-    DIAG_CAT_HEALTH  = 0,                                                // general health summary
-    DIAG_CAT_NETWORK = 1,                                                // WiFi/MQTT/RTC diagnostics
-    DIAG_CAT_LED     = 2,                                                // LED subsystem diagnostics
-    DIAG_CAT_MOTION  = 3,                                                // motion diagnostics
-    DIAG_CAT_TV      = 4,                                                // TV diagnostics
-    DIAG_CAT_TASK    = 5,                                                // scheduler diagnostics
-    DIAG_CAT_EEPROM  = 6,                                                // EEPROM settings diagnostics
-};
+// Diag.cpp's Dump() is the "principal" DIAG_HEALTH dispatcher - it just
+// routes each category to that module's own Debug(), same pattern as
+// Setup()/Loop() living in each module rather than one giant switch.
+// APP::Debug() below is this module's own contribution to that set.
 
 /**
- * Logs a general health summary: uptime, WiFi, free RAM, LED/TV/diffuser
- * state, EEPROM save status.
+ * DIAG_HEALTH CAT_APP - logs this module's own link state (phone-app UDP/
+ * MQTT session), plus the ambient-mode toggle - Am.Status lives here in
+ * namespace APP, even though the background colours it arms live in
+ * LED::State (see LED::Debug()).
  *
- * @returns void — logs the health summary as a side effect.
+ * @returns void — logs the APP diagnostics as a side effect.
  */
-static void diagHealth() {                                          // logs a health summary (uptime, WiFi, RAM, states)
-    bool wifiOk = (WiFi.status() == WL_CONNECTED);                     // current WiFi connectivity
-    bool ramOk  = (getFreeRam() >= 4000);                               // whether free RAM is above the healthy floor
-    unsigned long s = millis() / 1000UL;                                // uptime, seconds
-    unsigned long d = s / 86400UL, h = (s % 86400UL) / 3600UL, m = (s % 3600UL) / 60UL, r = s % 60UL; // uptime broken into d/h/m/s
-    termMsgLog(APP_LOG_INF, APP_SRC_SYS, "APP", "DiagHealth", "==== HEALTH SUMMARY ===="); // section header
-    termMsgLog(APP_LOG_INF, APP_SRC_SYS, "APP", "DiagHealth", "Uptime [%lud %02luh %02lum %02lus]", d, h, m, r); // uptime line
-    termMsgLog(APP_LOG_INF, APP_SRC_NET, "APP", "DiagHealth", "WiFi [%s] (%d dBm)", wifiOk ? "OK" : "DOWN", (int)WiFi.RSSI()); // WiFi line
-    termMsgLog(APP_LOG_INF, APP_SRC_SYS, "APP", "DiagHealth", "RAM free [%d] of [%d] B%s", getFreeRam(), ARD_RAM_TOTAL, ramOk ? "" : " [LOW]"); // RAM line
-    termMsgLog(APP_LOG_INF, APP_SRC_LED, "APP", "DiagHealth", "LEDs [%s]", LED::State.Enabled ? "enabled" : "disabled"); // LED enabled line
-    termMsgLog(APP_LOG_INF, APP_SRC_TV,  "APP", "DiagHealth", "TV [%s]", TV::State.Status ? "on" : "off"); // TV line
-    termMsgLog(APP_LOG_INF, APP_SRC_DIF, "APP", "DiagHealth", "Diffuser mode [%d] parfum [%d] min", DIF::State.Mode, DIF::State.ParfumMin); // diffuser line
-    termMsgLog(APP_LOG_INF, APP_SRC_EE,  "APP", "DiagHealth", "EEPROM [%s]", (EE::State.tID != SCHED::TASK_ID_NONE) ? "save pending" : "up to date"); // EEPROM line
-    termMsgLog(APP_LOG_INF, APP_SRC_SYS, "APP", "DiagHealth", "==== %s ====", (wifiOk && ramOk) ? "ALL OK" : "ISSUES FOUND"); // section footer
-}
+void Debug() {                                                        // prints this module's settings and live state
+    termMsgLog(APP_LOG_INF, APP_SRC_APP, "APP", __func__, "==== APP  link ===="); // section header
+    termMsgLog(APP_LOG_INF, APP_SRC_APP, "APP", __func__, "Port [%d] buffer [%d] bytes UDP timeout [%d] ms", // report port, buffer, UDP timeout
+        APP_UDP_PORT, APP_UDP_MAX_BUFFER_SIZE, APP_UDP_TIMEOUT);
+    termMsgLog(APP_LOG_INF, APP_SRC_APP, "APP", __func__, "Ack dedup [%d] ms keepalive [%lu] ms alive timeout [%lu] ms", // report ack dedup, keepalive, alive timeout
+        APP_ACK_DEDUP_MS, (unsigned long)KeepAlive_MS, (unsigned long)APP_ALIVE_TIMEOUT_MS);
+    termMsgLog(APP_LOG_INF, APP_SRC_APP, "APP", __func__, "Active protocol [%s] rx protocol [%s]", // report active protocol, rx protocol
+        (State.ActiveProtocol == APP_TRANSPORT_MQTT) ? "MQTT" : "UDP", (State.RxProtocol == APP_TRANSPORT_MQTT) ? "MQTT" : "UDP");
+    termMsgLog(APP_LOG_INF, APP_SRC_APP, "APP", __func__, "Last receive [%lu] ms ago last UDP receive [%lu] ms ago", // report last receive, last UDP receive
+        TimeNow - Ard.LastReceive, TimeNow - Ard.LastUdpReceive);
+    if (State.Suspended) termMsgLog(APP_LOG_WRN, APP_SRC_APP, "APP", __func__, "Link [SUSPENDED]"); // report the app has gone silent
 
-/**
- * Logs WiFi/MQTT/RTC/uptime diagnostics.
- *
- * @returns void — logs the network diagnostics as a side effect.
- */
-static void diagNetwork() {                                         // logs WiFi/MQTT/RTC/uptime diagnostics
-    IPAddress ip = WiFi.localIP();                                     // current local IP
-    static const char* RTC_NAME[] = { "OK", "RETRY", "RETRYING" };    // RTC status id -> display name
-    termMsgLog(APP_LOG_INF, APP_SRC_NET, "APP", "DiagNetwork", "==== NETWORK ===="); // section header
-    termMsgLog(APP_LOG_INF, APP_SRC_NET, "APP", "DiagNetwork", "WiFi [%s] IP [%d.%d.%d.%d] RSSI [%d] dBm",
-        (WiFi.status() == WL_CONNECTED) ? "OK" : "DOWN", ip[0], ip[1], ip[2], ip[3], (int)WiFi.RSSI()); // WiFi/IP/RSSI line
-    termMsgLog(APP_LOG_INF, APP_SRC_SYS, "APP", "DiagNetwork", "MQTT [%s]", MQTT::State.Up ? "up" : "down"); // MQTT line
-    termMsgLog(APP_LOG_INF, APP_SRC_RTC, "APP", "DiagNetwork", "RTC [%s] date [%02d/%02d/%d] time [%02d:%02d:%02d]",
-        (RTC_Status <= rtcRETRYING) ? RTC_NAME[RTC_Status] : "?",
-        NET::Date.time[_DD], NET::Date.time[_MM], NET::Date.time[_YY],
-        NET::Date.time[_HH], NET::Date.time[_MI], NET::Date.time[_SS]); // RTC status/date/time line
+    termMsgLog(APP_LOG_INF, APP_SRC_APP, "APP", __func__, "==== APP  ack state ===="); // section header
+
     {
-        unsigned long s = millis() / 1000UL;                            // uptime, seconds
-        unsigned long d = s / 86400UL, h = (s % 86400UL) / 3600UL, m = (s % 3600UL) / 60UL, r = s % 60UL; // uptime broken into d/h/m/s
-        termMsgLog(APP_LOG_INF, APP_SRC_SYS, "APP", "DiagNetwork", "Uptime [%lud %02luh %02lum %02lus]", d, h, m, r); // uptime line
+        const APP_SEQx &last = State.Seen[(State.SeenNext + APP_DEDUP_SLOTS - 1) % APP_DEDUP_SLOTS]; // newest entry of the retransmit ring
+        termMsgLog(APP_LOG_INF, APP_SRC_APP, "APP", __func__, "Last seq [%d] valid [%s] result [%d] [%lu] ms ago", last.seq, last.valid ? "yes" : "no", last.result, TimeNow - last.time); // the last acknowledged command
     }
-}
+    termMsgLog(APP_LOG_INF, APP_SRC_APP, "APP", __func__, "Save failed [%s]", State.SaveFailed ? "ON" : "OFF"); // result of the last EEPROM save
+    termMsgLog(APP_LOG_INF, APP_SRC_APP, "APP", __func__, "Colour sync pending [%s] last [%lu] ms ago", // report colour sync pending, last
+        State.ColorSyncPending ? "ON" : "OFF", TimeNow - State.ColorSyncLast);
 
-/**
- * Resolves the display name of the LED zone a given logical index belongs to.
- *
- * @param i Logical LED index.
- * @returns The zone's display name.
- */
-static const char* diagLedZoneName(int i) {                        // returns the zone name for a LED index
-    if (i < LED_START_I_COM)  return "TV";                             // TV zone
-    if (i < LED_START_I_UCOM) return "COM";                            // COM zone
-    if (i < LED_START_I_BED)  return "UCOM";                           // UCOM zone
-    if (i < LED_START_I_LAMP) return "BED";                            // BED zone
-    if (i < LED_START_I_HB)   return "LAMP";                           // LAMP zone
-    return "HB";                                                        // HB zone
-}
-
-/**
- * Full per-pixel colour dump, run-length compressed (consecutive same-zone
- * pixels sharing an exact colour collapse to one line) so a solid-colour
- * strip prints as a handful of lines instead of LED_NUM_TOTAL of them -
- * same compression idea as flushColorSync()'s FILL records, just as
- * human-readable text instead of the wire encoding.
- *
- * @returns void — logs the compressed colour dump as a side effect.
- */
-static void diagLedColors() {                                       // logs a run-length compressed per-pixel colour dump
-    int i = 0;                                                          // scan cursor
-    while (i < LED_NUM_TOTAL) {                                         // walk every physical LED
-        const CRGB c = LED::State.CurrentColor[i];                      // this run's starting colour
-        const char *zone = diagLedZoneName(i);                          // this run's zone
-        int run = 1;                                                     // length of the matching-colour run starting at i
-        while (i + run < LED_NUM_TOTAL
-               && diagLedZoneName(i + run) == zone
-               && LED::State.CurrentColor[i + run].r == c.r
-               && LED::State.CurrentColor[i + run].g == c.g
-               && LED::State.CurrentColor[i + run].b == c.b) {
-            run++;                                                       // extend the run while zone and colour keep matching
-        }
-        if (run > 1) {                                                   // a real run - log it compressed
-            termMsgLog(APP_LOG_INF, APP_SRC_LED, "APP", "DiagLed", "  [%d-%d] %s x%d = [%d,%d,%d] br=[%d]",
-                i, i + run - 1, zone, run, c.r, c.g, c.b, LED::State.CurrentBrightness[i]); // log the compressed run
-        } else {                                                         // a single distinct pixel
-            termMsgLog(APP_LOG_INF, APP_SRC_LED, "APP", "DiagLed", "  [%d] %s = [%d,%d,%d] br=[%d]",
-                i, zone, c.r, c.g, c.b, LED::State.CurrentBrightness[i]); // log the single pixel
-        }
-        i += run;                                                        // advance past the run
-    }
-}
-
-/**
- * Logs the LED subsystem diagnostics summary (enabled state, zone sizes,
- * ambilight state, and the full colour dump).
- *
- * @returns void — logs the LED diagnostics as a side effect.
- */
-static void diagLed() {                                             // logs LED subsystem diagnostics summary
-    termMsgLog(APP_LOG_INF, APP_SRC_LED, "APP", "DiagLed", "==== LED ===="); // section header
-    termMsgLog(APP_LOG_INF, APP_SRC_LED, "APP", "DiagLed", "Enabled [%s]", LED::State.Enabled ? "yes" : "no"); // enabled line
-    termMsgLog(APP_LOG_INF, APP_SRC_LED, "APP", "DiagLed", "Strips TV:%d COM:%d UCOM:%d BED:%d LAMP:%d HB:%d total:%d",
-        LED_TV_NUM, LED_COM_NUM, LED_UCOM_NUM, LED_BED_NUM, LED_LAMP_NUM, LED_HB_NUM, LED_NUM_TOTAL); // zone size line
-    termMsgLog(APP_LOG_INF, APP_SRC_UDPRAW, "APP", "DiagLed", "Ambilight [%s]", UDPRAW::State.Status ? "ON" : "OFF"); // ambilight state line
-    diagLedColors();                                                    // log the full compressed colour dump
-}
-
-/**
- * Logs motion status and lux level.
- *
- * @returns void — logs the motion diagnostics as a side effect.
- */
-static void diagMotion() {                                          // logs motion status and lux level
-    static const char* MOTION_NAME[] = { "AUTOOFF", "OFF", "ON", "COM", "BED" }; // status id -> display name
-    uint8_t st = (uint8_t)MOTION::State.Status;                        // current motion status
-    termMsgLog(APP_LOG_INF, APP_SRC_MOTION, "APP", "DiagMotion", "==== MOTION ===="); // section header
-    termMsgLog(APP_LOG_INF, APP_SRC_MOTION, "APP", "DiagMotion", "Status [%s]", (st < 5) ? MOTION_NAME[st] : "?"); // status line
-    termMsgLog(APP_LOG_INF, APP_SRC_LUX, "APP", "DiagMotion", "Lux level [%d]", LISENS::State.Lux); // lux line
-}
-
-/**
- * Logs TV status, pin reading, and transitioning state.
- *
- * @returns void — logs the TV diagnostics as a side effect.
- */
-static void diagTv() {                                              // logs TV status/pin/transitioning state
-    termMsgLog(APP_LOG_INF, APP_SRC_TV, "APP", "DiagTv", "==== TV ===="); // section header
-    termMsgLog(APP_LOG_INF, APP_SRC_TV, "APP", "DiagTv", "Status [%s] pin [%d] transitioning [%s]",
-        TV::State.Status ? "ON" : "OFF", TV::State.PinValue, TV::State.Transitioning ? "yes" : "no"); // status/pin/transitioning line
-}
-
-/**
- * Logs scheduler task counts and a full active-task dump.
- *
- * @returns void — logs the task diagnostics as a side effect.
- */
-static void diagTask() {                                            // logs scheduler task counts and active dump
-    termMsgLog(APP_LOG_INF, APP_SRC_TASK, "APP", "DiagTask", "==== SCHEDULER ===="); // section header
-    termMsgLog(APP_LOG_INF, APP_SRC_TASK, "APP", "DiagTask", "Active [%d] peak [%d] total created [%lu]",
-        (int)SCHED::TaskCount(), (int)SCHED::MaxTaskCountEverSeen(), (unsigned long)SCHED::TotalTasksCreated()); // task count line
-    SCHED::DumpActive();                                               // log every active task's details
-}
-
-/**
- * Every EEPROM-backed setting, id/name/current-value - one line per entry,
- * via EE::getDefByIndex() (the same accessor Eeprom.cpp itself uses; the
- * raw EE_SETTINGS_TABLE array is file-scoped to Eeprom.cpp, not directly
- * reachable from here). EE::Get() reads the live in-RAM mirror, not a
- * fresh EEPROM read - same value the rest of the firmware is acting on.
- *
- * @returns void — logs every EEPROM setting as a side effect.
- */
-static void diagEeprom() {                                          // logs every EEPROM setting id/name/value
-    termMsgLog(APP_LOG_INF, APP_SRC_EE, "APP", "DiagEeprom", "==== EEPROM (%d settings) ====", EE_MEM_X); // section header
-    termMsgLog(APP_LOG_INF, APP_SRC_EE, "APP", "DiagEeprom", "Save [%s]", (EE::State.tID != SCHED::TASK_ID_NONE) ? "PENDING" : "up to date"); // save status line
-    for (int i = 0; i < EE_MEM_X; i++) {                                // walk every setting
-        const EE_SettingDef *def = EE::getDefByIndex((uint8_t)i);      // this setting's definition
-        if (!def) continue;                                             // shouldn't happen, guard anyway
-        termMsgLog(APP_LOG_INF, APP_SRC_EE, "APP", "DiagEeprom", "  id=[%d] %-24s = %d%s",
-            (int)def->id, def->name, (int)EE::Get(def->id), def->type == EE_TYPE_ONOFF ? (EE::Get(def->id) ? " [ON]" : " [OFF]") : ""); // log this setting's id/name/value
-    }
+    termMsgLog(APP_LOG_INF, APP_SRC_AMBIENT, "APP", __func__, "==== APP  ambient mode ===="); // section header
+    termMsgLog(APP_LOG_INF, APP_SRC_AMBIENT, "APP", __func__, "Status [%s] hold time [%d] min", Am.Status ? "ON" : "OFF", EE::Get(EE_OTHER_AMBIENT_MODE_TIME)); // report status, hold time
 }
 
 /**
@@ -1581,29 +1663,28 @@ static void dispatch(Opcode opcode, const uint8_t *payload, size_t len, uint8_t 
     switch (opcode) {                                                    // route by opcode
         case Opcode::HELLO:                                               // handshake
             cmdConnected(State.RxProtocol);                               // perform the full HELLO sync
-            break;
+            break;                                                    // command handled
 
         case Opcode::KEEPALIVE:                                           // liveness ping
             break;   // liveness only
 
         case Opcode::DIAG_HEALTH: {                                       // diagnostic dump request
             Proto::DiagHealthPayload p{};                                  // decoded payload
-            uint8_t category = (len >= Proto::DIAG_HEALTH_SIZE && Proto::Unpack(payload, len, p)) ? p.category : DIAG_CAT_HEALTH; // requested category, default to HEALTH
-            switch (category) {                                            // dispatch to the matching diag function
-                case DIAG_CAT_NETWORK: diagNetwork(); break;
-                case DIAG_CAT_LED:     diagLed();     break;
-                case DIAG_CAT_MOTION:  diagMotion();  break;
-                case DIAG_CAT_TV:      diagTv();      break;
-                case DIAG_CAT_TASK:    diagTask();    break;
-                case DIAG_CAT_EEPROM:  diagEeprom();  break;
-                default:                diagHealth(); break;
-            }
-            break;
+            uint8_t category = (len >= Proto::DIAG_HEALTH_SIZE && Proto::Unpack(payload, len, p)) ? p.category : DIAG::CAT_HEALTH; // requested category, default to HEALTH
+            DIAG::Dump(category);                                          // route to the matching per-module dump (see Diag.h/Diag.cpp)
+            break;                                                    // command handled
         }
 
         case Opcode::WIDGET_STATUS_QUERY:                                 // widget background-fetch query
             handleWidgetStatusQuery();                                    // answer with the widget status frame
-            break;
+            break;                                                    // command handled
+
+        case Opcode::SET_LIVE_MONITOR: {                                  // DBG > REALTIME popup arm/re-arm/disarm
+            SetLiveMonitorPayload q{};                                     // decoded payload
+            if (!Unpack(payload, len, q)) { g_ackResult = AckResult::REJECTED; break; } // malformed payload
+            applyLiveMonitor(q.on != 0);                                    // arm/re-arm or disarm the stream
+            break;                                                    // command handled
+        }
 
         case Opcode::LED_SET_COLOR:       handleLedSetColor(payload, len);      break; // solid colour set
         case Opcode::LED_GET_COLOR:       handleLedGetColor();                  break; // colour sync request
@@ -1616,7 +1697,7 @@ static void dispatch(Opcode opcode, const uint8_t *payload, size_t len, uint8_t 
         case Opcode::SETTINGS_READ_ALL:                                   // full settings dump request
             updSettings();                                                 // send every setting
             updStatus("APP::cmdSettings");                                // also refresh status
-            break;
+            break;                                                    // command handled
 
         case Opcode::SETTINGS_READ_ONE: {                                 // single setting read request
             SettingsReadOnePayload q{};                                    // decoded payload
@@ -1625,25 +1706,25 @@ static void dispatch(Opcode opcode, const uint8_t *payload, size_t len, uint8_t 
             uint8_t buf[TELEM_SETTINGS_ONE_SIZE];                          // packed payload buffer
             size_t n = Pack(p, buf);                                       // pack the struct into wire bytes
             sendTelemetry(Opcode::TELEM_SETTINGS_ONE, buf, n);            // send the telemetry frame
-            break;
+            break;                                                    // command handled
         }
 
         case Opcode::SETTINGS_WRITE:                                      // one or more setting writes
             g_ackResult = applySettingsWrite(payload, len);               // validate and apply
-            break;
+            break;                                                    // command handled
 
         case Opcode::SET_AMBIENT_MODE: {                                  // ambient mode toggle
             SetAmbientModePayload q{};                                     // decoded payload
             if (!Unpack(payload, len, q)) { g_ackResult = AckResult::REJECTED; break; } // malformed payload
             g_ackResult = applyAmbientMode(q.on != 0);                    // apply the requested state
-            break;
+            break;                                                    // command handled
         }
 
         case Opcode::SET_TEST_MODE: {                                     // test mode set
             SetTestModePayload q{};                                        // decoded payload
             if (!Unpack(payload, len, q) || q.mode > _testmode_motionBed) { g_ackResult = AckResult::REJECTED; break; } // malformed or out-of-range mode
             applyTestMode(q.mode);                                         // latch the new test mode
-            break;
+            break;                                                    // command handled
         }
 
         case Opcode::SET_TEST_DIFFUSER: {                                 // diffuser test action
@@ -1651,7 +1732,7 @@ static void dispatch(Opcode opcode, const uint8_t *payload, size_t len, uint8_t 
             if (!Unpack(payload, len, q)) { g_ackResult = AckResult::REJECTED; break; } // malformed payload
             g_ackResult = cmdTestDiffuser(q.value, relaySeq);             // exercise the diffuser
             if (g_ackResult == AckResult::OK) applyTestMode((q.value == 0x00) ? ((TestMode == _testmode_dif) ? _testmode_none : TestMode) : _testmode_dif); // sync the test-mode indicator
-            break;
+            break;                                                    // command handled
         }
 
         case Opcode::SET_TEST_LUX: {                                      // forced lux level
@@ -1659,7 +1740,7 @@ static void dispatch(Opcode opcode, const uint8_t *payload, size_t len, uint8_t 
             if (!Unpack(payload, len, q)) { g_ackResult = AckResult::REJECTED; break; } // malformed payload
             g_ackResult = cmdTestLux(q.level);                             // force the level
             if (g_ackResult == AckResult::OK) applyTestMode(_testmode_lux); // sync the test-mode indicator
-            break;
+            break;                                                    // command handled
         }
 
         case Opcode::SET_TELNET_ENABLE: {                                 // SmartTV telnet server toggle
@@ -1674,7 +1755,7 @@ static void dispatch(Opcode opcode, const uint8_t *payload, size_t len, uint8_t 
             if (!Unpack(payload, len, q)) { g_ackResult = AckResult::REJECTED; break; } // malformed payload
             TELNET::SetEnabled(q.on != 0);                                 // toggle the telnet server
             termMsgLog(APP_LOG_WRN, APP_SRC_SYS, "APP", "SetTelnetEnable", "Telnet console [%s]", q.on ? "ENABLED" : "disabled"); // log the change
-            break;
+            break;                                                    // command handled
         }
 
         case Opcode::SET_TELNET_VERBOSITY: {                              // telnet mirror verbosity level
@@ -1683,9 +1764,9 @@ static void dispatch(Opcode opcode, const uint8_t *payload, size_t len, uint8_t 
             if (!Unpack(payload, len, q)) { g_ackResult = AckResult::REJECTED; break; } // malformed payload
             if (q.level > 2) { g_ackResult = AckResult::CLAMPED; q.level = 2; } // clamp out-of-range levels
             TELNET::SetVerbosity(q.level);                                  // apply the new verbosity level
-            static const char* VERBOSITY_NAME[] = { "normal", "debug", "verbose" }; // level id -> display name
+            static const char* const VERBOSITY_NAME[] = { "normal", "debug", "verbose" }; // level id -> display name, in flash
             termMsgLog(APP_LOG_WRN, APP_SRC_SYS, "APP", "SetTelnetVerbosity", "Telnet verbosity [%s]", VERBOSITY_NAME[q.level]); // log the change
-            break;
+            break;                                                    // command handled
         }
 
         case Opcode::SET_DEBUG_FLAGS: {                                   // per-module runtime debug flag set
@@ -1694,17 +1775,17 @@ static void dispatch(Opcode opcode, const uint8_t *payload, size_t len, uint8_t 
             DBG::Set((DBG::Module)q.module, q.normal != 0, q.verbose != 0); // apply the new flag state
             termMsgLog(APP_LOG_WRN, APP_SRC_SYS, "APP", "SetDebugFlags", "module [%d] normal [%d] verbose [%d]", (int)q.module, (int)q.normal, (int)q.verbose); // log the change
             sendTelemDebugFlags();                                         // push the updated masks
-            break;
+            break;                                                    // command handled
         }
 
         case Opcode::DEBUG_FLAGS_QUERY: {                                 // debug flags state query
             sendTelemDebugFlags();                                         // push the current masks
-            break;
+            break;                                                    // command handled
         }
 
         case Opcode::SET_TEST_FAULTS: {                                   // forced fault mask override
             handleSetTestFaults(payload, len);                             // apply/clear the override
-            break;
+            break;                                                    // command handled
         }
 
         case Opcode::SET_MQTT_CREDENTIALS: {                              // MQTT credential provisioning
@@ -1721,7 +1802,7 @@ static void dispatch(Opcode opcode, const uint8_t *payload, size_t len, uint8_t 
             memcpy(user, payload + 1, uCopy); user[uCopy] = '\0';         // copy + terminate the username
             memcpy(pass, payload + 2 + userLen, pCopy); pass[pCopy] = '\0'; // copy + terminate the password
             g_ackResult = MQTTCRED::SetCredentials(user, pass);            // verify + (on success) adopt the pair
-            break;
+            break;                                                    // command handled
         }
 
         case Opcode::DIFFUSER_STATUS_QUERY: {                             // diffuser status request
@@ -1734,47 +1815,52 @@ static void dispatch(Opcode opcode, const uint8_t *payload, size_t len, uint8_t 
                 uint8_t buf[TELEM_PARFUM_REMAINING_SIZE];                    // packed payload buffer
                 sendTelemetry(Opcode::TELEM_PARFUM_REMAINING, buf, Pack(pr, buf)); // force-resend the parfum minutes too
             }
-            break;
+            break;                                                    // command handled
         }
 
         case Opcode::DIFFUSER_HISTORY_QUERY:                              // diffuser refill history request
             DIF::ArmRelay(relaySeq);                                       // arm this command's ACK to relay to the app
             DIF::RequestHistory();                                         // send the history query to the diffuser
-            break;
+            break;                                                    // command handled
 
         case Opcode::DIFFUSER_HISTORY_REMOVE: {                           // diffuser history entry removal
             DiffuserHistoryRemovePayload q{};                               // decoded payload
             if (!Unpack(payload, len, q)) { g_ackResult = AckResult::REJECTED; break; } // malformed payload
             DIF::RemoveHistoryEntry(q.index, relaySeq);                    // forward the removal request
-            break;
+            break;                                                    // command handled
         }
 
         case Opcode::DIFFUSER_MANUAL_REFILL:                               // manual refill notification
             DIF::ArmRelay(relaySeq);                                       // arm this command's ACK to relay to the app
             DIF::ManualRefill();                                           // forward the notification
-            break;
+            break;                                                    // command handled
 
         case Opcode::DIFFUSER_SHUTDOWN:                                    // diffuser shutdown
             DIF::ArmRelay(relaySeq);                                       // arm this command's ACK to relay to the app
             DIF::Shutdown();                                               // forward the shutdown command
-            break;
+            break;                                                    // command handled
+
+        case Opcode::DIFFUSER_FORCE_SHUTDOWN:                              // diffuser shutdown-and-lock (app's "force shutdown" option)
+            DIF::ArmRelay(relaySeq);                                       // arm this command's ACK to relay to the app
+            DIF::ForceShutdown();                                          // forward the force-shutdown command
+            break;                                                    // command handled
 
         case Opcode::DIFFUSER_TURN_ON:                                     // diffuser turn-on
             handleDiffuserTurnOn(payload, len, relaySeq);                  // validate and forward
-            break;
+            break;                                                    // command handled
 
         case Opcode::DIFFUSER_PARFUM_START:                                 // parfum-mode start
             handleDiffuserParfumStart(payload, len, relaySeq);             // validate and forward
-            break;
+            break;                                                    // command handled
 
         case Opcode::DIFFUSER_PARFUM_CANCEL:                                // parfum-mode cancel
             DIF::ArmRelay(relaySeq);                                       // arm this command's ACK to relay to the app
             DIF::ParfumCancel();                                            // forward the cancel command
-            break;
+            break;                                                    // command handled
 
         default:                                                            // unrecognized opcode
             g_ackResult = AckResult::UNSUPPORTED;                          // report unsupported
-            break;
+            break;                                                    // command handled
     }
 }
 
@@ -1800,24 +1886,47 @@ void dispatchFrame(const uint8_t *data, int len, uint8_t transport) { // parses 
     }
     DLOG_APP("frame opcode [%d] seq [%d] transport [%d] suspended=[%d]", (int)f.opcode, (int)f.seq, (int)transport, (int)State.Suspended); // log the frame
 
-    if (State.Suspended) State.Suspended = false;                     // any real frame wakes the link from suspend
-    SCHED::ResetTime(State.KeepAliveID);                               // defer the next keepalive - this frame proves the link is live
+    Ard.LastReceive = TimeNow;                                        // a valid frame, whichever transport
+    if (transport == APP_TRANSPORT_UDP) {                             // local link
+        Ard.LastUdpReceive = TimeNow;                                 // feeds the reply-address watchdog
+        APP_RECV_IP = g_udpFrom;                                      // reply here from now on - only a valid frame may move the reply address
+    }
+
+    const bool resumed = State.Suspended;                             // the app had gone silent and is back
+    State.Suspended = false;                                          // link is alive
+    if (resumed || State.KeepAliveID != SCHED::TASK_ID_NONE) armKeepAlive(); // restart the ping, it ended itself when the app went silent
 
     if (f.opcode == (uint8_t)Opcode::KEEPALIVE) return;                // liveness only, nothing further to do
 
     State.RxProtocol = transport;                                      // remember which transport this frame arrived on
 
-    if (f.opcode != (uint8_t)Opcode::HELLO && State.RxProtocol != State.ActiveProtocol) return; // drop non-HELLO frames on the inactive transport
+    // HELLO always gets through (it's how a transport BECOMES active).
+    // WIDGET_STATUS_QUERY also always gets through: it's a stateless,
+    // read-only query the background widget fetch sends over whichever
+    // transport it can reach (almost always MQTT, since the widget fires
+    // while the phone is off the local network) - the single-active-
+    // transport gate exists to stop two live app sessions from fighting
+    // over stateful commands (colour/settings/etc.), which doesn't apply
+    // to "what's the current status" (proven root cause of the widget's
+    // MQTT refresh silently getting nothing back: this gate was dropping
+    // the query on the floor whenever the board's last full session had
+    // been local UDP, before the widget's MQTT query ever reached
+    // handleWidgetStatusQuery() at all).
+    if (f.opcode != (uint8_t)Opcode::HELLO && f.opcode != (uint8_t)Opcode::WIDGET_STATUS_QUERY
+            && State.RxProtocol != State.ActiveProtocol) return;      // drop other frames on the inactive transport
 
     bool wantAck = (f.flags & (uint8_t)Flag::ACK_REQ) != 0;            // whether the sender wants an ACK
 
-    if (wantAck && State.LastSeqValid && f.seq == State.LastSeq
-            && (uint32_t)(TimeNow - State.LastSeqTime) < APP_ACK_DEDUP_MS) { // this is a retransmit of the last-processed seq, within the dedup window
-        if (!DIF::IsAppSeqPending(f.seq)) sendAck(f.seq, State.LastSeqResult); // re-ack with the cached result without re-running, unless a relay is still pending
-        return;                                                          // don't re-dispatch
+    if (wantAck) {                                                    // only acknowledged commands are ever retransmitted
+        for (uint8_t i = 0; i < APP_DEDUP_SLOTS; i++) {               // look through the recent commands
+            const APP_SEQx &old = State.Seen[i];                      // one remembered command
+            if (!old.valid || old.seq != f.seq || TimeNow - old.time >= APP_ACK_DEDUP_MS) continue; // empty, different or too old
+            if (!DIF::IsAppSeqPending(f.seq)) sendAck(f.seq, old.result); // re-ack without re-running, unless the diffuser still owes the answer
+            return;                                                   // it was a retransmit
+        }
     }
 
-    g_ackResult = AckResult::OK;                                        // reset the shared result before dispatching
+    g_ackResult = AckResult::OK;                                      // assume success until a handler says otherwise
 
     PROFILE::Arm(PROFILE::REASON_APP_MSG);                              // arm a timing-profiler window for this message
     dispatch((Opcode)f.opcode, f.payload, f.payloadLen, wantAck ? f.seq : 0xFF); // route to the matching handler
@@ -1825,10 +1934,8 @@ void dispatchFrame(const uint8_t *data, int len, uint8_t transport) { // parses 
     updStatus("APP::dispatchFrame");                                    // push any resulting status changes
 
     if (wantAck) {                                                       // the sender wants an ACK
-        State.LastSeq       = f.seq;                                     // cache this seq for future dedup
-        State.LastSeqValid  = true;                                      // mark the cache as valid
-        State.LastSeqResult = (uint8_t)g_ackResult;                      // cache the result for future dedup
-        State.LastSeqTime   = TimeNow;                                   // cache the timestamp for the dedup window
+        State.Seen[State.SeenNext] = { TimeNow, f.seq, (uint8_t)g_ackResult, true }; // remember it for the retransmit check
+        State.SeenNext = (uint8_t)((State.SeenNext + 1) % APP_DEDUP_SLOTS); // overwrite the oldest next time
 
         if (!DIF::IsAppSeqPending(f.seq)) sendAck(f.seq, (uint8_t)g_ackResult); // send the ACK now, unless a diffuser relay is still pending
     }
@@ -1865,7 +1972,7 @@ void UdpSet() {                                                      // opens th
  * @returns void — initializes the app-link subsystem as a side effect.
  */
 void Setup() {                                                       // inits session id, registers watchdog tasks
-    State.SessionId    = (uint16_t)random(0x0001, 0xFFFF);            // roll a fresh session id for this boot
+    State.SelectedCacheDirty = true;                                  // build the selection list on first use
     State.Suspended    = false;                                        // start unsuspended
     State.KeepAliveID  = SCHED::TASK_ID_NONE;                          // no keepalive task registered yet
 
@@ -1895,15 +2002,13 @@ void Loop() {                                                        // round-ro
 
     if (pkSize >= APP_UDP_MAX_BUFFER_SIZE) { APP_UDP.flush(); return; } // oversized packet, discard it
 
-    APP_RECV_IP = APP_UDP.remoteIP();                                   // remember the sender's IP for replies
+    g_udpFrom = APP_UDP.remoteIP();                                   // sender, only adopted once the frame proves valid
 
-    static uint8_t recvBuf[APP_UDP_MAX_BUFFER_SIZE];                    // reusable receive buffer
-    int len = APP_UDP.read(recvBuf, APP_UDP_MAX_BUFFER_SIZE);          // read the packet into the buffer
-    if (len <= 0) return;                                               // read failed or empty
+    uint8_t *recvBuf = (uint8_t *)State.RecvBuff;                     // same buffer the MQTT path uses - a frame is fully handled before the next one is read
+    int len = APP_UDP.read(recvBuf, APP_UDP_MAX_BUFFER_SIZE);         // fetch the packet
+    if (len <= 0) return;                                             // nothing readable
 
-    Ard.LastReceive    = TimeNow;                                       // record this as a liveness signal (any transport)
-    Ard.LastUdpReceive = TimeNow;                                       // record this as a liveness signal (UDP specifically)
-    dispatchFrame(recvBuf, len, APP_TRANSPORT_UDP);                    // route the frame through the shared dispatcher
+    dispatchFrame(recvBuf, len, APP_TRANSPORT_UDP);                   // validate and run it
 }
 
 } // namespace APP

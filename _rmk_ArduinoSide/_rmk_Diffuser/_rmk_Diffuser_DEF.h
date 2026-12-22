@@ -73,6 +73,7 @@
 
 // -- Mode-change confirmation timeout -----------------------
 #define MODE_CONFIRM_MS     3000UL        // Max wait for buzzer after MODE press
+#define ON_AFTER_OFF_MS     500UL         // Pause between a shutdown press and a turn-on that waited for it
 
 // -- Out-of-water detection ------------------------------------
 // A 2-strike behavioural heuristic (not a distinct buzzer tone - the buzzer
@@ -81,7 +82,7 @@
 // hardware whether the physical diffuser actually emits something more
 // specific for this condition - kept exactly as the production firmware's
 // (tuned from 4 live trials) pending that verification.
-#define WATER_OUT_TIMEOUT_MS      10000UL // ms after power-on to confirm not out of water
+#define WATER_OUT_TIMEOUT_MS      30000UL // ms after power-on in which a self-shutdown counts as out of water
 #define STATUS_MODE_OUT_OF_WATER  5        // Synthetic mode value for status replies
 
 // -- Parfum mode -------------------------------------------------
@@ -96,8 +97,8 @@
 #define PARFUM_EFFECT         2           // Fallback strip effect (PULSE) - seed colour only, see Parfum.cpp
 #define PARFUM_BRIGHTNESS     255                                       // fallback cue brightness (full)
 #define PARFUM_COLOR_R        0xB4        // Fallback cue colour - violet
-#define PARFUM_COLOR_G        0x00
-#define PARFUM_COLOR_B        0xFF
+#define PARFUM_COLOR_G        0x00                                    // green part of the parfum colour
+#define PARFUM_COLOR_B        0xFF                                    // blue part of the parfum colour
 
 // -- WiFi connect/reconnect self-test sequence ------------------
 #define WIFI_SEQ_STEP_MS         300UL                                  // delay between successive calibration steps
@@ -108,7 +109,7 @@
 // -- Usage tracking / refill estimation --------------------------
 #define REFILL_HISTORY_SIZE        10                                   // number of past refill-cycle durations retained
 #define USAGE_TICK_MS              1000UL                              // usage-accumulation tick period
-#define USAGE_EEPROM_CHECKPOINT_MS 300000UL                            // periodic EEPROM save interval while accumulating
+#define USAGE_EEPROM_CHECKPOINT_MS 900000UL                           // save interval while accumulating - each save erases one flash sector (~100k cycles)
 #define USAGE_MIN_CYCLE_SEC        300UL                               // minimum cycle length counted as a real refill cycle
 
 // EEPROM layout (flash-emulated) - schema version added vs the original
@@ -142,23 +143,23 @@
 // #define DIF_DEBUG_BUZZER_RAW
 // #define DIF_TEST_MODE
 
-#if defined(DIF_TEST_MODE) && !defined(DIF_DEBUG_VERBOSE)
+#if defined(DIF_TEST_MODE) && !defined(DIF_DEBUG_VERBOSE)             // the test build always wants the detailed log
     #define DIF_DEBUG_VERBOSE                                          // test-mode builds always get verbose logging
-#endif
+#endif                                                                // end of the test-build check
 
-#ifdef DIF_TEST_MODE
+#ifdef DIF_TEST_MODE                                                  // the test build uses short times
     #define PARFUM_UNIT_MS          1000UL                             // test builds: 1 "minute" is actually 1 second, for speed
-    #undef  WATER_OUT_TIMEOUT_MS
+    #undef  WATER_OUT_TIMEOUT_MS                                      // drop the normal value
     #define WATER_OUT_TIMEOUT_MS    2000UL                             // test builds: shortened out-of-water confirm window
-    #undef  USAGE_MIN_CYCLE_SEC
+    #undef  USAGE_MIN_CYCLE_SEC                                       // drop the normal value
     #define USAGE_MIN_CYCLE_SEC     10UL                               // test builds: shortened minimum counted cycle length
-#else
+#else                                                                 // normal build
     #define PARFUM_UNIT_MS          60000UL                            // production builds: 1 "minute" is a real minute
-#endif
+#endif                                                                // end of the build choice
 
 // -- String tables (ROM) -------------------------------------------
 static const char* const MODE_NAMES[MODE_MAX] = {                      // display names for modes M1-M4, indexed by (mode-1)
-    "CONT", "10 SEC", "2H AFTER SLEEP", "4H AFTER SLEEP"
+    "CONT", "10 SEC", "2H AFTER SLEEP", "4H AFTER SLEEP"              // modes 1-4
 };
 static const float MODE_DUTY_CYCLE[MODE_MAX] = {                       // usage-time weighting factor per mode, indexed by (mode-1)
     1.0f,   // M1 CONT
@@ -167,5 +168,5 @@ static const float MODE_DUTY_CYCLE[MODE_MAX] = {                       // usage-
     1.0f    // M4 4H AFTER SLEEP
 };
 static const char* const EFFECT_NAMES[STRIP_EFFECT_COUNT + 1] = {      // display names for strip modes, indexed 0 (static) through 8
-    "STATIC", "FADE", "PULSE", "RANDOM", "RAINBOW", "SPARKLE", "FIRE", "BOUNCE", "CONFETTI"
+    "STATIC", "FADE", "PULSE", "RANDOM", "RAINBOW", "SPARKLE", "FIRE", "BOUNCE", "CONFETTI" // effects 0-8
 };

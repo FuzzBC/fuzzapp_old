@@ -8,7 +8,7 @@
 // Date: 2026-08-27
 #include <Arduino.h>                                                    // core Arduino types
 
-namespace USAGE {
+namespace USAGE {                                                     // usage history module
 
 uint32_t averageRefillCycleSec();                                       // average duration across refill history entries
 float dutyCycleForMode(uint8_t mode);                                   // look up mode's duty-cycle weighting factor

@@ -1,4 +1,4 @@
-#pragma once
+#pragma once                                                          // include this header only once per source file
 /**
  * File: Tv.h
  * Description: TV power-pin detection, on/off master tasks, 12 on-effects,
@@ -63,5 +63,7 @@ extern const EffectHandler HB_ON_HANDLERS[];                           // dispat
 extern const int HB_ON_HANDLERS_COUNT;                                 // number of registered HB on-transition helpers
 extern const EffectHandler TV_OFF_HANDLERS[];                          // dispatch table for the 8 TV-off sub-effects
 extern const int TV_OFF_HANDLERS_COUNT;                                // number of registered TV-off sub-effects
+
+void Debug();                                                           // DIAG_HEALTH CAT_TV - logs this module's full state, see Diag.cpp
 
 } // namespace TV

@@ -95,19 +95,33 @@ void Check(SCHED::TaskId taskId) {                                    // periodi
     DLOGV_BME("read temp=[%.1f] hum=[%.1f] pres=[%.0f]", temp, hum, pres); // verbose log of the raw reading
 
     bool n = false;                                                     // true if either value actually changed
-    if (BME::State.Temperature != temp) {                               // temperature changed since last read
+    // NaN never equals NaN, so a missing sensor would look "changed" on every
+    // read without the isnan() pairs below.
+    if (BME::State.Temperature != temp && !(isnan(BME::State.Temperature) && isnan(temp))) { // a real temperature change
         BME::State.Temperature = temp;                                  // commit the new value
         n = true;                                                        // mark as changed
     }
-    if (BME::State.Humidity != hum) {                                   // humidity changed since last read
+    if (BME::State.Humidity != hum && !(isnan(BME::State.Humidity) && isnan(hum))) { // a real humidity change
         BME::State.Humidity = hum;                                      // commit the new value
         n = true;                                                        // mark as changed
     }
 
     if (n) {                                                             // something actually changed
         DLOG_BME("changed - temp=[%.1f] hum=[%.1f]", temp, hum);        // normal-tier log of the change
-        APP::updStatus("NET::Check");                                   // push a status update to the app
+        APP::updStatus("BME::Check");                                 // push the new climate values to the app
     }
+}
+
+/**
+ * DIAG_HEALTH CAT_BME - logs this module's full state: config and the
+ * last read temperature/humidity.
+ *
+ * @returns void — logs the BME280 diagnostics as a side effect.
+ */
+void Debug() {                                                        // prints this module's settings and live state
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_BME, "BME", __func__, "==== BME280  sensor ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_BME, "BME", __func__, "Check every [%d] s", CheckTIME); // report check every
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_BME, "BME", __func__, "Temperature [%.1f] C humidity [%.1f] %%", BME::State.Temperature, BME::State.Humidity); // report temperature, humidity
 }
 
 } // namespace BME

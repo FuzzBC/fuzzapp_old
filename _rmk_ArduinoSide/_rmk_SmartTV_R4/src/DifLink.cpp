@@ -20,6 +20,7 @@
 #include "Debug.h"                                                   // DLOG_DIF/DLOGV_DIF macros
 #include <Frame.h>                                                   // BuildFrame/ParseFrame, Pack/Unpack
 #include <string.h>                                                  // (transitively used by payload packing)
+#include <TimeLib.h>                                                 // hour()/minute()/second()/day()/month()/year() (Debug()'s auto-on log)
 
 namespace DIF {                                                      // SmartTV <-> Diffuser link namespace
 
@@ -37,9 +38,12 @@ static void logPush(uint8_t triggerBy, uint8_t mode, uint8_t effect); // forward
    the handshake one non-blocking step at a time. A newer stage simply
    overwrites whatever's still in flight - only the freshest diffuser state
    ever matters for these "push current state" messages. */
-static uint8_t       g_asyncFrame[Proto::FRAME_MAX_BYTES];           // staged outbound frame bytes
-static size_t         g_asyncLen     = 0;                            // staged frame's byte length
-static bool          g_asyncPending = false;                         // true while a frame is staged/in flight
+#define DIF_TX_QUEUE  4                                               // staged frames waiting to go out
+#define DIF_TX_MAX   24                                               // largest frame ever sent on this link is 16 bytes (turn-on, two colours)
+static uint8_t       g_asyncFrame[DIF_TX_QUEUE][DIF_TX_MAX];          // ring of staged frames, so a status poll cannot overwrite a waiting command
+static uint8_t       g_asyncLen[DIF_TX_QUEUE];                        // length of each staged frame, bytes
+static uint8_t       g_asyncHead = 0;                                 // index of the oldest staged frame
+static uint8_t       g_asyncCount = 0;                                // number of staged frames
 static uint8_t       g_asyncPhase   = 0;   // 0=idle 1=awaiting beginPacket() 2=awaiting endPacket() // current async send phase
 static unsigned long g_asyncPhaseAt = 0;                             // timestamp the current phase started, for timeout detection
 
@@ -55,13 +59,25 @@ static unsigned long g_asyncPhaseAt = 0;                             // timestam
  * @returns void — stages the built frame as a side effect.
  */
 static void stageFrame(Opcode opcode, uint8_t seq, uint8_t flags, const uint8_t *payload, size_t payloadLen) { // builds and stages an outbound frame
-    if (!NET::IsConnected()) return;                                  // no WiFi - nothing to send
-    size_t n = BuildFrame(opcode, seq, flags, payload, payloadLen, g_asyncFrame, sizeof(g_asyncFrame)); // build the frame into the staging buffer
-    if (n == 0) return;                                                // build failed (payload too large, etc.)
+    if (!NET::Connected_Cached()) return;                             // no WiFi, nothing can be sent
+    if (g_asyncCount >= DIF_TX_QUEUE) { DLOG_DIF("send queue full - opcode [%d] dropped", (int)opcode); return; } // link stalled, keep the older commands
+    const uint8_t slot = (uint8_t)((g_asyncHead + g_asyncCount) % DIF_TX_QUEUE); // first free slot of the ring
+    size_t n = BuildFrame(opcode, seq, flags, payload, payloadLen, g_asyncFrame[slot], DIF_TX_MAX); // assemble the frame in place
+    if (n == 0) return;                                               // did not fit, nothing staged
     DLOGV_DIF("staged opcode [%d] seq [%d] [%d] bytes", (int)opcode, (int)seq, (int)n); // verbose log of the staged frame
-    g_asyncLen     = n;                                                 // record the staged frame's length
-    g_asyncPending = true;                                              // mark a frame as staged
-    g_asyncPhase   = 0;                                                 // reset to phase 0 - TickAsyncSend() will advance it
+    g_asyncLen[slot] = (uint8_t)n;                                    // remember how long it is
+    g_asyncCount++;                                                   // hand it over to TickAsyncSend()
+}
+
+/**
+ * Drops the oldest staged frame, sent or given up on, and moves to the next.
+ *
+ * @returns void.
+ */
+static void popFrame() {                                              // finishes with the oldest staged frame
+    g_asyncHead = (uint8_t)((g_asyncHead + 1) % DIF_TX_QUEUE);        // advance to the next slot
+    g_asyncCount--;                                                   // one frame fewer waiting
+    g_asyncPhase = 0;                                                 // the next frame starts from scratch
 }
 
 /**
@@ -71,7 +87,7 @@ static void stageFrame(Opcode opcode, uint8_t seq, uint8_t flags, const uint8_t 
  * @returns void — advances the async send state machine as a side effect.
  */
 void TickAsyncSend() {                                               // advances the staged UDP send by one non-blocking step
-    if (!g_asyncPending) return;                                      // nothing staged
+    if (g_asyncCount == 0) return;                                    // nothing staged
 
     if (g_asyncPhase == 0) {                                           // just staged - enter the beginPacket phase
         g_asyncPhase   = 1;                                             // move to phase 1
@@ -80,29 +96,26 @@ void TickAsyncSend() {                                               // advances
 
     if (g_asyncPhase == 1) {                                           // awaiting beginPacket() to succeed
         if (DIF_UDP.beginPacket(DIF_TARGET_IP, DIF_UDP_PORT)) {        // packet successfully opened
-            DIF_UDP.write(g_asyncFrame, g_asyncLen);                    // write the staged frame bytes
+            DIF_UDP.write(g_asyncFrame[g_asyncHead], g_asyncLen[g_asyncHead]); // hand the oldest frame to the modem
             g_asyncPhase   = 2;                                          // move to the endPacket phase
             g_asyncPhaseAt = millis();                                  // stamp this phase's start time
             return;                                                     // done for this tick
         }
         if (millis() - g_asyncPhaseAt >= DIF_UDP_TIMEOUT) {            // beginPacket() never succeeded in time
-            DLOG_DIF("beginPacket() timed out after [%lu] ms - staged frame dropped", (unsigned long)DIF_UDP_TIMEOUT); // log the drop
-            g_asyncPending = false;                                     // give up on this frame
-            g_asyncPhase   = 0;                                          // reset to idle
+            DLOG_DIF("beginPacket() timed out after [%lu] ms - staged frame dropped", (unsigned long)DIF_UDP_TIMEOUT); // log the loss
+            popFrame();                                               // give up on this frame
         }
         return;                                                         // done for this tick
     }
 
     if (g_asyncPhase == 2) {                                           // awaiting endPacket() to succeed
         if (DIF_UDP.endPacket() == 1) {                                // packet successfully sent
-            g_asyncPending = false;                                     // this frame is fully sent
-            g_asyncPhase   = 0;                                          // reset to idle
-            return;                                                     // done
+            popFrame();                                               // sent, move on to the next one
+            return;                                                   // one step per tick
         }
         if (millis() - g_asyncPhaseAt >= DIF_UDP_TIMEOUT) {            // endPacket() never succeeded in time
-            DLOG_DIF("endPacket() timed out after [%lu] ms - staged frame dropped", (unsigned long)DIF_UDP_TIMEOUT); // log the drop
-            g_asyncPending = false;                                     // give up on this frame
-            g_asyncPhase   = 0;                                          // reset to idle
+            DLOG_DIF("endPacket() timed out after [%lu] ms - staged frame dropped", (unsigned long)DIF_UDP_TIMEOUT); // log the loss
+            popFrame();                                               // give up on this frame
         }
     }
 }
@@ -273,7 +286,10 @@ static void handleStatus(const ParsedFrame &f) {                    // updates t
     TelemDiffuserStatusPayload s{};                                    // decoded status payload
     if (!Unpack(f.payload, f.payloadLen, s)) return;                  // malformed payload, ignore
 
+    bool wasForced = DIF::State.ForcedShutdown;                        // capture the pre-update lock state, to detect a real change below
+
     DIF::State.Mode              = s.mode;                             // update the cached mode
+    DIF::State.ForcedShutdown    = s.forced_shutdown != 0;             // update the cached force-shutdown lock state
     DIF::State.StripStatus       = s.strip;                            // update the cached strip status
     DIF::State.ParfumMin         = s.parfum_min;                       // update the cached parfum-remaining minutes
     DIF::State.UsageAccumMin     = s.usage_min;                        // update the cached accumulated usage minutes
@@ -284,6 +300,15 @@ static void handleStatus(const ParsedFrame &f) {                    // updates t
 
     DLOGV_DIF("status mode=[%d] strip=[%d] parfumMin=[%d] usageAccumMin=[%d] refillCount=[%d]",
         (int)s.mode, (int)s.strip, (int)s.parfum_min, (int)s.usage_min, (int)s.refill_count); // verbose log of the status
+
+    // Forwards the app's force-shutdown lock banner data only on an actual
+    // change - comparing against DIF::State.ForcedShutdown's own pre-update
+    // value above needs no new dirty-gate variable (unlike updStatus()'s
+    // other dirty-gated pushes), and relaying f.payload raw (same pattern
+    // as RelayDiffuserHistory() - no repacking) needs no new buffer either.
+    // Both matter on this board, whose free RAM is down to a razor-thin
+    // margin against its fixed heap/stack reservation.
+    if (wasForced != DIF::State.ForcedShutdown) APP::RelayDiffuserStatus(f.payload, f.payloadLen); // lock state changed - forward the raw frame
 
     APP::updStatus("DIF::handleStatus");                               // push an app status update immediately
 }
@@ -349,7 +374,7 @@ void Loop() {                                                        // receives
  */
 void StatusCheck(SCHED::TaskId taskId) {                            // periodic status poll + no-reply timeout detection
     (void)taskId;                                                      // unused parameter, silence the warning
-    if (DIF::State.LastRequestTime != 0 && DIF::State.LastStatusTime < DIF::State.LastRequestTime) { // the previous request never got a reply
+    if (DIF::State.LastRequestTime != 0 && (int32_t)(DIF::State.LastStatusTime - DIF::State.LastRequestTime) < 0) { // the last poll was never answered (signed difference, safe across the millis() rollover)
         DIF::State.Mode = DIF_MODE_NO_RESPONSE;                        // mark the diffuser as unresponsive
         DIF::State.ParfumMin = 0;                                      // drop the now-stale parfum mirror
 
@@ -374,6 +399,17 @@ void StatusCheck(SCHED::TaskId taskId) {                            // periodic 
 void IdleCheck(SCHED::TaskId taskId) {                              // drives the idle-pulse wait/on/off state machine
     (void)taskId;                                                      // unused parameter, silence the warning
     if (DIF::State.ParfumMin > 0) {                                    // a parfum window is active - idle pulsing must not interfere
+        idleTimerReset();                                               // reset the idle timer/flag
+        return;                                                         // nothing more to do this tick
+    }
+    // The app's force-shutdown lock is engaged - don't start a new idle
+    // pulse (it would just get BLOCKED at the diffuser anyway), and
+    // critically, don't let a pulse already in flight reach its own
+    // end-of-pulse Shutdown() call below: that's a genuine DIFFUSER_SHUTDOWN
+    // from the diffuser's point of view, and would clear the lock exactly
+    // like the user turning it back on - defeating "shut down for this
+    // session" every idle-pulse cycle.
+    if (DIF::State.ForcedShutdown) {                                    // diffuser is force-shut-down - idle pulsing must not interfere
         idleTimerReset();                                               // reset the idle timer/flag
         return;                                                         // nothing more to do this tick
     }
@@ -485,8 +521,8 @@ void AutoOn(uint8_t eeModeSetting, const DIF_Colorx *colorOverride) { // turns t
     const uint8_t effect = EE::Get(EE_DIF_EFFECT);                     // configured dispense effect
     if (mode == 0) return;                                             // disabled for this source
     idleTimerReset();                                                  // a real source is now active - idle pulsing doesn't apply
-    const uint8_t trig = (eeModeSetting == EE_DIF_MODE_TV)      ? difTrigTV      :
-                         (eeModeSetting == EE_DIF_MODE_UDPRAW)   ? difTrigUDPRAW  :
+    const uint8_t trig = (eeModeSetting == EE_DIF_MODE_TV)      ? difTrigTV      : // which source is switching the diffuser on, for the log
+                         (eeModeSetting == EE_DIF_MODE_UDPRAW)   ? difTrigUDPRAW  : // ambilight or motion, otherwise ambient mode
                          (eeModeSetting == EE_DIF_MODE_MOTION)   ? difTrigMotion  : difTrigAmbient; // map the setting id to its trigger-log constant
     DLOG_DIF("auto-on trigger [%d] mode [%d] effect [%d]", (int)trig, mode, effect); // log the auto-on
     logPush(trig, mode, effect);                                        // record this trigger in the diffuser log ring
@@ -561,7 +597,7 @@ void TurnOn(uint8_t mode, uint8_t effect, const DIF_Colorx *colorOverride) { // 
     const uint8_t rawBr      = (uint8_t)constrain(LED::getLuxBrightness(EE::Get(EE_DIF_BRIGHTNESS)), 0, LED_BRIGHTNESS_MAX); // lux-compensated brightness, TV scale
     const uint8_t brightness = (uint8_t)constrain(map(rawBr, 0, LED_BRIGHTNESS_MAX, 0, 255), 0, 255); // rescaled to the diffuser's 0-255 range
     const uint8_t speedMs    = EE::Get(EE_DIF_SPEED);                   // configured effect speed
-    DIF_Colorx c;                                                        // resolved color(s) to send
+    DIF_Colorx c = {};                                                // colours to send, all channels start defined
     if (colorOverride) c = *colorOverride;                              // use the caller's explicit override
     else                colorFromCurrentLEDs(dual, c);                  // otherwise derive from what's currently lit
 
@@ -586,6 +622,18 @@ void TurnOn(uint8_t mode, uint8_t effect, const DIF_Colorx *colorOverride) { // 
  */
 void Shutdown() {                                                     // sends the DIFFUSER_SHUTDOWN command
     sendCommand(Opcode::DIFFUSER_SHUTDOWN, NULL, 0);                   // no payload needed
+}
+
+/**
+ * Sends DIFFUSER_FORCE_SHUTDOWN - the app's "shut down for this session"
+ * option: shuts the diffuser down immediately and locks it against any
+ * further mode-changing command until a plain DIFFUSER_SHUTDOWN is
+ * received (see ProtoLink.cpp's dispatch() on the Diffuser side).
+ *
+ * @returns void — sends the DIFFUSER_FORCE_SHUTDOWN command as a side effect.
+ */
+void ForceShutdown() {                                                // sends the DIFFUSER_FORCE_SHUTDOWN command
+    sendCommand(Opcode::DIFFUSER_FORCE_SHUTDOWN, NULL, 0);             // no payload needed
 }
 
 /**
@@ -708,6 +756,77 @@ const char* getModeName(uint8_t mode) {                              // looks up
 const char* getStripStatusName(uint8_t status) {                    // looks up a diffuser strip status's display name
     if (status > 10) return "UNKNOWN";                                 // out of range
     return (const char*)pgm_read_ptr(&DIF_STRIP_STATUS_NAMES[status]); // read the PROGMEM name table entry
+}
+
+/**
+ * DIAG_HEALTH CAT_DIF - logs this module's full state: link config, live
+ * status, parfum window, command relay, EE-backed settings, idle-pulse
+ * state, usage-history counters, and the auto-on trigger log.
+ *
+ * @returns void — logs the DIF diagnostics as a side effect.
+ */
+void Debug() {                                                        // prints this module's settings and live state
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_DIF, "DIF", __func__, "==== DIFFUSER  link ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_DIF, "DIF", __func__, "Port [%d] UDP timeout [%d] ms", DIF_UDP_PORT, DIF_UDP_TIMEOUT); // report port, UDP timeout
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_DIF, "DIF", __func__, "Status poll [%d] s idle poll [%d] s", DIF_STATUS_CHECK_S, DIF_IDLE_CHECK_S); // report status poll, idle poll
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_DIF, "DIF", __func__, "Mode max [%d] effect count [%d] log slots [%d]", DIF_MODE_MAX, DIF_EFFECT_COUNT, DIF_LOG_INDEX_MAX); // report mode max, effect count, log slots
+
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_DIF, "DIF", __func__, "==== DIFFUSER  state ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_DIF, "DIF", __func__, "Mode [%s] strip [%s]", getModeName(DIF::State.Mode), getStripStatusName(DIF::State.StripStatus)); // report mode, strip
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_DIF, "DIF", __func__, "Last status [%lu] ms ago last request [%lu] ms ago", // report last status, last request
+        TimeNow - DIF::State.LastStatusTime, TimeNow - DIF::State.LastRequestTime);
+    {
+        const uint8_t am = ActiveModeSetting();                        // which EE_DIF_MODE_* currently owns the diffuser, or 0xFF
+        const char *src = (am == EE_DIF_MODE_TV) ? "TV" : (am == EE_DIF_MODE_MOTION) ? "MOTION" : // readable name of the active light source
+            (am == EE_DIF_MODE_UDPRAW) ? "UDPRAW" : (am == EE_DIF_MODE_AMBIENT) ? "AMBIENT" : "NONE (idle)"; // remaining sources, or none
+        APP::termMsgLog(APP_LOG_INF, APP_SRC_DIF, "DIF", __func__, "Active source [%s]", src); // report active source
+    }
+
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_DIF, "DIF", __func__, "==== DIFFUSER  parfum ===="); // section header
+    if (DIF::State.ParfumMin > 0) {                                   // a parfum window is running
+        APP::termMsgLog(APP_LOG_INF, APP_SRC_DIF, "DIF", __func__, "Window [ON] remaining [%d] min", DIF::State.ParfumMin); // report parfum window with its remaining minutes
+    } else {                                                          // no parfum window
+        APP::termMsgLog(APP_LOG_INF, APP_SRC_DIF, "DIF", __func__, "Window [OFF]"); // report no parfum window running
+    }
+
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_DIF, "DIF", __func__, "==== DIFFUSER  command relay ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_DIF, "DIF", __func__, "Cmd seq [%d] last ack result [%d] pending [%d] of [%d]", // report cmd seq, last ack result, pending of
+        DIF::State.CmdSeq, DIF::State.CmdResult, DIF::State.PendingCount, DIF_PENDING_ACK_MAX);
+    for (int i = 0; i < DIF::State.PendingCount && i < DIF_PENDING_ACK_MAX; i++) { // every command still waiting for its ack
+        APP::termMsgLog(APP_LOG_INF, APP_SRC_DIF, "DIF", __func__, "  pending cmd seq [%d] -> app seq [%d]", DIF::State.PendingCmdSeq[i], DIF::State.PendingAppSeq[i]); // report one waiting command and who asked for it
+    }
+
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_DIF, "DIF", __func__, "==== DIFFUSER  settings ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_DIF, "DIF", __func__, "Effect [%s] brightness [%d] speed [%d] ms", // report effect, brightness, speed
+        getEffectName(EE::Get(EE_DIF_EFFECT)), EE::Get(EE_DIF_BRIGHTNESS), EE::Get(EE_DIF_SPEED));
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_DIF, "DIF", __func__, "Mode TV [%s] motion [%s] UDPRAW [%s] ambient [%s]", // report mode TV, motion, UDPRAW, ambient
+        getModeName(EE::Get(EE_DIF_MODE_TV)), getModeName(EE::Get(EE_DIF_MODE_MOTION)),
+        getModeName(EE::Get(EE_DIF_MODE_UDPRAW)), getModeName(EE::Get(EE_DIF_MODE_AMBIENT)));
+
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_DIF, "DIF", __func__, "==== DIFFUSER  idle pulse ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_DIF, "DIF", __func__, "Wait [%d] min on for [%d] min mode [%s]", // report wait, on for, mode
+        EE::Get(EE_DIF_IDLE_WAIT_MIN), EE::Get(EE_DIF_IDLE_ON_MIN), getModeName(EE::Get(EE_DIF_IDLE_MODE)));
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_DIF, "DIF", __func__, "Timer reset [%lu] ms ago pulsing [%s]", // report idle timer age and whether a pulse is running
+        TimeNow - DIF::State.IdleTimerReset, DIF::State.IdlePulseActive ? "ON" : "OFF");
+    if (DIF::State.IdlePulseActive) {                                 // an idle pulse is running
+        APP::termMsgLog(APP_LOG_INF, APP_SRC_DIF, "DIF", __func__, "Pulse started [%lu] ms ago", TimeNow - DIF::State.IdlePulseStart); // report pulse started
+    }
+
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_DIF, "DIF", __func__, "==== DIFFUSER  usage history ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_DIF, "DIF", __func__, "Accumulated [%d] min average cycle [%d] min", DIF::State.UsageAccumMin, DIF::State.UsageAvgMin); // report accumulated, average cycle
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_DIF, "DIF", __func__, "Refill count (history) [%d] lifetime refills [%d]", DIF::State.UsageRefillCount, DIF::State.UsageTotalRefills); // report refill count (history), lifetime refills
+
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_DIF, "DIF", __func__, "==== DIFFUSER  auto-on log ===="); // section header
+    static const char* const TRIG_NAME[] = { "TV", "UDPRAW", "MOTION", "AMBIENT", "IDLE" }; // difTrigTV..difTrigIdle, kept in flash
+    for (int i = 0; i < DIF_LOG_INDEX_MAX; i++) {                     // every entry of the auto-on log
+        if (DIF::State.LOG[i].epoch == 0) continue;                   // never used, skip
+        const uint32_t ep = DIF::State.LOG[i].epoch;                  // its timestamp
+        APP::termMsgLog(APP_LOG_INF, APP_SRC_DIF, "DIF", __func__, "[%s%d:%s%d:%s%d] [%s%d-%s%d-%d] by [%s] mode [%s] effect [%s]", // report one switch-on: when, by whom, mode and effect
+            TIMEVAL(hour(ep)), TIMEVAL(minute(ep)), TIMEVAL(second(ep)),
+            TIMEVAL(day(ep)), TIMEVAL(month(ep)), year(ep),
+            (DIF::State.LOG[i].TriggerBy < 5) ? TRIG_NAME[DIF::State.LOG[i].TriggerBy] : "?",
+            getModeName(DIF::State.LOG[i].Mode), getEffectName(DIF::State.LOG[i].Effect));
+    }
 }
 
 } // namespace DIF

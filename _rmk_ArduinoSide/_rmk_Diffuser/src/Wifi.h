@@ -6,7 +6,7 @@
 // Date: 2026-08-27
 #include <Arduino.h>                                                    // core Arduino types
 
-namespace WIFI {
+namespace WIFI {                                                      // WiFi and OTA module
 
 void connectWiFi();                                                     // blocking WiFi connect with timeout during setup
 void finishWifiConnect();                                               // start Telnet/UDP, trigger calibration on cold boot

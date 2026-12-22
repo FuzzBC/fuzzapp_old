@@ -16,7 +16,7 @@
 #include "ProtoLink.h"                                                  // PROTOLINK::sendLog()
 #include <stdarg.h>                                                     // va_list/va_start/va_end for printf-style formatting
 
-namespace DIAG {
+namespace DIAG {                                                      // diagnostic reports module
 
 static const uint8_t LOG_LEVEL_INFO = 2;                               // log level tag used for every diagnostic LOG telemetry frame
 
@@ -31,15 +31,16 @@ static const uint8_t LOG_LEVEL_INFO = 2;                               // log le
  * @param ... Format arguments matching `fmt`.
  * @returns void.
  */
-static void diagLine(const char *fmt, ...) {
+static void diagLine_P(PGM_P fmt, ...) {                              // formats one diagnostic line and sends it both to the Serial/Telnet debug log and as a Link A LOG telemetry frame to the requester
     char buf[200];                                                      // stack buffer for the formatted line
     va_list ap;                                                          // variadic argument list
     va_start(ap, fmt);                                                  // begin reading args after `fmt`
-    vsnprintf(buf, sizeof(buf), fmt, ap);                             // format into the buffer, bounded to its size
+    vsnprintf_P(buf, sizeof(buf), fmt, ap);                           // format from the flash format string, bounded to the buffer
     va_end(ap);                                                          // done reading variadic args
     LOG::logMsg("DIAG", "%s", buf);                                   // mirror the line to the Serial/Telnet debug log
     PROTOLINK::sendLog(LOG_LEVEL_INFO, buf);                          // also send it as a Link A LOG telemetry frame
 }
+#define diagLine(fmt, ...) diagLine_P(PSTR(fmt), ##__VA_ARGS__)       // keeps every diagnostic format string in flash
 
 /** DIAG_HEALTH - one-shot health summary across every subsystem. */
 /**
@@ -48,7 +49,7 @@ static void diagLine(const char *fmt, ...) {
  *
  * @returns void.
  */
-void health() {
+void health() {                                                       // handles the DIAG_HEALTH opcode
     bool wifiOk = (WiFi.status() == WL_CONNECTED);                    // whether WiFi is currently connected
     bool heapOk = (ESP.getFreeHeap() >= 8000);                        // whether free heap is above the low-memory concern threshold
     unsigned long sinceSaveS = (millis() - g_usageLastSaveMs) / 1000UL; // seconds since the last EEPROM usage save
@@ -73,14 +74,14 @@ void health() {
  *
  * @returns void.
  */
-void parfumTrace() {
+void parfumTrace() {                                                  // handles the DIAG_PARFUM_TRACE opcode
     diagLine("==== PARFUM TRACE ====");                               // section banner
     diagLine("active     : %s", g_parfumActive ? "yes" : "no");      // whether a parfum window is currently active
     if (g_parfumActive) {                                              // only meaningful while a window is running
         diagLine("remaining  : %u of %u min set", PARFUM::parfumRemainingMin(), g_parfumSetMin); // remaining vs configured duration
     }
     const char *pendStr = (g_parfumPendingKind == PARFUM_PEND_ON)  ? "ON queued"  : // describe whatever command (if any) is queued behind the window
-                          (g_parfumPendingKind == PARFUM_PEND_OFF) ? "OFF queued" : "none";
+                          (g_parfumPendingKind == PARFUM_PEND_OFF) ? "OFF queued" : "none"; // or no command waiting
     diagLine("pending    : %s", pendStr);                             // report the queued-command state
     if (g_parfumHavePrevDn) {                                          // a prior mode was captured to potentially revert to
         diagLine("havePrevDn : yes (reverts to %s on natural expiry, if nothing queued)", MODE::modeName(g_parfumPrevMode)); // report the revert target

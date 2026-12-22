@@ -1,4 +1,4 @@
-#pragma once
+#pragma once                                                          // include this header only once per source file
 /**
  * File: Bme.h
  * Description: BME280 temperature/humidity sensor driver (I2C, probed at
@@ -13,5 +13,7 @@ namespace BME {                                                         // BME28
 
 void Setup();                                                           // probes I2C 0x76/0x77, inits the sensor, takes the first read, schedules Check()
 void Check(SCHED::TaskId taskId);                                       // periodic temp/humidity read, pushes an app update on change
+
+void Debug();                                                           // DIAG_HEALTH CAT_BME - logs this module's full state, see Diag.cpp
 
 } // namespace BME

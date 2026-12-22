@@ -4,7 +4,7 @@
 // Author: FuzzBC
 // Date: 2026-08-27
 #include "Test.h"                                                       // this module's own declarations (and DIF_TEST_MODE gate)
-#ifdef DIF_TEST_MODE
+#ifdef DIF_TEST_MODE                                                  // test build only
 #include "Globals.h"                                                    // extern global mode/buzzer/parfum state
 #include "Log.h"                                                        // LOG::dbgPrintf()/dbgPrintln()
 #include "ModeButton.h"                                                 // MODE::tickPinRelease()/tickModeTimeout()
@@ -16,7 +16,7 @@
 #include "../_rmk_Diffuser_DEF.h"                                       // compile-time constants (MODE_MAX, MODE_CONFIRM_MS, ...)
 #include <ArduinoOTA.h>                                                 // OTA handling, kept serviced during self-test pumping
 
-namespace TEST {
+namespace TEST {                                                      // self-test module
 
 /**
  * Reports whether the mode-target/pending state has fully settled (no
@@ -24,7 +24,7 @@ namespace TEST {
  *
  * @returns True if settled; false if any mode-related operation is still pending.
  */
-static bool modeSettled() {
+static bool modeSettled() {                                           // reports whether the mode-target/pending state has fully settled (no mode-target sequence, press, or shutdown request still in flight)
     return !g_modeTargetActive && !g_modePending && !g_shutdownCmdPending; // all three must be clear to consider the state settled
 }
 
@@ -40,7 +40,7 @@ static bool modeSettled() {
  * @param settled Optional predicate; if non-null and it returns true, pumping stops early.
  * @returns void.
  */
-static void pump(unsigned long ms, bool (*settled)() = nullptr) {
+static void pump(unsigned long ms, bool (*settled)() = nullptr) {     // runs the same tick functions the main loop() runs, for up to `ms` milliseconds or until `settled` reports done, whichever comes first
     unsigned long start      = millis();                                // reference time for the overall timeout
     unsigned long lastBuzzMs = start;                                  // last time the buzzer was sampled, for its own tick interval
     while (millis() - start < ms) {                                    // keep pumping until the timeout elapses
@@ -70,9 +70,9 @@ static void pump(unsigned long ms, bool (*settled)() = nullptr) {
  * @param settled Optional predicate to end pumping early once satisfied.
  * @returns void.
  */
-static void step(const char *label, const char *cmd, unsigned long settleMs, bool (*settled)() = nullptr) {
+static void step(const char *label, const char *cmd, unsigned long settleMs, bool (*settled)() = nullptr) { // runs one console-command test step
     LOG::dbgPrintf("\n[TEST] %-30s console \"%s\"\n", label, cmd);   // announce this test step and the command it dispatches
-    TELNET::handleCmd(String(cmd));                                    // dispatch the command through the normal console handler
+    TELNET::handleCmd(cmd);                                           // dispatch the command through the normal console handler
     pump(settleMs, settled);                                            // pump ticks until settled or the timeout elapses
 }
 
@@ -90,7 +90,7 @@ static void step(const char *label, const char *cmd, unsigned long settleMs, boo
  * @param settled Optional predicate to end pumping early once satisfied.
  * @returns void.
  */
-static void stepOpcode(const char *label, uint8_t opcode, const uint8_t *payload, size_t len,
+static void stepOpcode(const char *label, uint8_t opcode, const uint8_t *payload, size_t len, // runs one Link A opcode test step
                         unsigned long settleMs, bool (*settled)() = nullptr) {
     LOG::dbgPrintf("\n[TEST] %-30s opcode 0x%02X\n", label, opcode); // announce this test step and the opcode it dispatches
     PROTOLINK::dispatchForTest(opcode, payload, len);                 // dispatch through the same path a real UDP frame would hit
@@ -104,13 +104,13 @@ static void stepOpcode(const char *label, uint8_t opcode, const uint8_t *payload
  *
  * @returns void.
  */
-void runSelfTest() {
+void runSelfTest() {                                                  // runs the full self-test sweep
     const unsigned long MODE_CEIL_MS = MODE_CONFIRM_MS * MODE_MAX + 1000UL; // generous ceiling covering a full worst-case mode-press chain
 
     LOG::dbgPrintln("\n════════════════════════════════════════════════"); // opening banner
     LOG::dbgPrintln("  SELF-TEST - sweeping every command (WiFi/OTA excluded)"); // describe the test scope
     LOG::dbgPrintln("  A \"TIMED OUT\" line under a mode step is expected"); // set expectations for a bench test with no diffuser attached
-    LOG::dbgPrintln("  if no diffuser is wired to MODE_PIN/BUZZER_PIN yet.");
+    LOG::dbgPrintln("  if no diffuser is wired to MODE_PIN/BUZZER_PIN yet."); // explain what a run without hardware shows
     LOG::dbgPrintln("════════════════════════════════════════════════"); // closing banner rule
 
     step("quick status",               "S",        300);               // exercise the quick-status console command

@@ -19,7 +19,8 @@
 #include "Udpraw.h"                                                  // UDPRAW::State.Status (ambilight guard)
 #include "AppLink.h"                                                 // APP::Am.Status (ambient mode guard)
 #include "Debug.h"                                                   // DLOG_HB/DLOGV_HB macros
-#include <math.h>                                                    // sin/sinf, PI
+#include <math.h>                                                     // sinf()
+#include <string.h>                                                   // strcmp()
 
 namespace HB {                                                       // HeartBeat LED idle-effect engine namespace
 
@@ -99,8 +100,8 @@ void T_EFFECT_HB_2_Heartbeat(SCHED::TaskId taskId) {                // effect 2:
     if (S.phase == 0 && animationAngle == 0) HB::State.Phase = random(2, 5); // roll how many beats this cycle plays
 
     if (S.phase < HB::State.Phase) {                                  // still beating
-        float angle = animationAngle * (PI / 180.0f);                 // convert the angle to radians
-        curBr = baseLux + (int)(baseLux * sin(angle));                // sine-shaped brightness for this angle
+        float angle = animationAngle * ((float)PI / 180.0f);          // degrees to radians, single precision (the FPU has no double)
+        curBr = baseLux + (int)(baseLux * sinf(angle));               // swell above the base level
     }
 
     for (int i = 0; i < num; i++) {                                    // walk every virtual pixel
@@ -151,8 +152,8 @@ void T_EFFECT_HB_3_RandomFade(SCHED::TaskId taskId) {               // effect 3:
 
     const int pos   = S.phase >> 8;                                    // unpack the band's position
     const int wide  = S.phase & 0xFF;                                  // unpack the band's width
-    float     angle = S.paramB * (PI / 180.0f);                        // current sweep angle, radians
-    int       curBr = (int)(maxBr * sin(angle));                       // sine-envelope brightness for this angle
+    float angle = S.paramB * ((float)PI / 180.0f);                    // degrees to radians, single precision
+    int curBr = (int)(maxBr * sinf(angle));                           // half sine: fade in, then out
 
     for (int i = 0; i < num; i++) {                                    // walk every virtual pixel
         bool isPart = (i >= pos && i < pos + wide);                    // is this pixel inside the band
@@ -272,7 +273,7 @@ void T_EFFECT_HB_6_Colors(SCHED::TaskId taskId) {                   // effect 6:
         S.paramA = 1;                                                  // mark as initialized
         S.paramB = 0;                                                  // reset the wipe position
         S.phase  = 0;                                                  // reset the palette scroll position
-        randomSeed(millis());                                          // reseed the RNG for a fresh palette each activation
+
     }
 
     const int colorCount = 8, totalScale = colorCount * 256;           // palette stop count and total cycle scale
@@ -370,8 +371,8 @@ void T_EFFECT_HB_8_RandomSparklingPop(SCHED::TaskId taskId) {       // effect 8:
     }
 
     static const uint8_t sparkColors[7][3] = {                         // preset rainbow palette for the flash
-        {255,   0,   0}, {  0, 255,   0}, {  0,   0, 255}, {255, 255,   0},
-        {255,   0, 255}, {  0, 255, 255}, {255, 255, 255},
+        {255,   0,   0}, {  0, 255,   0}, {  0,   0, 255}, {255, 255,   0}, // red, green, blue, yellow
+        {255,   0, 255}, {  0, 255, 255}, {255, 255, 255},            // magenta, cyan, white
     };
 
     for (int i = 0; i < num; i++) {                                    // walk every virtual pixel
@@ -387,7 +388,7 @@ void T_EFFECT_HB_8_RandomSparklingPop(SCHED::TaskId taskId) {       // effect 8:
     }
     LED::Show();                                                       // push this frame to the strip
 
-    if (LED::State.CurrentBrightness[LED::HB(S.phase)] >= 250) {       // flash pixel has reached near-full brightness
+    if (LED::State.CurrentBrightness[LED::HB(S.phase)] >= LED_BRIGHTNESS_MAX) { // the pop reached full brightness (the scale ends at LED_BRIGHTNESS_MAX, the old limit of 250 was never reached)
         S.paramA = 0;                                                   // arm a fresh flash next tick
         SCHED::SetInterval(taskId, SCHED::Unit::MS, random(50, 200));  // brief pause before the next flash
     } else {                                                             // still stepping up to full brightness
@@ -534,8 +535,8 @@ void T_EFFECT_HB_13_DualPulse(SCHED::TaskId taskId) {               // effect 13
         int p  = LED::HB(i);                                            // resolve to a real pixel
         int ri = (num - 1 - i);                                         // reversed index, for the opposing wave
 
-        float waveA = sin(phase1 + (ri * 0.5f)) * 0.5f + 0.5f;          // first wave's normalized value, 0-1
-        float waveB = sin(phase2 + (ri * 0.3f)) * 0.5f + 0.5f;          // second wave's normalized value, 0-1
+        float waveA = sinf(phase1 + (ri * 0.5f)) * 0.5f + 0.5f;       // first travelling wave, 0-1
+        float waveB = sinf(phase2 + (ri * 0.3f)) * 0.5f + 0.5f;       // second wave, running the other way
         int   br    = (int)((waveA + waveB) * 0.5f * maxBr);           // blended brightness
         if (br > maxBr) br = maxBr;                                     // clamp to the maximum
 
@@ -560,7 +561,7 @@ void T_EFFECT_HB_14_RainbowWavePulse(SCHED::TaskId taskId) {        // effect 14
 
     if (S.paramA == 0) S.paramA = 1;                                  // mark as initialized
 
-    float envAngle = (float)S.phase * (PI / 90.0f);                   // current envelope angle
+    float envAngle = (float)S.phase * ((float)PI / 90.0f);            // position in the breathing cycle, radians
     float envelope = 0.35f + 0.65f * (sinf(envAngle) * 0.5f + 0.5f);  // breathing envelope, 0.35-1.0
     int   envBr    = (int)(maxBr * envelope);                         // envelope-scaled brightness
     if (envBr < 1) envBr = 1;                                          // never fully dark
@@ -589,7 +590,7 @@ void T_EFFECT_HB_14_RainbowWavePulse(SCHED::TaskId taskId) {        // effect 14
 void EndTask() {                                                     // kills the active HB effect task
     if (HB::State.TaskID == SCHED::TASK_ID_NONE) return;              // no active effect task
     DLOG_HB("ending task id [%d]", (int)HB::State.TaskID);            // log the stop
-    SCHED::KillId(HB::State.TaskID);                                   // kill the scheduler task
+    if (strcmp(SCHED::TaskName(HB::State.TaskID), "T_EFFECT_HB") == 0) SCHED::KillId(HB::State.TaskID); // the slot may belong to another task by now, only end our own
     HB::State.TaskID = SCHED::TASK_ID_NONE;                            // clear the tracked task id
 }
 
@@ -610,17 +611,40 @@ void StartEffect(bool silent, bool reset, bool fast) {              // registers
     if (reset) HB::State.Phase = 0;   // fresh cycle - the task's own Scratch resets itself on registration
     DLOG_HB("starting effect [%d] reset=[%d] fast=[%d]", EE::Get(EE_HB_EFFECT), (int)reset, (int)fast); // log the start
 
-    HB::State.TaskID = SCHED::AddTask("HB_StartEffect", "T_EFFECT_HB", T_EFFECT_HB, SCHED::Unit::MS,
-                           EE::Get(EE_HB_EFFECT_SPEED), fast ? 0 : random(2000, 5000), false); // register the repeating dispatcher task
+    EndTask();                                                        // never run two effects on the same pixels
+    const uint8_t speed = EE::Get(EE_HB_EFFECT_SPEED);                // configured frame time, ms
+    HB::State.TaskID = SCHED::AddTask("HB_StartEffect", "T_EFFECT_HB", T_EFFECT_HB, SCHED::Unit::MS, // register the effect loop
+                                      speed ? speed : 1, fast ? 0 : random(2000, 5000), false); // 0 would register a one-shot and freeze the effect after a single frame
 }
 
 const EffectHandler EFFECT_HANDLERS[] = {                            // effect-id-to-handler lookup table, 0-based (id 1 -> index 0)
-    T_EFFECT_HB_1_WhiteMove, T_EFFECT_HB_2_Heartbeat, T_EFFECT_HB_3_RandomFade,
-    T_EFFECT_HB_4_TravelingShadow, T_EFFECT_HB_5_ExpandingRaindrops, T_EFFECT_HB_6_Colors,
-    T_EFFECT_HB_7_ShootingStarRandom, T_EFFECT_HB_8_RandomSparklingPop, T_EFFECT_HB_9_GlidingAurora,
-    T_EFFECT_HB_10_TheGlitchMatrix, T_EFFECT_HB_11_StochasticPlasma, T_EFFECT_HB_12_DigitalRain,
-    T_EFFECT_HB_13_DualPulse, T_EFFECT_HB_14_RainbowWavePulse,
+    T_EFFECT_HB_1_WhiteMove, T_EFFECT_HB_2_Heartbeat, T_EFFECT_HB_3_RandomFade, // effects 1-3
+    T_EFFECT_HB_4_TravelingShadow, T_EFFECT_HB_5_ExpandingRaindrops, T_EFFECT_HB_6_Colors, // effects 4-6
+    T_EFFECT_HB_7_ShootingStarRandom, T_EFFECT_HB_8_RandomSparklingPop, T_EFFECT_HB_9_GlidingAurora, // effects 7-9
+    T_EFFECT_HB_10_TheGlitchMatrix, T_EFFECT_HB_11_StochasticPlasma, T_EFFECT_HB_12_DigitalRain, // effects 10-12
+    T_EFFECT_HB_13_DualPulse, T_EFFECT_HB_14_RainbowWavePulse,        // effects 13-14
 };
 const int EFFECT_HANDLERS_COUNT = sizeof(EFFECT_HANDLERS) / sizeof(EFFECT_HANDLERS[0]); // number of entries in the handler table
+
+/**
+ * DIAG_HEALTH CAT_HB - logs this module's full state: wiring, EE-backed
+ * settings, and the shared effect-engine scratch (Phase/ParamA/TaskID).
+ *
+ * @returns void — logs the HB diagnostics as a side effect.
+ */
+void Debug() {                                                        // prints this module's settings and live state
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_HB, "HB", __func__, "==== HEARTBEAT  config ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_HB, "HB", __func__, "Pin [%d] pixels [%d]", LED_PIN_HB, LED_HB_NUM); // report pin, pixels
+
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_HB, "HB", __func__, "==== HEARTBEAT  settings ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_HB, "HB", __func__, "Effect [%d] of [%d] speed [%d]", // report effect of, speed
+        EE::Get(EE_HB_EFFECT), EFFECT_HANDLERS_COUNT, EE::Get(EE_HB_EFFECT_SPEED));
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_HB, "HB", __func__, "Dual colour [%s] brightness [%d] TV-on effect [%d]", // report dual colour, brightness, TV-on effect
+        EE::Get(EE_HB_DUAL_COLOR) ? "ON" : "OFF", EE::Get(EE_HB_BRIGHTNESS), EE::Get(EE_TV_ON_HB_EFF));
+
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_HB, "HB", __func__, "==== HEARTBEAT  state ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_HB, "HB", __func__, "Phase [%d] param A [%d] base brightness [%d] task id [%d]", // report phase, param A, base brightness, task id
+        HB::State.Phase, HB::State.ParamA, LED::HB_GetBaseBr(), (int)HB::State.TaskID);
+}
 
 } // namespace HB

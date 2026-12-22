@@ -13,18 +13,18 @@
 #include "ModeButton.h"                                                 // MODE::cmdDiffuserOn()/cmdModeTarget()/modeName()
 #include "Strip.h"                                                      // STRIP::startParfumBreathe()
 
-namespace PARFUM {
+namespace PARFUM {                                                    // parfum window module
 
 /**
  * Computes the minutes remaining in the active parfum window.
  *
  * @returns Minutes remaining (rounded up, minimum 1 while active), or 0 if no window is active.
  */
-uint16_t parfumRemainingMin() {
+uint16_t parfumRemainingMin() {                                       // computes the minutes remaining in the active parfum window
     if (!g_parfumActive) return 0;                                     // no window active - nothing remaining
     long remMs = (long)(g_parfumEndMs - millis());                    // signed remaining milliseconds (may be negative right at expiry)
     if (remMs <= 0) return 1;                                          // essentially expired but not yet ticked - report 1 minute, not 0
-    return (uint16_t)((remMs + 59999L) / 60000L);                    // round up to the nearest whole minute
+    return (uint16_t)((remMs + (long)PARFUM_UNIT_MS - 1L) / (long)PARFUM_UNIT_MS); // round up to whole units (minutes, or seconds in test builds)
 }
 
 /**
@@ -46,7 +46,7 @@ uint16_t parfumRemainingMin() {
  * @param mode Requested diffuser mode (M1 CONT or M2 10 SEC), honoured as requested (not coerced).
  * @returns True if the window was started successfully; false if the underlying mode change was rejected.
  */
-bool parfumStart(uint16_t minutes, uint8_t mode) {
+bool parfumStart(uint16_t minutes, uint8_t mode) {                    // starts a timed "insist" parfum dispense window
     if (minutes < 1)              minutes = 1;                        // floor-clamp to the minimum valid duration
     if (minutes > PARFUM_MAX_MIN) minutes = PARFUM_MAX_MIN;          // ceiling-clamp to the maximum valid duration
 
@@ -106,7 +106,7 @@ bool parfumStart(uint16_t minutes, uint8_t mode) {
  * @param naturalExpiry True if this stop is the timer expiring naturally (enables queued/prior-mode resolution); false for a manual/explicit stop (always shuts down).
  * @returns True if the resulting state change succeeded; false if the fallback shutdown request was itself rejected.
  */
-bool parfumStop(const char *reason, bool naturalExpiry) {
+bool parfumStop(const char *reason, bool naturalExpiry) {             // stops the active parfum window, applying any queued command or reverting to the prior mode, per the resolution order documented above
     if (!g_parfumActive) return true;                                  // no window active - nothing to stop, trivially successful
     g_parfumActive = false;                                            // deactivate the window
     g_parfumSetMin = 0;                                                // clear its configured duration
@@ -131,7 +131,7 @@ bool parfumStop(const char *reason, bool naturalExpiry) {
     }
     g_parfumHavePrevDn = false;                                        // whatever path led here, the snapshot is no longer needed
 
-    g_udpStatusReplyMode = UDP_STATUS_AFTER_SHUTDOWN;                // arrange to reply once the fallback shutdown completes
+    MODE::armStatusReply(UDP_STATUS_AFTER_SHUTDOWN);                  // arrange to reply once the fallback shutdown completes
     bool ok = MODE::cmdModeTarget(0);                                 // request the fallback shutdown
     if (!ok) MODE::clearPendingStatusReply();                        // the shutdown request itself was rejected - cancel the deferred reply
     return ok;                                                          // report whether the fallback shutdown request was accepted
@@ -142,7 +142,7 @@ bool parfumStop(const char *reason, bool naturalExpiry) {
  *
  * @returns void.
  */
-void tickParfum() {
+void tickParfum() {                                                   // timed tick checking the parfum timer for expiry and triggering a natural stop
     if (!g_parfumActive) return;                                       // no window active - nothing to check
     if ((long)(millis() - g_parfumEndMs) < 0) return;                // not yet expired
     parfumStop("timer expired", true);                                // expired - stop naturally, applying the resolution order above

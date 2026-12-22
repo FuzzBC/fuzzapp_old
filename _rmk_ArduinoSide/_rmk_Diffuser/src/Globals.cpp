@@ -10,7 +10,7 @@
 
 WiFiServer  g_telnetSrv(TELNET_PORT);                                   // Telnet console TCP server, bound to the configured port
 WiFiClient  g_telnetCli;                                                 // currently connected Telnet client (starts unconnected)
-String      g_telnetBuf;                                                 // accumulating buffer for the current incoming Telnet line
+LineBuffer  g_telnetBuf;                                              // current incoming Telnet line, starts empty
 
 WiFiUDP    g_udp;                                                         // Link A UDP socket
 IPAddress  g_udpSenderIP(0, 0, 0, 0);                                   // sender IP of the most recent UDP packet, starts unset
@@ -34,6 +34,8 @@ uint8_t       g_buzQuiet       = 0;                                     // quiet
 
 bool    g_powered      = true;                                          // diffuser is assumed powered at boot
 uint8_t g_mode         = 1;                                              // assumed at mode 1 (CONT) at boot
+
+bool    g_forceShutdown = false;                                         // not locked at boot
 
 unsigned long g_powerOnMs   = 0;                                        // set properly once setup() knows the boot time
 bool          g_outOfWater  = false;                                    // not out of water at boot
@@ -62,6 +64,7 @@ uint8_t       g_lastDnMode         = 1;                                 // place
 DnPayload     g_lastDnPayload      = {};                                // zero-initialized placeholder payload
 
 UdpStatusReplyMode g_udpStatusReplyMode = UDP_STATUS_NONE;             // no deferred reply pending at boot
+IPAddress          g_udpDeferredIP(0, 0, 0, 0);                         // no deferred-reply requester recorded at boot
 
 WifiSeqPhase  g_seqPhase        = SEQ_NONE;                            // calibration sequence not yet started at boot
 unsigned long g_seqNextMs       = 0;                                    // no scheduled step time yet
@@ -99,6 +102,4 @@ int8_t      g_parfumBreatheDir   = 1;                                   // breat
 StripColor  g_parfumBreatheColor = {};                                 // breathe colour starts black (set on first use)
 const uint8_t PARFUM_BREATHE_ORDER[STRIP_LED_COUNT] = { 4, 5, 3, 6, 2, 7, 1, 8, 0, 9 }; // fill order for the breathe animation, centre-outward
 
-uint8_t g_ackSeq    = 0;                                                 // no ACK sequence number recorded yet
-bool    g_ackValid  = false;                                             // no ACK is due at boot
-Proto::AckResult g_ackResult = Proto::AckResult::OK;                   // default ACK result, unused until g_ackValid is true
+Proto::AckResult g_ackResult = Proto::AckResult::OK;                  // default ACK result until dispatch() sets another

@@ -1,4 +1,4 @@
-#pragma once
+#pragma once                                                          // include this header only once per source file
 /**
  * File: Debug.h
  * Description: Local Serial + Telnet-mirrored diagnostic output. A much

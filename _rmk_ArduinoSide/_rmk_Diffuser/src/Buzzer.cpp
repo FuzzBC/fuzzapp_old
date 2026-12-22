@@ -15,7 +15,7 @@
 #include "ProtoLink.h"                                                   // PROTOLINK::cmdStatusQuery()
 #include "../_rmk_Diffuser_DEF.h"                                        // compile-time constants (MODE_MAX, WATER_OUT_TIMEOUT_MS, ...)
 
-namespace BUZZ {
+namespace BUZZ {                                                      // buzzer listener module
 
 /** Dispatch a completed burst: 1 beep = mode confirm, >1 = shutdown. */
 /**
@@ -27,7 +27,7 @@ namespace BUZZ {
  *
  * @returns void.
  */
-void buzzerFinalizeBurst() {
+void buzzerFinalizeBurst() {                                          // dispatches a just-completed beep burst
     uint8_t n = g_buzBurst;                                              // number of beeps in the completed burst
     g_buzBurst = 0;                                                       // reset the burst counter for the next detection cycle
 
@@ -115,15 +115,15 @@ void buzzerFinalizeBurst() {
  *
  * @returns void.
  */
-void tickBuzzer() {
+void tickBuzzer() {                                                   // samples the buzzer's ADC line, updates the envelope-follower state, and detects tone bursts (groups of beeps separated by brief silence)
     int   raw = analogRead(BUZZER_PIN);                                 // raw ADC reading of the buzzer sense line
     int   dev = abs(raw - g_buzBaseline);                               // deviation from the calibrated resting baseline
     g_buzEnv  = max((float)dev, g_buzEnv * BUZZER_ENV_DECAY);         // envelope follower: track the peak, decaying over time
 
-#ifdef DIF_DEBUG_BUZZER_RAW
+#ifdef DIF_DEBUG_BUZZER_RAW                                           // raw buzzer trace, only when built with it
     LOG::logMsg("BUZZ", "raw=%d dev=%d env=%.1f act=%d str=%u",     // optional raw-signal trace for buzzer debugging
               raw, dev, g_buzEnv, g_buzToneActive, g_buzQuiet);
-#endif
+#endif                                                                // end of the optional trace
 
     if (!g_buzToneActive && g_buzEnv > BUZZER_ON_THR) {                // envelope crossed the "tone on" threshold - a beep has started
         g_buzToneActive = true;                                         // mark a tone as currently active

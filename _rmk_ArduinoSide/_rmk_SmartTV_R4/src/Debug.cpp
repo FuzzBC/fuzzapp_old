@@ -104,11 +104,10 @@ void log(const char *format, ...) {                                 // printf-st
     vsnprintf(buf, sizeof(buf), format, args);                         // format into the buffer, silently truncated if too long
     va_end(args);                                                      // done reading the variadic arguments
 
-    size_t len = strlen(buf);                                          // length of the formatted text
-    if (len < sizeof(buf) - 1) {                                       // room left for a newline
-        buf[len] = '\n';                                                // append the newline
-        buf[len + 1] = '\0';                                            // re-terminate
-    }
+    size_t len = strlen(buf);                                         // length actually written
+    if (len > sizeof(buf) - 2) len = sizeof(buf) - 2;                 // a cut line gives up its last character for the newline
+    buf[len] = '\n';                                                  // always end the line
+    buf[len + 1] = '\0';                                              // and terminate it
     print(buf);                                                        // write + mirror the finished line
 }
 

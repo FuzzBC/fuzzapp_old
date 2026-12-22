@@ -6,7 +6,7 @@
 // Date: 2026-08-27
 #include "Types.h"                                                      // DnPayload/StripColor/StripMode shared types
 
-namespace STRIP {
+namespace STRIP {                                                     // LED strip module
 
 void applyDnPayload(const DnPayload &p);                                // apply turn-on payload (colours/effect/brightness/speed) to strip
 const char* effectName(uint8_t ee);                                     // look up effect name string by index

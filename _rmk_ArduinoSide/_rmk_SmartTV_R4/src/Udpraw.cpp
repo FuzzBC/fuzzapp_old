@@ -67,7 +67,7 @@ void Setup() {                                                       // opens th
 void Loop() {                                                        // drains queued packets, applies newest to TV strip, tracks FPS
     bool isConnected = NET::Connected_Cached();                       // cached WiFi connectivity state
 
-    if (!isConnected && TestMode != _testmode_udpraw) return;         // no WiFi and not simulating - nothing to do
+
 
     bool isSimulated = (TestMode == _testmode_udpraw);                // test mode simulates a full-white packet
     int  packetSize  = 0;                                              // size of the newest valid frame this tick
@@ -75,10 +75,11 @@ void Loop() {                                                        // drains q
 
     if (isSimulated) {                                                 // test-mode simulated frame
         packetSize = (LED_TV_NUM * 3);                                  // one RGB triplet per TV pixel
-        gotFrame   = true;                                              // always "got" a frame in simulation
-    } else {                                                            // real network path
-        int pending;                                                    // size of the next waiting packet
-        while ((pending = UDPRAW_UDP.parsePacket()) > 0) {              // drain every queued packet this tick
+        gotFrame = true;                                              // pretend one full frame arrived
+    } else if (isConnected) {                                         // without WiFi there is nothing to read, but the silence timeout below must still run
+        int     pending;                                              // size of the packet being looked at
+        uint8_t budget = 16;                                          // most packets looked at in one pass, so a flood cannot hold loop() here
+        while (budget-- > 0 && (pending = UDPRAW_UDP.parsePacket()) > 0) { // drain the queue, newest frame wins
             if (pending != (LED_TV_NUM * 3)) {                          // wrong size - not a valid ambilight frame
                 UDPRAW_UDP.flush();                                     // discard it
                 continue;                                                // check for the next one
@@ -110,11 +111,7 @@ void Loop() {                                                        // drains q
                            : (g_fpsFrameCount * 1000.0f) / (float)(TimeNow - g_fpsWindowStart); // frames-per-second over the elapsed window
         g_fpsFrameCount  = 0;                                            // reset the frame counter for the next window
         g_fpsWindowStart = TimeNow;                                     // start a new window
-        // WRN tier (not gated behind a debug flag) since this is cheap - at
-        // most 1 line/second, only while a stream is actually active - and
-        // genuinely useful for diagnosing throughput complaints without
-        // needing to enable DBG_UDPRAW first.
-        APP::termMsgLog(APP_LOG_WRN, APP_SRC_UDPRAW, "APP", "Loop", "ambilight fps [%d]", (int)UDPRAW::State.Fps); // log the current FPS
+        DLOGV_UDPRAW("ambilight fps [%d]", (int)UDPRAW::State.Fps);    // FPS log, verbose-gated (was always-on WRN spam)
     }
 
     static uint32_t packetCount = 0;                                    // rolling count of frames processed, for the brightness-cache throttle
@@ -285,7 +282,7 @@ void Init() {                                                        // activate
     APP::updStatus("UDPRAW::Init");                                    // push the status change to the app
     APP::updDeltaColors();                                              // push the (now-black) colors to the app
 
-    DIF_Colorx udprawColor = { LED::State.StreamColor.r, LED::State.StreamColor.g, LED::State.StreamColor.b,
+    DIF_Colorx udprawColor = { LED::State.StreamColor.r, LED::State.StreamColor.g, LED::State.StreamColor.b, // stream colour for both halves
                                LED::State.StreamColor.r, LED::State.StreamColor.g, LED::State.StreamColor.b }; // stage the averaged stream colour for the diffuser
     DIF::AutoOn(EE_DIF_MODE_UDPRAW, &udprawColor);                     // trigger the diffuser's ambilight-source auto-on
 
@@ -302,6 +299,29 @@ void Init() {                                                        // activate
  */
 void UdpSet() {                                                      // opens the UDPRAW UDP socket on port 5568
     UDPRAW_UDP.begin(5568);                                             // bind the socket
+}
+
+/**
+ * DIAG_HEALTH CAT_UDPRAW - logs this module's full state: config and the
+ * currently-active stream's state (or the last-known state if idle).
+ *
+ * @returns void — logs the UDPRAW diagnostics as a side effect.
+ */
+void Debug() {                                                        // prints this module's settings and live state
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_UDPRAW, "UDPRAW", __func__, "==== UDPRAW  config ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_UDPRAW, "UDPRAW", __func__, "Silence timeout [%d] ms movie delay [%d] ms", UDPRAW_CHECK_TIME, UDPRAW_LED_MOVIE_DELAY); // report silence timeout, movie delay
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_UDPRAW, "UDPRAW", __func__, "Buffer [%d] bytes", UDPRAW_BuffSize); // report buffer
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_UDPRAW, "UDPRAW", __func__, "Brightness max [%d]", EE::Get(EE_UDPRAW_AMBILIGHT_BRIGHTNESS_MAX)); // report brightness max
+
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_UDPRAW, "UDPRAW", __func__, "==== UDPRAW  state ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_UDPRAW, "UDPRAW", __func__, "Status [%s]", UDPRAW::State.Status ? "ON" : "OFF"); // report status
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_UDPRAW, "UDPRAW", __func__, "Last frame [%lu] ms ago cached brightness [%d] fps [%.1f]", // report last frame, cached brightness, frame rate
+        TimeNow - UDPRAW::State.LastCheck, UDPRAW::State.CachedBrightness, UDPRAW::State.Fps);
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_UDPRAW, "UDPRAW", __func__, "Started [%s%d:%s%d:%s%d] [%s%d-%s%d-%d]", // report when the current or last stream started
+        TIMEFIELD(UDPRAW::State.InitTime, _HH), TIMEFIELD(UDPRAW::State.InitTime, _MI), TIMEFIELD(UDPRAW::State.InitTime, _SS),
+        TIMEFIELD(UDPRAW::State.InitTime, _DD), TIMEFIELD(UDPRAW::State.InitTime, _MM), UDPRAW::State.InitTime[_YY] + 2000);
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_UDPRAW, "UDPRAW", __func__, "Stream colour [%d,%d,%d] brightness [%d]", // report stream colour, brightness
+        LED::State.StreamColor.r, LED::State.StreamColor.g, LED::State.StreamColor.b, LED::State.StreamBrightness);
 }
 
 } // namespace UDPRAW

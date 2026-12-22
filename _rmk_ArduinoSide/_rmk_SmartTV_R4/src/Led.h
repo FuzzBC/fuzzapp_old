@@ -1,4 +1,4 @@
-#pragma once
+#pragma once                                                          // include this header only once per source file
 /**
  * File: Led.h
  * Description: Zone index mapping, pixel buffer ops, change tracking, lux
@@ -90,10 +90,10 @@ void setPixel(int p, int r, int g, int b, int brVal, bool s);          // writes
 void setAll(int r, int g, int b, int br);                              // sets every LED to given colour/brightness
 void Select(int l, bool state);                                        // sets/clears one LED's selection bit
 bool TG_Step(uint8_t &current, uint8_t target, uint8_t inc);           // steps one byte value toward target by inc
-bool TG_BRIGHTNESS(int led, uint8_t brVal, uint8_t inc, bool lisensReset = true); // steps brightness, renders to CurrentColor
-bool TG_BRIGHTNESS_ToTargetColor(int led, uint8_t brVal, uint8_t inc, bool lisensReset = true); // steps brightness, renders to TargetColor
-bool TG_BRIGHTNESS_ToCurrentColor(int led, uint8_t brVal, uint8_t inc, bool lisensReset = true); // steps brightness, renders to CurrentColor
-bool TG_BRIGHTNESS_ToStoredColor(int led, uint8_t brVal, uint8_t inc, bool lisensReset = true);  // steps brightness, renders to StoredColor
+bool TG_BRIGHTNESS(int led, int brVal, uint8_t inc, bool lisensReset = true); // steps brightness, caller renders
+bool TG_BRIGHTNESS_ToTargetColor(int led, int brVal, uint8_t inc, bool lisensReset = true); // steps brightness, renders with the target colour
+bool TG_BRIGHTNESS_ToCurrentColor(int led, int brVal, uint8_t inc, bool lisensReset = true); // steps brightness, renders with the current colour
+bool TG_BRIGHTNESS_ToStoredColor(int led, int brVal, uint8_t inc, bool lisensReset = true); // steps brightness, renders with the stored colour
 bool TG_COLOR(int led, int r, int g, int b, int inc, bool lisensReset = true); // steps LED's CurrentColor toward target RGB
 bool TG_TEMPCOLOR(int led, int r, int g, int b, int inc, bool lisensReset = true); // steps LED's TargetColor toward target RGB
 bool FadeAllToZero(uint8_t brInc);                                      // fades every LED's brightness to zero
@@ -133,6 +133,10 @@ CRGB H_readStripPixel(int gIdx);                                       // reads 
 bool ShouldRefresh(uint32_t now);                                      // checks if refresh is due per FPS cap
 uint16_t getFpsLimitMs();                                               // returns configured LED refresh interval in ms
 void shuffleArray(uint8_t *array, int size);                           // Fisher-Yates shuffles a byte array
+
+// -- diagnostics ---------------------------------------------------------------
+void Debug();                                                           // DIAG_HEALTH CAT_LED - logs this module's full state, see Diag.cpp
+void DebugBitmaskLine(const char *label, const uint8_t *mask);        // logs a per-LED bitmask as a compact index list - shared with EE::Debug()
 
 // -- motion zone helpers (shared by Motion.cpp's effects) ---------------------
 int MotionZoneCount(int z);                                             // returns pixel count for motion zone id

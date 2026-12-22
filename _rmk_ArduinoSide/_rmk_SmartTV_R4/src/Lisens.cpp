@@ -185,4 +185,31 @@ void ResetTime() {                                                   // resets s
     SCHED::ResetTime(LISENS::State.TaskID);                            // restart the sampling task's interval countdown from now
 }
 
+/**
+ * DIAG_HEALTH CAT_LISENS - logs this module's full state: config, live
+ * sampling state, lux adaptation factor, and the threshold/offset tables.
+ *
+ * @returns void — logs the LISENS diagnostics as a side effect.
+ */
+void Debug() {                                                        // prints this module's settings and live state
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_LUX, "LISENS", __func__, "==== LUX  config ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_LUX, "LISENS", __func__, "Pin [%d] check every [%d] ms samples [%d] lux fix [%d]", // report pin, check every, samples, lux fix
+        LIGHT_SENSOR_PIN, LIGHT_SENSOR_CHECK_TIME, LIGHT_SENSOR_SAMPLES, LIGHT_SENSOR_LUX_FIX);
+
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_LUX, "LISENS", __func__, "==== LUX  state ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_LUX, "LISENS", __func__, "Level [%d] average [%d] raw ADC [%d]", // report level, average, raw ADC
+        LISENS::State.Lux, LISENS::State.Average, analogRead(LIGHT_SENSOR_PIN));
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_LUX, "LISENS", __func__, "Samples taken [%lu] sample sum [%lu] task id [%d]", // report samples taken, sample sum, task id
+        LISENS::State.SampleCount, LISENS::State.SampleSum, (int)LISENS::State.TaskID);
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_LUX, "LISENS", __func__, "Adapt factor [%d] %%", LED::getLuxAdaptFactor()); // report adapt factor
+
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_LUX, "LISENS", __func__, "==== LUX  thresholds ===="); // section header
+    for (int i = 0; i < 3; i++) {                                     // the three thresholds between the four levels
+        APP::termMsgLog(APP_LOG_INF, APP_SRC_LUX, "LISENS", __func__, "  Level [%d] below [%d]", i + 1, LIGHT_SENS_LUX[i]); // report level, below
+    }
+    for (int i = 0; i < 4; i++) {                                     // the brightness added at each level
+        APP::termMsgLog(APP_LOG_INF, APP_SRC_LUX, "LISENS", __func__, "  Level [%d] offset [+%d]", i + 1, LUX_BRIGHTNESS_OFFSET[i]); // report level, offset
+    }
+}
+
 } // namespace LISENS

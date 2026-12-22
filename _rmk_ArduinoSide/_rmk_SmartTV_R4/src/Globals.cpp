@@ -36,7 +36,7 @@ namespace MOTION { MOTIONx State; }                                   // motion 
 
 namespace APP { ARDx Ard; }                                           // app-link liveness tracking (LastReceive/LastUdpReceive)
 namespace APP { AMx Am; }                                             // ambient-mode toggle state
-namespace APP { APPx State = {{0}, {0}, 0, true}; /* SelectedCacheDirty = true */ } // app-link protocol state, selected-cache starts dirty
+namespace APP { APPx State; }                                         // app-link state, starts all zero (APP::Setup() marks the selection cache stale)
 WiFiUDP   APP_UDP;                                                     // UDP socket for the phone-app link
 IPAddress APP_RECV_IP(0, 0, 0, 0);                                    // last sender IP seen on APP_UDP, learned per-packet
 
@@ -45,13 +45,13 @@ WiFiUDP   DIF_UDP;                                                     // UDP so
 IPAddress DIF_TARGET_IP(192, 168, 1, 203);                            // fixed diffuser IP address on the local network
 
 const char* const DIF_MODE_NAMES[DIF_MODE_MAX] PROGMEM = {           // diffuser dispense-mode display names, indexed 1..DIF_MODE_MAX
-    "CONT", "10 SEC", "2H AFTER SLEEP", "4H AFTER SLEEP"
+    "CONT", "10 SEC", "2H AFTER SLEEP", "4H AFTER SLEEP"              // modes 1-4
 };
 const char* const DIF_EFFECT_NAMES[DIF_EFFECT_COUNT + 1] PROGMEM = { // diffuser effect display names, indexed 0..DIF_EFFECT_COUNT
-    "STATIC", "FADE", "PULSE", "RANDOM", "RAINBOW", "SPARKLE", "FIRE", "BOUNCE", "CONFETTI"
+    "STATIC", "FADE", "PULSE", "RANDOM", "RAINBOW", "SPARKLE", "FIRE", "BOUNCE", "CONFETTI" // effects 0-8
 };
 const char* const DIF_STRIP_STATUS_NAMES[11] PROGMEM = {              // diffuser strip-status display names, indexed 0-10
-    "OFF", "STATIC", "DUAL", "FADE", "PULSE", "RANDOM", "RAINBOW", "SPARKLE", "FIRE", "BOUNCE", "CONFETTI"
+    "OFF", "STATIC", "DUAL", "FADE", "PULSE", "RANDOM", "RAINBOW", "SPARKLE", "FIRE", "BOUNCE", "CONFETTI" // strip states 0-10
 };
 
 namespace TELNET { TELNETx State; }                                  // SmartTV's own Telnet console state instance
@@ -69,8 +69,8 @@ uint8_t EE_AmbientChanged[(LED_NUM + 7) / 8] = {0};                  // dirty bi
 bool    EE_UdpChanged    = false;                                    // true while the UDP-selection bitmask needs an EEPROM write
 bool    EE_MotionChanged = false;                                    // true while motion-related settings need an EEPROM write
 
-const int UDPRAW_BuffSize = 100;                                     // size of the shared ambilight receive buffer, bytes
-uint8_t   UDPRAW_Buffer[100];                                         // shared ambilight receive buffer
+const int UDPRAW_BuffSize = LED_TV_NUM * 3;                           // exactly one ambilight frame: 3 bytes per TV pixel
+uint8_t UDPRAW_Buffer[LED_TV_NUM * 3];                                // ambilight receive buffer, one frame
 namespace UDPRAW { UDPRAWx State; }                                  // ambilight/UDPRAW stream subsystem's single state instance
 WiFiUDP   UDPRAW_UDP;                                                  // UDP socket for the ambilight stream
 

@@ -8,7 +8,7 @@
 // Date: 2026-08-27
 #include <Arduino.h>                                                    // core Arduino types
 
-namespace BUZZ {
+namespace BUZZ {                                                      // buzzer listener module
 
 void buzzerFinalizeBurst();                                             // dispatch completed beep burst (1=confirm, >1=shutdown)
 void tickBuzzer();                                                       // sample buzzer ADC, detect tone envelope and bursts

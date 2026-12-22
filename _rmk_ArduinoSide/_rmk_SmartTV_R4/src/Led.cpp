@@ -26,6 +26,8 @@
 #include "Motion.h"                                                   // MOTION::State
 #include "Tv.h"                                                       // TV::State
 #include "Debug.h"                                                    // DLOG_LED/DLOGV_LED macros
+#include <string.h>                                                   // strcmp (Debug())
+#include <stdio.h>                                                    // snprintf (Debug())
 
 namespace LED {                                                      // core LED rendering/animation engine namespace
 
@@ -86,7 +88,7 @@ void Refresh(uint32_t now) {                                        // hardware 
 void Refresh(SCHED::TaskId taskId) {                                 // scheduled refresh, gated by FPS/UDPRAW
     (void)taskId;                                                      // unused parameter, silence the warning
     if (UDPRAW::State.Status) return;                                  // ambilight drives its own show() calls directly
-    if (LED::State.LastRefreshTime + LED_REFRESH_TIME > TimeNow) return; // not due yet
+    if (TimeNow - LED::State.LastRefreshTime < LED_REFRESH_TIME) return; // refreshed recently enough (rollover-safe)
     Show();                                                             // flag a pending refresh
 }
 
@@ -211,7 +213,7 @@ bool IsHB(int l) { return (l >= LED_START_I_HB); }                 // reports wh
  * @returns true if given LED index is currently selected.
  */
 bool IsSelected(int l) {                                            // reports whether a given LED index is currently selected
-    if (l >= LED_NUM) return false;                                    // out of range - never selected
+    if (l < 0 || l >= LED_NUM) return false;                          // not a logical LED
     return BIT_TEST(LED::State.Selected, l);                          // test the selection bit
 }
 
@@ -427,22 +429,22 @@ CRGB H_readStripPixel(int gIdx) {                                   // reads raw
    the perceptual low-light shaping entirely), while still meaningfully
    softening the low end vs. a flat linear response. */
 static const uint8_t GAMMA8[256] PROGMEM = {                        // precomputed gamma=1.3 lookup table, 0-255 in/out
-    0,   0,   0,   1,   1,   2,   2,   2,   3,   3,   4,   4,   5,   5,   6,   6,
-    7,   8,   8,   9,   9,  10,  11,  11,  12,  12,  13,  14,  14,  15,  16,  16,
-   17,  18,  19,  19,  20,  21,  21,  22,  23,  24,  24,  25,  26,  27,  28,  28,
-   29,  30,  31,  31,  32,  33,  34,  35,  36,  36,  37,  38,  39,  40,  41,  41,
-   42,  43,  44,  45,  46,  47,  47,  48,  49,  50,  51,  52,  53,  54,  55,  56,
-   57,  57,  58,  59,  60,  61,  62,  63,  64,  65,  66,  67,  68,  69,  70,  71,
-   72,  73,  74,  75,  76,  76,  77,  78,  79,  80,  81,  82,  83,  84,  85,  86,
-   88,  89,  90,  91,  92,  93,  94,  95,  96,  97,  98,  99, 100, 101, 102, 103,
-  104, 105, 106, 107, 108, 109, 110, 112, 113, 114, 115, 116, 117, 118, 119, 120,
-  121, 122, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 135, 136, 137, 138,
-  139, 140, 141, 143, 144, 145, 146, 147, 148, 149, 151, 152, 153, 154, 155, 156,
-  157, 159, 160, 161, 162, 163, 164, 166, 167, 168, 169, 170, 172, 173, 174, 175,
-  176, 178, 179, 180, 181, 182, 184, 185, 186, 187, 188, 190, 191, 192, 193, 194,
-  196, 197, 198, 199, 201, 202, 203, 204, 206, 207, 208, 209, 210, 212, 213, 214,
-  215, 217, 218, 219, 220, 222, 223, 224, 226, 227, 228, 229, 231, 232, 233, 234,
-  236, 237, 238, 240, 241, 242, 243, 245, 246, 247, 249, 250, 251, 252, 254, 255,
+    0,   0,   0,   1,   1,   2,   2,   2,   3,   3,   4,   4,   5,   5,   6,   6, // corrected values for inputs 0-15
+    7,   8,   8,   9,   9,  10,  11,  11,  12,  12,  13,  14,  14,  15,  16,  16, // corrected values for inputs 16-31
+   17,  18,  19,  19,  20,  21,  21,  22,  23,  24,  24,  25,  26,  27,  28,  28, // corrected values for inputs 32-47
+   29,  30,  31,  31,  32,  33,  34,  35,  36,  36,  37,  38,  39,  40,  41,  41, // corrected values for inputs 48-63
+   42,  43,  44,  45,  46,  47,  47,  48,  49,  50,  51,  52,  53,  54,  55,  56, // corrected values for inputs 64-79
+   57,  57,  58,  59,  60,  61,  62,  63,  64,  65,  66,  67,  68,  69,  70,  71, // corrected values for inputs 80-95
+   72,  73,  74,  75,  76,  76,  77,  78,  79,  80,  81,  82,  83,  84,  85,  86, // corrected values for inputs 96-111
+   88,  89,  90,  91,  92,  93,  94,  95,  96,  97,  98,  99, 100, 101, 102, 103, // corrected values for inputs 112-127
+  104, 105, 106, 107, 108, 109, 110, 112, 113, 114, 115, 116, 117, 118, 119, 120, // corrected values for inputs 128-143
+  121, 122, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 135, 136, 137, 138, // corrected values for inputs 144-159
+  139, 140, 141, 143, 144, 145, 146, 147, 148, 149, 151, 152, 153, 154, 155, 156, // corrected values for inputs 160-175
+  157, 159, 160, 161, 162, 163, 164, 166, 167, 168, 169, 170, 172, 173, 174, 175, // corrected values for inputs 176-191
+  176, 178, 179, 180, 181, 182, 184, 185, 186, 187, 188, 190, 191, 192, 193, 194, // corrected values for inputs 192-207
+  196, 197, 198, 199, 201, 202, 203, 204, 206, 207, 208, 209, 210, 212, 213, 214, // corrected values for inputs 208-223
+  215, 217, 218, 219, 220, 222, 223, 224, 226, 227, 228, 229, 231, 232, 233, 234, // corrected values for inputs 224-239
+  236, 237, 238, 240, 241, 242, 243, 245, 246, 247, 249, 250, 251, 252, 254, 255, // corrected values for inputs 240-255
 };
 
 /* Re-projects the gamma curve onto [0, brMax] instead of [0, 255], so
@@ -488,7 +490,7 @@ static inline uint8_t applyGammaScaled(uint8_t v, uint8_t brMax) { // applies th
  * @returns void — writes the gamma-corrected pixel and tracks state as a side effect.
  */
 void setPixel(int p, int r, int g, int b, int brVal, bool s) {     // writes a gamma-corrected pixel, tracks change/state
-    if (p >= LED_NUM_TOTAL) return;                                    // out of range, ignore
+    if (p < 0 || p >= LED_NUM_TOTAL) return;                          // not a real pixel
 
     // Hard cap: neither HB nor the main strip may exceed LED_BRIGHTNESS_MAX
     // (one shared ceiling for both), no matter what produced brVal upstream -
@@ -587,7 +589,7 @@ void setAll(int r, int g, int b, int br) {                          // sets ever
  * @returns void — updates the selection bitmask as a side effect.
  */
 void Select(int l, bool state) {                                    // sets/clears one LED's selection bit
-    if (l >= LED_NUM) return;                                          // out of range, ignore
+    if (l < 0 || l >= LED_NUM) return;                                // not a logical LED
     if (state) BIT_SET(LED::State.Selected, l);                        // mark selected
     else       BIT_CLEAR(LED::State.Selected, l);                      // mark deselected
 }
@@ -609,12 +611,11 @@ void Select(int l, bool state) {                                    // sets/clea
  * @param lisensReset  True to reset the light-sensor sample timer.
  * @returns true if the brightness actually moved.
  */
-bool TG_BRIGHTNESS(int led, uint8_t brVal, uint8_t callerInc, bool lisensReset) { // steps a LED's brightness toward a target
-    (void)callerInc;                                                    // ignored, kept for signature compatibility
-    if (led >= LED_NUM_TOTAL) return false;                             // out of range, ignore
-    {
-        if (brVal > LED_BRIGHTNESS_MAX) brVal = LED_BRIGHTNESS_MAX;    // clamp to the shared ceiling
-    }
+bool TG_BRIGHTNESS(int led, int brVal, uint8_t callerInc, bool lisensReset) { // steps one LED's brightness toward brVal
+    (void)callerInc;                                                  // unused, the step size is computed below
+    if (led < 0 || led >= LED_NUM_TOTAL) return false;                // not a real pixel
+    if (brVal > LED_BRIGHTNESS_MAX) brVal = LED_BRIGHTNESS_MAX;       // int, so a 1.5x bloom above 255 is capped here instead of wrapping to a dim value
+    if (brVal < 0) brVal = 0;                                         // never below off
     const uint8_t before = LED::State.CurrentBrightness[led];          // brightness before this step
     const uint8_t inc = dynamicInc(abs((int)brVal - (int)before));     // proportional step size for this distance
     bool changed = TG_Step(LED::State.CurrentBrightness[led], brVal, inc); // step the stored brightness
@@ -658,7 +659,7 @@ bool TG_BRIGHTNESS(int led, uint8_t brVal, uint8_t callerInc, bool lisensReset) 
  * @param lisensReset True to reset the light-sensor sample timer.
  * @returns true if the brightness actually moved.
  */
-bool TG_BRIGHTNESS_ToTargetColor(int led, uint8_t brVal, uint8_t inc, bool lisensReset) { // steps brightness, rendering with TargetColor
+bool TG_BRIGHTNESS_ToTargetColor(int led, int brVal, uint8_t inc, bool lisensReset) { // steps brightness, renders with the target colour
     if (TG_BRIGHTNESS(led, brVal, inc, lisensReset)) {                 // step brightness
         setPixel(led, LED::State.TargetColor[led].r, LED::State.TargetColor[led].g, LED::State.TargetColor[led].b, LED::State.CurrentBrightness[led], false); // repaint with the target colour
         return true;                                                    // it moved
@@ -675,7 +676,7 @@ bool TG_BRIGHTNESS_ToTargetColor(int led, uint8_t brVal, uint8_t inc, bool lisen
  * @param lisensReset True to reset the light-sensor sample timer.
  * @returns true if the brightness actually moved.
  */
-bool TG_BRIGHTNESS_ToCurrentColor(int led, uint8_t brVal, uint8_t inc, bool lisensReset) { // steps brightness, rendering with CurrentColor
+bool TG_BRIGHTNESS_ToCurrentColor(int led, int brVal, uint8_t inc, bool lisensReset) { // steps brightness, renders with the current colour
     if (TG_BRIGHTNESS(led, brVal, inc, lisensReset)) {                 // step brightness
         setPixel(led, LED::State.CurrentColor[led].r, LED::State.CurrentColor[led].g, LED::State.CurrentColor[led].b, LED::State.CurrentBrightness[led], false); // repaint with the current colour
         return true;                                                    // it moved
@@ -692,7 +693,7 @@ bool TG_BRIGHTNESS_ToCurrentColor(int led, uint8_t brVal, uint8_t inc, bool lise
  * @param lisensReset True to reset the light-sensor sample timer.
  * @returns true if the brightness actually moved.
  */
-bool TG_BRIGHTNESS_ToStoredColor(int led, uint8_t brVal, uint8_t inc, bool lisensReset) { // steps brightness, rendering with StoredColor
+bool TG_BRIGHTNESS_ToStoredColor(int led, int brVal, uint8_t inc, bool lisensReset) { // steps brightness, renders with the stored colour
     if (TG_BRIGHTNESS(led, brVal, inc, lisensReset)) {                 // step brightness
         setPixel(led, LED::State.StoredColor[led].r, LED::State.StoredColor[led].g, LED::State.StoredColor[led].b, LED::State.CurrentBrightness[led], false); // repaint with the stored colour
         return true;                                                    // it moved
@@ -713,9 +714,8 @@ bool TG_BRIGHTNESS_ToStoredColor(int led, uint8_t brVal, uint8_t inc, bool lisen
  * @returns true if the colour actually moved.
  */
 bool TG_COLOR(int led, int r, int g, int b, int inc, bool lisensReset) { // steps a LED's CurrentColor toward target RGB
-    if (led >= LED_NUM_TOTAL) return false;                             // out of range, ignore
-    inc = (inc > 0) ? inc : 1;                                          // sanitize (unused internally, kept for signature compatibility)
-    bool changed = stepColorProportional(LED::State.CurrentColor[led], r, g, b, inc); // step the stored colour proportionally
+    if (led < 0 || led >= LED_NUM_TOTAL) return false;                // not a real pixel
+    bool changed = stepColorProportional(LED::State.CurrentColor[led], r, g, b, inc); // step the live colour
 
     // Per-tick trace, off by default (Verbose only) - see TG_BRIGHTNESS()'s
     // comment on why this is intentionally chatty when turned on.
@@ -742,9 +742,8 @@ bool TG_COLOR(int led, int r, int g, int b, int inc, bool lisensReset) { // step
  * @returns true if the target colour actually moved.
  */
 bool TG_TEMPCOLOR(int led, int r, int g, int b, int inc, bool lisensReset) { // steps a LED's TargetColor toward target RGB
-    if (led >= LED_NUM_TOTAL) return false;                             // out of range, ignore
-    inc = (inc > 0) ? inc : 1;                                          // sanitize (unused internally, kept for signature compatibility)
-    bool changed = stepColorProportional(LED::State.TargetColor[led], r, g, b, inc); // step the target colour proportionally
+    if (led < 0 || led >= LED_NUM_TOTAL) return false;                // not a real pixel
+    bool changed = stepColorProportional(LED::State.TargetColor[led], r, g, b, inc); // step the scratch colour
     if (lisensReset) LISENS::ResetTime();                               // caller wants the light-sensor timer reset too
     return changed;                                                     // report whether it moved
 }
@@ -1052,8 +1051,8 @@ void shuffleArray(uint8_t *array, int size) {                      // Fisher-Yat
     for (int n = size - 1; n > 0; n--) {                               // walk from the end down to index 1
         uint8_t r = random(n + 1);                                      // pick a random index in [0, n]
         uint8_t t = array[n];                                           // swap array[n] and array[r]
-        array[n]  = array[r];
-        array[r]  = t;
+        array[n]  = array[r];                                         // move the randomly picked entry up
+        array[r]  = t;                                                // finish the swap
     }
 }
 
@@ -1132,11 +1131,11 @@ void UDPRAW_SetColor(int r, int g, int b, int br) {                 // sets non-
 void setDualColorMapping(uint8_t r1, uint8_t g1, uint8_t b1, uint8_t r2, uint8_t g2, uint8_t b2) { // splits every zone left/right into two stored colours
     struct ZoneInfo { int start; int count; int brIdx; };              // one zone's bounds + brightness setting id
     static const ZoneInfo zones[] = {                                   // every zone this mapping applies to
-        { LED_START_I_TV,   LED_TV_NUM,   EE_TV_BR_TV   },
-        { LED_START_I_COM,  LED_COM_NUM,  EE_TV_BR_COM  },
-        { LED_START_I_UCOM, LED_UCOM_NUM, EE_TV_BR_UCOM },
-        { LED_START_I_BED,  LED_BED_NUM,  EE_TV_BR_BED  },
-        { LED_START_I_LAMP, LED_LAMP_NUM, EE_TV_BR_LAMP },
+        { LED_START_I_TV,   LED_TV_NUM,   EE_TV_BR_TV   },            // TV ring
+        { LED_START_I_COM,  LED_COM_NUM,  EE_TV_BR_COM  },            // COM zone
+        { LED_START_I_UCOM, LED_UCOM_NUM, EE_TV_BR_UCOM },            // UCOM zone
+        { LED_START_I_BED,  LED_BED_NUM,  EE_TV_BR_BED  },            // BED zone
+        { LED_START_I_LAMP, LED_LAMP_NUM, EE_TV_BR_LAMP },            // LAMP zone
         // HB's own dual-color brightness (id 45, "HEARTBEAT" on the app's
         // Dual Color tab). Only the fake placeholder slot (count=1) gets
         // written here - T_DUAL_COLOR/T_SHAKE_DUAL_COLOR read it back via
@@ -1144,7 +1143,7 @@ void setDualColorMapping(uint8_t r1, uint8_t g1, uint8_t b1, uint8_t r2, uint8_t
         // StoredColor write below is harmless/unused for HB (its actual
         // rendered colour is set separately, split red/blue by both
         // callers), same as every other zone's write here.
-        { LED_START_I_HB,   LED_HB_NUM_FAKE, EE_HB_BRIGHTNESS },
+        { LED_START_I_HB,   LED_HB_NUM_FAKE, EE_HB_BRIGHTNESS },      // HeartBeat, one shared slot
     };
     static const int NUM_ZONES = sizeof(zones) / sizeof(zones[0]);     // total zone count
 
@@ -1200,6 +1199,22 @@ void T_LUX_BR_CHANGE(SCHED::TaskId taskId) {                        // steps eve
         HB::EndTask();                                                   // stop the currently-running HB effect
         HB::StartEffect(true, false, false);                            // resume HB's normal idle-effect loop
     }
+}
+
+/**
+ * Arms the last phase of ambient mode: hold the picture for the configured
+ * time, then fade everything out. The phase must be written into the NEW
+ * task's scratch - AddTask() always starts a task with a cleared one.
+ *
+ * @param by     Name of the caller, for the log.
+ * @param tickMs Fade tick once the hold time is over, ms.
+ * @returns void.
+ */
+static void armAmbientHold(const char *by, uint32_t tickMs) {         // hold ambient mode, then fade out
+    const uint32_t holdMin = EE::Get(EE_OTHER_AMBIENT_MODE_TIME);     // configured hold time, minutes
+    if (holdMin == 0) return;                                         // 0 = stay on until switched off by hand
+    const SCHED::TaskId id = SCHED::AddTask(by, "T_AMBIENT_MODE_ON", T_AMBIENT_MODE_ON, SCHED::Unit::MS, tickMs, holdMin * 60000UL, false); // first run is when the hold is over
+    SCHED::ScratchFor(id).phase = 3;                                  // 3 = fade out and leave ambient mode
 }
 
 /**
@@ -1261,8 +1276,12 @@ void T_SMOOTH_CHANGE(SCHED::TaskId taskId) {                        // fades sel
         return;                                                          // wait for the next tick
     }
 
-    SCHED::KillAllUnlocked();                                           // clear any stray unlocked tasks
-    DLOG_LED("T_SMOOTH_CHANGE done, mode=[%s] selected=[%d] ambient=[%d]", isBrightnessMode ? "brightness" : "color", APP::State.SelectedCount, (int)APP::Am.Status); // log completion
+    // A colour fade and a brightness fade can run side by side. The first one
+    // to finish must only end itself, or it would freeze the other half way.
+    SCHED::KillId(taskId);                                            // this fade is done
+    const bool otherFade = SCHED::IsTaskNameActive("T_SMOOTH_CHANGE"); // is its sibling still moving?
+    if (!otherFade) SCHED::KillAllUnlocked();                         // last one out clears the stage
+    DLOG_LED("T_SMOOTH_CHANGE done, mode=[%s] selected=[%d] ambient=[%d]", isBrightnessMode ? "brightness" : "color", APP::State.SelectedCount, (int)APP::Am.Status); // trace the finished fade
 
     if (APP::Am.Status) {                                                // ambient mode is active
         // Copy only the LEDs actually in THIS fade - a blanket copy would
@@ -1290,12 +1309,11 @@ void T_SMOOTH_CHANGE(SCHED::TaskId taskId) {                        // fades sel
         }
     }
 
-    if (APP::Am.Status) {                                                // ambient mode is active
-        S.phase = 3;                                                     // mark this scratch state as "ambient hold" phase
-        SCHED::AddTask("T_SMOOTH_CHANGE", "T_AMBIENT_MODE_ON", T_AMBIENT_MODE_ON, SCHED::Unit::MS,
-                     SMOOTH_CHANGE_TICK_MS * 3,
-                     (uint32_t)EE::Get(EE_OTHER_AMBIENT_MODE_TIME) * 60000, false); // arm the ambient-mode hold task
-    } else if (!TV::State.Status) {                                     // TV is off - arm the auto-off timer
+    if (otherFade) { EE::WriteTime(); return; }                       // result stored, the sibling does the shared follow-up
+
+    if (APP::Am.Status) {                                             // still in ambient mode
+        armAmbientHold("T_SMOOTH_CHANGE", SMOOTH_CHANGE_TICK_MS * 3); // restart the hold timer
+    } else if (!TV::State.Status) {                                   // TV is off: the lights go out by themselves
         SCHED::AddTask("T_SMOOTH_CHANGE", "T_LEDS_TO_OFF", T_LEDS_TO_OFF, SCHED::Unit::MS,
                      SMOOTH_CHANGE_TICK_MS * 3,
                      S_TO_MS(EE::Get(EE_OTHER_TO_OFF_TIME)), false); // arm the auto-off task
@@ -1348,8 +1366,8 @@ void T_DUAL_COLOR(SCHED::TaskId taskId) {                           // fades to 
             const int  targetBr = isHB ? hbTgtBr : getLuxBrightness(LED::State.StoredBrightness[i]); // HB uses its own target, others their stored brightness
             if (TG_BRIGHTNESS(i, targetBr, fadeInc, false)) {            // step brightness toward the target
                 uint8_t r = isHB ? LED::State.CurrentColor[i].r : LED::State.StoredColor[i].r; // HB uses its already-split colour, others their stored colour
-                uint8_t g = isHB ? LED::State.CurrentColor[i].g : LED::State.StoredColor[i].g;
-                uint8_t b = isHB ? LED::State.CurrentColor[i].b : LED::State.StoredColor[i].b;
+                uint8_t g = isHB ? LED::State.CurrentColor[i].g : LED::State.StoredColor[i].g; // green channel from the same source
+                uint8_t b = isHB ? LED::State.CurrentColor[i].b : LED::State.StoredColor[i].b; // blue channel from the same source
                 setPixel(i, r, g, b, LED::State.CurrentBrightness[i], false); // repaint at the stepped brightness
                 moving = true;                                            // still fading
             }
@@ -1435,13 +1453,13 @@ void T_SHAKE_DUAL_COLOR(SCHED::TaskId taskId) {                    // random sha
                 const int hLocal = i - LED_START_I_HB;                    // HB-relative index
                 const int side   = (hLocal < halfHb) ? 0 : 1;             // left half or right half
                 tarR = LED::State.TargetColor[side].r;                    // target colour from that side's context
-                tarG = LED::State.TargetColor[side].g;
-                tarB = LED::State.TargetColor[side].b;
+                tarG = LED::State.TargetColor[side].g;                // green target of this half
+                tarB = LED::State.TargetColor[side].b;                // blue target of this half
                 targetBr = hbTgtBr;                                        // HB's own target brightness
             } else {                                                      // main-strip pixel
                 tarR = LED::State.StoredColor[i].r;                       // target colour from the just-split stored colour
-                tarG = LED::State.StoredColor[i].g;
-                tarB = LED::State.StoredColor[i].b;
+                tarG = LED::State.StoredColor[i].g;                   // stored green of this LED
+                tarB = LED::State.StoredColor[i].b;                   // stored blue of this LED
                 targetBr = getLuxBrightness(LED::State.StoredBrightness[i]); // this LED's lux-compensated stored brightness
             }
             bool cC = TG_COLOR(i, tarR, tarG, tarB, brInc);              // step colour toward the target
@@ -1522,11 +1540,9 @@ void T_AMBIENT_MODE_ON(SCHED::TaskId taskId) {                      // fades to 
 
         if (active) { LED::Show(); return; }                             // still stepping - flag a refresh and wait for the next tick
 
-        SCHED::KillAllUnlocked();                                        // clear any stray unlocked tasks
-        S.phase = 3;                                                     // move on to the hold-then-exit phase
-        uint32_t delayMs = (uint32_t)EE::Get(EE_OTHER_AMBIENT_MODE_TIME) * 60000; // configured hold duration, ms
-        DLOG_LED("T_AMBIENT_MODE_ON phase 2->3, background restored, holding for [%lu] ms", (unsigned long)delayMs); // log the hold
-        SCHED::AddTask("T_AMBIENT_MODE_ON", "T_AMBIENT_MODE_ON", T_AMBIENT_MODE_ON, SCHED::Unit::MS, SMOOTH_CHANGE_TICK_MS, delayMs, false); // re-arm itself after the hold duration
+        SCHED::KillAllUnlocked();                                     // the fade-in is complete
+        DLOG_LED("T_AMBIENT_MODE_ON phase 2->3, background restored, holding"); // trace the phase change
+        armAmbientHold("T_AMBIENT_MODE_ON", SMOOTH_CHANGE_TICK_MS);   // hold, then fade out
         APP::updStatus("LED::T_AMBIENT_MODE_ON");                        // push the status change to the app
         APP::updDeltaColors();                                            // push the restored colours to the app
     }
@@ -1550,6 +1566,145 @@ void T_LEDS_TO_OFF(SCHED::TaskId taskId) {                          // fades all
         APP::updColors_Force();                                          // push a full colour sync
         ForceOffAndKillTasks("T_LEDS_TO_OFF");                          // clear targets, kill tasks, force-show the blanked strip
     }
+}
+
+/**
+ * Resolves the display name of the LED zone a given logical index belongs to.
+ *
+ * @param i Logical LED index.
+ * @returns The zone's display name.
+ */
+static const char* diagZoneName(int i) {                              // zone name of a pixel, for the reports
+    if (i < LED_START_I_COM)  return "TV";                            // first zone
+    if (i < LED_START_I_UCOM) return "COM";                           // second zone
+    if (i < LED_START_I_BED)  return "UCOM";                          // third zone
+    if (i < LED_START_I_LAMP) return "BED";                           // fourth zone
+    if (i < LED_START_I_HB)   return "LAMP";                          // fifth zone
+    return "HB";                                                      // everything after that is the HeartBeat strip
+}
+
+/**
+ * Full per-pixel colour dump, run-length compressed (consecutive same-zone
+ * pixels sharing an exact colour collapse to one line) so a solid-colour
+ * strip prints as a handful of lines instead of LED_NUM_TOTAL of them.
+ *
+ * @param mode 0 = live CurrentColor/CurrentBrightness, 1 = in-flight TargetColor, 2 = ambient background.
+ * @returns void — logs the compressed colour dump as a side effect.
+ */
+static void diagColorDump(int mode) {                                 // prints one colour table, equal neighbours merged (0 live, 1 target, 2 ambient)
+    int i = 0;                                                          // scan cursor
+    const int total = (mode == 2) ? LED_NUM : LED_NUM_TOTAL;            // ambient background is logical-LED sized, not physical-pixel sized
+    while (i < total) {                                               // until every pixel is covered
+        CRGB c; uint8_t br = 0;                                          // this run's starting colour/brightness
+        if (mode == 0) { c = LED::State.CurrentColor[i];  br = LED::State.CurrentBrightness[i]; } // live colour and brightness
+        else if (mode == 1) { c = LED::State.TargetColor[i]; }        // target colour, has no brightness
+        else { c = LED::State.AmbientBackgroundColor[i]; br = LED::State.AmbientBackgroundBrightness[i]; } // ambient colour and brightness
+        const char *zone = diagZoneName(i);                             // this run's zone
+        int run = 1;                                                     // length of the matching-colour run starting at i
+        while (i + run < total && strcmp(diagZoneName(i + run), zone) == 0) { // compare zone NAMES, not string-literal addresses
+            CRGB c2; uint8_t br2 = 0;                                 // the neighbour to compare with
+            if (mode == 0) { c2 = LED::State.CurrentColor[i + run]; br2 = LED::State.CurrentBrightness[i + run]; } // live colour and brightness of the neighbour
+            else if (mode == 1) { c2 = LED::State.TargetColor[i + run]; } // target colour of the neighbour
+            else { c2 = LED::State.AmbientBackgroundColor[i + run]; br2 = LED::State.AmbientBackgroundBrightness[i + run]; } // ambient colour and brightness of the neighbour
+            if (c2.r != c.r || c2.g != c.g || c2.b != c.b || br2 != br) break; // run ends where colour/brightness stops matching
+            run++;                                                    // identical, one pixel longer
+        }
+        if (run > 1) {                                                // several identical pixels
+            APP::termMsgLog(APP_LOG_INF, APP_SRC_LED, "LED", "Debug", "  [%d-%d] %s x%d = [%d,%d,%d] br=[%d]", // report one run of identical pixels
+                i, i + run - 1, zone, run, c.r, c.g, c.b, br);
+        } else {                                                      // a single pixel
+            APP::termMsgLog(APP_LOG_INF, APP_SRC_LED, "LED", "Debug", "  [%d] %s = [%d,%d,%d] br=[%d]", // report one single pixel
+                i, zone, c.r, c.g, c.b, br);
+        }
+        i += run;                                                     // continue behind this run
+    }
+}
+
+/**
+ * Logs a bitmask (Selected/Changed, one bit per logical LED) as a compact
+ * comma-separated index list instead of one line per LED. Public - reused
+ * by EE::Debug() for its colour/ambient dirty bitmasks.
+ *
+ * @param label Section line label, e.g. "Selected" or "Dirty (colour)".
+ * @param mask  Packed bitmask, one bit per logical LED index.
+ * @returns void — logs the index list as a side effect.
+ */
+void DebugBitmaskLine(const char *label, const uint8_t *mask) {       // prints the LED numbers that are set in a bitmask
+    char line[160]; int pos = 0; int count = 0;                        // build one CSV line
+    for (int i = 0; i < LED_NUM; i++) {                               // every logical LED
+        if (!BIT_TEST(mask, i)) continue;                             // bit not set, skip
+        count++;                                                      // count it
+        int n = snprintf(line + pos, sizeof(line) - pos, "%s%d", (pos > 0) ? "," : "", i); // append its number to the line
+        if (n > 0 && (size_t)(pos + n) < sizeof(line)) pos += n;      // advance only if it fitted
+    }
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_LED, "LED", "Debug", "%s [%d]: %s", label, count, (count > 0) ? line : "(none)"); // report the collected LED list
+}
+
+/**
+ * DIAG_HEALTH CAT_LED - logs this module's full state: wiring/zone
+ * layout, live enable/dirty state, selection, pixel order (chunked), and
+ * every colour buffer (compressed). Folds in the ambient-mode background
+ * colour array too - it's LED::State's own field even though the
+ * Am.Status toggle itself lives in namespace APP (see APP::Debug()).
+ *
+ * @returns void — logs the LED diagnostics as a side effect.
+ */
+void Debug() {                                                        // prints this module's settings and live state
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_LED, "LED", __func__, "==== LED  wiring ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_LED, "LED", __func__, "Front pin [%d] back pin [%d] HB pin [%d]", LED_PIN_FRONT, LED_PIN_BACK, LED_PIN_HB); // report front pin, back pin, HB pin
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_LED, "LED", __func__, "Zones TV:%d COM:%d UCOM:%d BED:%d LAMP:%d HB:%d", // report zones TV, COM, UCOM, BED, LAMP, HB
+        LED_TV_NUM, LED_COM_NUM, LED_UCOM_NUM, LED_BED_NUM, LED_LAMP_NUM, LED_HB_NUM);
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_LED, "LED", __func__, "Logical [%d] physical total [%d]", LED_NUM, LED_NUM_TOTAL); // report logical, physical total
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_LED, "LED", __func__, "Brightness max [%d] refresh [%d] ms", LED_BRIGHTNESS_MAX, LED_REFRESH_TIME); // report brightness max, refresh
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_LED, "LED", __func__, "FPS preset [%d] of [%d]", EE::Get(EE_OTHER_LED_FPS), LED_FPS_OPTIONS_TOTAL); // report frame rate preset of
+
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_LED, "LED", __func__, "==== LED  state ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_LED, "LED", __func__, "Enabled [%s] needs update [%s] delta mode [%s]", // report enabled, needs update, delta mode
+        LED::State.Enabled ? "ON" : "OFF", LED::State.NeedsUpdate ? "ON" : "OFF", LED::State.DeltaMode ? "ON" : "OFF");
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_LED, "LED", __func__, "Dirty pixels [%d] lux adapt factor [%d] %%", LED::getChangedCount(), LED::getLuxAdaptFactor()); // report dirty pixels, lux adapt factor
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_LED, "LED", __func__, "Last update [%lu] ms ago last refresh [%lu] ms ago", // report last update, last refresh
+        TimeNow - LED::State.LastUpdateTime, TimeNow - LED::State.LastRefreshTime);
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_LED, "LED", __func__, "Stream colour [%d,%d,%d] brightness [%d]", // report stream colour, brightness
+        LED::State.StreamColor.r, LED::State.StreamColor.g, LED::State.StreamColor.b, LED::State.StreamBrightness);
+
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_LED, "LED", __func__, "==== LED  selection ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_APP, "LED", __func__, "Cached count [%d] cache dirty [%s]", APP::State.SelectedCount, APP::State.SelectedCacheDirty ? "ON" : "OFF"); // report cached count, cache dirty
+    DebugBitmaskLine("Selected", LED::State.Selected);                // LEDs selected in the app
+
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_LED, "LED", __func__, "==== LED  pixel order (main, 20/line) ===="); // section header
+    {
+        char line[128]; int pos = 0;                                  // text of one output line and its length
+        for (int i = 0; i < LED_NUM - LED_HB_NUM_FAKE; i++) {         // every main LED
+            int n = snprintf(line + pos, sizeof(line) - pos, "%s%d", (pos > 0) ? "," : "", LED::State.PixelOrder[i]); // append its number to the line
+            if (n > 0 && (size_t)(pos + n) < sizeof(line)) pos += n;  // advance only if it fitted
+            if ((i % 20) == 19 || i == (LED_NUM - LED_HB_NUM_FAKE - 1)) { // 20 numbers collected, or the last one
+                APP::termMsgLog(APP_LOG_INF, APP_SRC_LED, "LED", __func__, "  [%d-%d]: %s", i - (i % 20), i, line); // report the collected line
+                pos = 0; line[0] = '\0';                              // start an empty line
+            }
+        }
+    }
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_HB, "LED", __func__, "==== LED  pixel order (HB, 20/line) ===="); // section header
+    {
+        char line[128]; int pos = 0;                                  // text of one output line and its length
+        for (int i = 0; i < LED_HB_NUM; i++) {                        // every HeartBeat pixel
+            int n = snprintf(line + pos, sizeof(line) - pos, "%s%d", (pos > 0) ? "," : "", LED::State.HeartbeatOrder[i]); // append its number to the line
+            if (n > 0 && (size_t)(pos + n) < sizeof(line)) pos += n;  // advance only if it fitted
+            if ((i % 20) == 19 || i == (LED_HB_NUM - 1)) {            // 20 numbers collected, or the last one
+                APP::termMsgLog(APP_LOG_INF, APP_SRC_HB, "LED", __func__, "  [%d-%d]: %s", i - (i % 20), i, line); // report the collected line
+                pos = 0; line[0] = '\0';                              // start an empty line
+            }
+        }
+    }
+
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_LED, "LED", __func__, "==== LED  live colour (compressed) ===="); // section header
+    diagColorDump(0);                                                 // table of the live colours
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_LED, "LED", __func__, "==== LED  target colour (compressed) ===="); // section header
+    diagColorDump(1);                                                 // table of the target colours
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_AMBIENT, "LED", __func__, "==== LED  ambient background (compressed) ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_AMBIENT, "LED", __func__, "Hold time [%d] min", EE::Get(EE_OTHER_AMBIENT_MODE_TIME)); // report hold time
+    diagColorDump(2);                                                 // table of the ambient colours
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_EE, "LED", __func__, "==== LED  dirty (pending EEPROM colour write) ===="); // section header
+    DebugBitmaskLine("Dirty", LED::State.Changed);                    // LEDs whose colour the phone does not know yet
 }
 
 } // namespace LED

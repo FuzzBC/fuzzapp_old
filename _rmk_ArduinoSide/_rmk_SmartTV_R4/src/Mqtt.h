@@ -1,4 +1,4 @@
-#pragma once
+#pragma once                                                          // include this header only once per source file
 /**
  * File: Mqtt.h
  * Description: HiveMQ Cloud link (TLS 8883), Link B's automatic fallback
@@ -28,5 +28,7 @@ void Reconnect();                                                       // (re)c
 // MqttCred::SetCredentials() can (re)subscribe after a credential-verify
 // connect, same as Reconnect() does.
 const char* Topic_C2D();                                                // returns the built C2D topic string
+
+void Debug();                                                           // DIAG_HEALTH CAT_MQTT - logs this module's full state, see Diag.cpp
 
 } // namespace MQTT

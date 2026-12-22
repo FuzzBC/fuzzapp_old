@@ -14,7 +14,7 @@
 #include "Test.h"                                                       // TEST::runSelfTest() (DIF_TEST_MODE builds only)
 #include "../_rmk_Diffuser_DEF.h"                                       // compile-time constants (MODE_MAX, PARFUM_MAX_MIN, ...)
 
-namespace TELNET {
+namespace TELNET {                                                    // Telnet console module
 
 /**
  * Parses a "PrefixNN" style numeric console command (e.g. "M3").
@@ -25,11 +25,11 @@ namespace TELNET {
  * @param out Output reference receiving the parsed value on success.
  * @returns True if `s` matched the prefix and a valid numeric value within range; false otherwise.
  */
-static bool parseCmd(const String &s, char prefix, uint8_t maxVal, uint8_t &out) {
-    if (s.length() < 2 || s.charAt(0) != prefix) return false;        // must have at least a prefix and one digit, and match the prefix
+static bool parseCmd(const char *s, char prefix, uint8_t maxVal, uint8_t &out) { // parses a "PrefixNN" style numeric console command
+    if (s[0] != prefix || s[1] == '\0') return false;                 // must match the prefix and have at least one digit
     uint16_t v = 0;                                                     // accumulator for the parsed numeric value
-    for (uint8_t i = 1; i < s.length(); i++) {                       // walk every character after the prefix
-        char c = s.charAt(i);                                          // this character
+    for (const char *p = s + 1; *p; p++) {                            // walk every character after the prefix
+        const char c = *p;                                            // this character
         if (c < '0' || c > '9') return false;                        // not a digit - the command is malformed
         v = v * 10 + (c - '0');                                       // accumulate this digit into the running value
         if (v > maxVal) return false;                                 // value has already exceeded the allowed maximum
@@ -44,37 +44,74 @@ static bool parseCmd(const String &s, char prefix, uint8_t maxVal, uint8_t &out)
  * @param s Raw command line text (mutated in place: trimmed, CR stripped, uppercased).
  * @returns void.
  */
-void handleCmd(String s) {
-    s.trim(); s.replace("\r", ""); s.toUpperCase();                  // normalize whitespace, line endings, and case before parsing
-    if (!s.length()) return;                                           // blank line - nothing to dispatch
+void handleCmd(const char *line) {                                    // parses and dispatches one console command line (Serial or Telnet)
+    char s[CMD_LINE_MAX];                                             // normalized copy of the command
+    while (isspace((unsigned char)*line)) line++;                     // skip leading blanks
+    size_t len = 0;                                                   // characters kept so far
+    for (; *line && len < sizeof(s) - 1; line++) s[len++] = (char)toupper((unsigned char)*line); // copy in upper case
+    while (len > 0 && isspace((unsigned char)s[len - 1])) len--;      // drop trailing blanks and CR
+    s[len] = '\0';                                                    // terminate the normalized command
+    if (len == 0) return;                                             // blank line - nothing to dispatch
     uint8_t v = 0;                                                      // scratch value for parseCmd() output
     if      (parseCmd(s, 'M', MODE_MAX, v)) MODE::cmdModeTarget(v); // "M<n>" - drive to a specific mode
-    else if (s.charAt(0) == 'P' && s.length() >= 2) {                // "P<n>" - parfum command
-        long mins = s.substring(1).toInt();                           // parsed minutes value (0 if non-numeric, per toInt()'s contract)
-        bool numeric = true;                                           // whether every character after 'P' was actually a digit
-        for (uint8_t i = 1; i < s.length(); i++)                     // walk every character after the prefix
-            if (s.charAt(i) < '0' || s.charAt(i) > '9') { numeric = false; break; } // found a non-digit - not a valid numeric argument
-        if (!numeric || mins > PARFUM_MAX_MIN) LOG::logMsg("CMD", "bad parfum minutes: [%s] (0-%d)", s.c_str(), PARFUM_MAX_MIN); // reject malformed or out-of-range input
+    else if (s[0] == 'P' && len >= 2) {                               // "P<n>" - parfum command
+        char *end;                                                    // set to the first character that is not a digit
+        const unsigned long mins = strtoul(s + 1, &end, 10);          // parsed minutes value
+        const bool numeric = isdigit((unsigned char)s[1]) && *end == '\0'; // digits only, no sign or trailing text
+        if (!numeric || mins > PARFUM_MAX_MIN) LOG::logMsg("CMD", "bad parfum minutes: [%s] (0-%d)", s, PARFUM_MAX_MIN); // reject malformed or out-of-range input
         else if (mins == 0) { if (g_parfumActive) PARFUM::parfumStop("console"); else vlogMsg("PARFUM", "already inactive"); } // "P0" cancels an active window, or no-ops if already inactive
         else                PARFUM::parfumStart((uint16_t)mins);     // start a parfum window for the requested duration
     }
-    else if (s == "E") { STRIP::stripApplyEffectNext(); LOG::logMsg("STRIP", "effect (manual)"); } // "E" cycles to the next animated strip effect
-    else if (s.charAt(0) == 'C' && s.length() == 7) {                // "Crrggbb" - manual solid colour set
+    else if (!strcmp(s, "E")) { STRIP::stripApplyEffectNext(); LOG::logMsg("STRIP", "effect (manual)"); } // "E" cycles to the next animated strip effect
+    else if (s[0] == 'C' && len == 7) {                               // "Crrggbb" - manual solid colour set
         unsigned int rgb = 0;                                          // parsed 24-bit RGB value
-        if (sscanf(s.c_str() + 1, "%6x", &rgb) == 1) {               // parse the 6 hex digits after 'C'
+        char *end;                                                    // set to the first character that is not a hex digit
+        rgb = strtoul(s + 1, &end, 16);                               // parse the 6 hex digits after 'C'
+        if (*end == '\0' && isxdigit((unsigned char)s[1])) {          // all 6 were hex digits (sscanf accepted a partial match like "FFGGGG")
             DnPayload p{}; p.dual = false; p.effect = 0;              // build a single-colour, static (no-effect) payload
             p.brightness = 255; p.speedMs = STRIP_EFFECT_TICK_MS;   // full brightness, default effect speed (unused for static)
             p.r1 = (rgb >> 16) & 0xFF; p.g1 = (rgb >> 8) & 0xFF; p.b1 = rgb & 0xFF; // unpack the RGB channels from the hex value
             STRIP::applyDnPayload(p);                                 // apply the manual colour directly to the strip
-        } else LOG::logMsg("CMD", "bad colour: [%s]", s.c_str());   // the hex value failed to parse
+        } else LOG::logMsg("CMD", "bad colour: [%s]", s);             // the hex value failed to parse
     }
-    else if (s == "S")            { PROTOLINK::cmdStatusQuery(); LOG::cmdQuickStatus(); } // "S" - send a status reply and print a quick summary
-    else if (s == "D")            LOG::cmdDebugInfo();                // "D" - print the full debug info dump
-    else if (s == "?" || s == "H") LOG::cmdHelp();                   // "?" or "H" - print the command help reference
-#ifdef DIF_TEST_MODE
-    else if (s == "T")            TEST::runSelfTest();               // "T" - run the self-test sweep (test builds only)
-#endif
-    else LOG::logMsg("CMD", "unknown: [%s] - send ? or H for help", s.c_str()); // anything else - report the unrecognized command
+    else if (!strcmp(s, "S")) { PROTOLINK::cmdStatusQuery(); LOG::cmdQuickStatus(); } // "S" - send a status reply and print a quick summary
+    else if (!strcmp(s, "D")) LOG::cmdDebugInfo();                    // "D" - print the full debug info dump
+    else if (!strcmp(s, "?") || !strcmp(s, "H")) LOG::cmdHelp();      // "?" or "H" - print the command help reference
+#ifdef DIF_TEST_MODE                                                  // test build only
+    else if (!strcmp(s, "T")) TEST::runSelfTest();                    // "T" - run the self-test sweep (test builds only)
+#endif                                                                // end of the test-build part
+    else LOG::logMsg("CMD", "unknown: [%s] - send ? or H for help", s); // anything else - report the unrecognized command
+}
+
+/**
+ * Adds one received character to a console line buffer.
+ *
+ * @param b Line buffer to feed (one per input channel).
+ * @param c Received character.
+ * @returns True when c completed a line; b.text then holds it, terminated, and the buffer restarts with the next character.
+ */
+static bool feedLine(LineBuffer &b, char c) {                         // adds one received character to a console line buffer
+    if (c == '\r') return false;                                      // ignore CR - only LF marks a complete line
+    if (c == '\n') {                                                  // end of the line
+        b.text[b.len] = '\0';                                         // terminate the collected text
+        b.len = 0;                                                    // the next character starts a new line
+        return true;                                                  // report a complete line
+    }
+    if (b.len < sizeof(b.text) - 1) b.text[b.len++] = c;              // keep the character, or drop it if the line is too long
+    return false;                                                     // line not complete yet
+}
+
+/**
+ * Collects Serial console characters without blocking and dispatches each
+ * completed line. (Serial.readStringUntil() stalled loop() for up to 1 s on a
+ * line without LF, long enough to miss a buzzer beep.)
+ *
+ * @returns void.
+ */
+void tickSerial() {                                                   // collects Serial console characters without blocking and dispatches each completed line
+    static LineBuffer line;                                           // characters of the line being typed
+    while (Serial.available())                                        // take only what the UART already received
+        if (feedLine(line, (char)Serial.read())) handleCmd(line.text); // a full line arrived - run it
 }
 
 /**
@@ -83,9 +120,9 @@ void handleCmd(String s) {
  *
  * @returns void.
  */
-void tickTelnet() {
+void tickTelnet() {                                                   // accepts a new Telnet client connection (dropping any existing one), and reads/dispatches incoming command lines from the currently connected client
     if (g_telnetSrv.hasClient()) {                                    // a new client is waiting to be accepted
-        WiFiClient nc = g_telnetSrv.available();                     // accept the pending connection
+        WiFiClient nc = g_telnetSrv.accept();                        // accept the pending connection
         if (nc) {                                                        // the accept actually produced a valid client
             if (g_telnetCli && g_telnetCli.connected()) {            // a previous client is still connected
                 LOG::logMsg("TELNET", "new client connecting - dropping previous one"); // announce the takeover
@@ -93,7 +130,7 @@ void tickTelnet() {
             }
             g_telnetCli = nc;                                          // adopt the new client as the current one
             g_telnetCli.setNoDelay(true);                             // disable Nagle's algorithm for responsive console output
-            g_telnetBuf = "";                                          // reset the incoming-line buffer for the fresh session
+            g_telnetBuf.len = 0;                                      // reset the incoming-line buffer for the fresh session
             LOG::dbgPrintf ("\n──────── %s TELNET ────────\n", OTA_HOSTNAME); // welcome banner naming this device
             LOG::dbgPrintf ("%-10s: %s\n", "IP", WiFi.localIP().toString().c_str()); // report this device's IP
             LOG::dbgPrintf ("%-10s: %s\n", "MAC", WiFi.macAddress().c_str()); // report this device's MAC address
@@ -112,22 +149,14 @@ void tickTelnet() {
     }
     while (g_telnetCli.available()) {                                 // drain every byte currently buffered from the client
         char c = g_telnetCli.read();                                  // read the next byte
-        if (c == '\r') continue;                                       // ignore CR - only LF marks a complete line
-        if (c == '\n') {                                                // a complete line has been received
-            String s = g_telnetBuf; g_telnetBuf = "";                // take the accumulated line and reset the buffer
-            String q = s; q.trim(); q.toUpperCase();                 // normalized copy, just for the quit-check below
-            if (q == "Q") {                                             // "Q" closes this Telnet session
+        if (feedLine(g_telnetBuf, c)) {                               // a complete line has been received
+            if (toupper((unsigned char)g_telnetBuf.text[0]) == 'Q' && g_telnetBuf.text[1] == '\0') { // "Q" closes this Telnet session
                 LOG::telnetWrite("──────── session closed ────────\n"); // announce the closure to the client itself
-                g_telnetCli.stop();                                    // close the connection
-                g_telnetBuf = "";                                      // clear the buffer for the next session
-                LOG::logMsg("TELNET", "client quit (Q)");            // announce the quit to the debug log
+                g_telnetCli.stop();                                   // close the connection
+                LOG::logMsg("TELNET", "client quit (Q)");             // announce the quit to the debug log
                 return;                                                 // stop processing - the client is gone
             }
-            handleCmd(s);                                              // dispatch the completed line as a normal command
-        } else {                                                         // an ordinary character - accumulate it into the line buffer
-            g_telnetBuf += c;                                          // append the character
-            if (g_telnetBuf.length() > 128)                          // guard against an unbounded line (no LF ever arriving)
-                g_telnetBuf = g_telnetBuf.substring(g_telnetBuf.length() - 128); // keep only the most recent 128 characters
+            handleCmd(g_telnetBuf.text);                              // dispatch the completed line as a normal command
         }
     }
     if (!g_telnetCli.connected()) { g_telnetCli.stop(); LOG::logMsg("TELNET", "disconnected"); } // the client disconnected mid-read - clean up and announce it

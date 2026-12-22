@@ -17,7 +17,7 @@
 #include "../_rmk_Diffuser_DEF.h"                                        // compile-time constants (UDP_PORT, MODE_MAX, PARFUM_MAX_MIN, ...)
 #include <Frame.h>   // angle-bracket - see Globals.h's comment on why
 
-namespace PROTOLINK {
+namespace PROTOLINK {                                                 // binary UDP protocol module
 
 using namespace Proto;                                                   // bring Opcode/Flag/AckResult/etc. into scope unqualified
 
@@ -38,7 +38,7 @@ using namespace Proto;                                                   // brin
  * @param payloadLen Payload length in bytes.
  * @returns void: silently does nothing if WiFi is down, no sender is cached, or the build/send fails.
  */
-static void sendFrame(Opcode opcode, uint8_t seq, uint8_t flags,
+static void sendFrame(Opcode opcode, uint8_t seq, uint8_t flags,      // builds and sends one Link A UDP frame to the cached sender IP:UDP_PORT. Single attempt, no retry
                        const uint8_t *payload, size_t payloadLen) {
     if (WiFi.status() != WL_CONNECTED) return;                        // no point building a frame with no link to send it over
     if (g_udpSenderIP == IPAddress(0, 0, 0, 0)) return;              // no known sender yet - nowhere to send this frame
@@ -59,7 +59,7 @@ static void sendFrame(Opcode opcode, uint8_t seq, uint8_t flags,
  * @param payloadLen Payload length in bytes.
  * @returns void.
  */
-static void sendTelemetry(Opcode opcode, const uint8_t *payload, size_t payloadLen) {
+static void sendTelemetry(Opcode opcode, const uint8_t *payload, size_t payloadLen) { // sends a frame flagged as unsolicited telemetry (sequence 0)
     sendFrame(opcode, 0, (uint8_t)Flag::IS_TELEMETRY, payload, payloadLen); // telemetry frames always use sequence 0 and the IS_TELEMETRY flag
 }
 
@@ -70,7 +70,7 @@ static void sendTelemetry(Opcode opcode, const uint8_t *payload, size_t payloadL
  * @param result AckResult code to report.
  * @returns void.
  */
-static void sendAck(uint8_t seq, uint8_t result) {
+static void sendAck(uint8_t seq, uint8_t result) {                    // sends an ACK frame carrying a result code, matching an inbound request's sequence number
     uint8_t payload[1] = { result };                                   // ACK payload is a single result-code byte
     sendFrame(Opcode::ACK, seq, (uint8_t)Flag::IS_ACK, payload, 1);  // send the ACK, echoing the requester's own sequence number
 }
@@ -82,7 +82,7 @@ static void sendAck(uint8_t seq, uint8_t result) {
  * @param text Null-terminated message text (truncated if too long to fit one frame).
  * @returns void.
  */
-void sendLog(uint8_t level, const char *text) {
+void sendLog(uint8_t level, const char *text) {                       // sends a LOG (0x03) telemetry frame carrying a level and text message
     size_t textLen = strlen(text);                                     // length of the message text to send
     if (textLen > FRAME_MAX_BYTES - FRAME_OVERHEAD_BYTES - 2) textLen = FRAME_MAX_BYTES - FRAME_OVERHEAD_BYTES - 2; // truncate to fit within one frame
     uint8_t payload[FRAME_MAX_BYTES];                                  // stack buffer for the LOG payload
@@ -101,7 +101,7 @@ void sendLog(uint8_t level, const char *text) {
  * @param silent True to suppress the Serial/Telnet log line (still sends the telemetry frame either way).
  * @returns void.
  */
-void cmdStatusQuery(bool silent) {
+void cmdStatusQuery(bool silent) {                                    // builds and sends a DIFFUSER_STATUS_QUERY reply as a TELEM_DIFFUSER_STATUS telemetry frame, and optionally logs a human-readable summary of it
     TelemDiffuserStatusPayload s{};                                    // status reply payload, built field by field
     s.mode             = g_outOfWater ? STATUS_MODE_OUT_OF_WATER : g_mode; // synthetic out-of-water mode value, or the real mode otherwise
     s.strip             = STRIP::stripStatusCode();                   // encoded current strip mode/effect
@@ -110,6 +110,7 @@ void cmdStatusQuery(bool silent) {
     s.avg_min           = (uint16_t)min((uint32_t)(USAGE::averageRefillCycleSec() / 60UL), (uint32_t)0xFFFF); // average refill cycle length, in minutes, clamped to 16 bits
     s.refill_count      = g_refillHistoryCount;                        // number of history entries currently recorded
     s.lifetime_refills  = (uint16_t)min(g_totalRefillCount, (uint32_t)0xFFFF); // lifetime refill count, clamped to 16 bits
+    s.forced_shutdown   = g_forceShutdown ? 1 : 0;                     // whether the force-shutdown lock is currently engaged
 
     uint8_t buf[TELEM_DIFFUSER_STATUS_SIZE];                          // stack buffer for the packed payload
     size_t n = Pack(s, buf);                                            // pack the struct into wire-format bytes
@@ -136,7 +137,7 @@ void cmdStatusQuery(bool silent) {
  *
  * @returns void.
  */
-static void cmdHistoryQuery() {
+static void cmdHistoryQuery() {                                       // builds and sends a DIFFUSER_HISTORY_QUERY reply as a TELEM_DIFFUSER_HISTORY telemetry frame
     uint8_t payload[1 + REFILL_HISTORY_SIZE * 2];                    // count byte + 2 bytes per history slot
     payload[0] = g_refillHistoryCount;                                // first byte: number of valid entries
     for (uint8_t i = 0; i < REFILL_HISTORY_SIZE; i++) {              // every history slot, oldest-first logical order
@@ -166,7 +167,8 @@ static void cmdHistoryQuery() {
  * @param len Payload length in bytes.
  * @returns void: sets g_ackResult on rejection/queuing, leaves it unset (OK) on a successful immediate apply.
  */
-static void handleTurnOn(const uint8_t *payload, size_t len) {
+static void handleTurnOn(const uint8_t *payload, size_t len) {        // parses and applies a DIFFUSER_TURN_ON payload
+    if (g_forceShutdown) { LOG::logMsg("UDP_R", "turn-on request blocked - force-shutdown lock is engaged"); g_ackResult = AckResult::BLOCKED; return; } // locked - refuse to turn on until an explicit shutdown clears it
     if (len < 8) { LOG::logMsg("UDP_R", "turn-on request rejected - payload too short"); g_ackResult = AckResult::REJECTED; return; } // minimum single-colour payload size not met
     uint8_t mode = payload[0];                                          // requested target mode
     bool    dual = payload[1] != 0;                                     // whether this is a dual-colour payload
@@ -199,6 +201,27 @@ static void handleTurnOn(const uint8_t *payload, size_t len) {
 }
 
 /**
+ * Applies an actual shutdown: queues behind an active parfum window (same
+ * as any other command arriving mid-window), otherwise requests mode 0
+ * immediately. Shared by the DIFFUSER_SHUTDOWN and DIFFUSER_FORCE_SHUTDOWN
+ * dispatch cases - both end up turning the diffuser off the same way, they
+ * only differ in whether g_forceShutdown gets set beforehand.
+ *
+ * @returns void: sets g_ackResult as appropriate (LOCKED if queued/rejected).
+ */
+static void applyShutdown() {                                         // applies an actual shutdown
+    if (g_parfumActive) {                                                // a parfum window is running - queue the shutdown instead of applying it now
+        g_parfumPendingKind = PARFUM_PEND_OFF;                         // record that a turn-off is queued
+        LOG::logMsg("PARFUM", "turn-off queued - %u min remaining", PARFUM::parfumRemainingMin()); // announce the queuing
+        cmdStatusQuery();                                                // send a status reply reflecting the still-active parfum window
+        g_ackResult = AckResult::LOCKED;                               // report that the request was accepted but deferred (locked by parfum)
+        return;                                                           // nothing more to do until the parfum window resolves
+    }
+    MODE::armStatusReply(UDP_STATUS_AFTER_SHUTDOWN);                  // arrange to reply once the shutdown completes
+    if (!MODE::cmdModeTarget(0)) { MODE::clearPendingStatusReply(); g_ackResult = AckResult::LOCKED; } // request rejected - cancel the deferred reply and report locked
+}
+
+/**
  * Routes one decoded inbound opcode to its handler, mutating g_ackResult
  * for the caller's subsequent ACK (if requested).
  *
@@ -207,32 +230,32 @@ static void handleTurnOn(const uint8_t *payload, size_t len) {
  * @param len Payload length in bytes.
  * @returns void.
  */
-static void dispatch(uint8_t opcode, const uint8_t *payload, size_t len) {
+static void dispatch(uint8_t opcode, const uint8_t *payload, size_t len) { // routes one decoded inbound opcode to its handler, mutating g_ackResult for the caller's subsequent ACK (if requested)
     switch ((Opcode)opcode) {                                            // dispatch on the decoded opcode
-        case Opcode::KEEPALIVE:
+        case Opcode::KEEPALIVE:                                       // only proves the link is alive
             break;  // liveness only, no state change
 
-        case Opcode::HELLO:
+        case Opcode::HELLO:                                           // only announces the peer
             break;  // v1 both ends, nothing to negotiate yet - ACK_OK below
 
-        case Opcode::DIAG_HEALTH:
+        case Opcode::DIAG_HEALTH:                                     // full report requested
             DIAG::health();                                              // send the one-shot subsystem health summary
-            break;
+            break;                                                    // handled
 
-        case Opcode::DIAG_PARFUM_TRACE:
+        case Opcode::DIAG_PARFUM_TRACE:                               // parfum trace requested
             DIAG::parfumTrace();                                        // send the detailed parfum state trace
-            break;
+            break;                                                    // handled
 
         case Opcode::DIFFUSER_STATUS_QUERY: {                          // request for a status reply, optionally silent
             DiffuserStatusQueryPayload q{};                             // decoded query payload
             bool verbose = Unpack(payload, len, q) ? (q.verbose != 0) : true; // default to verbose if the payload didn't decode
             cmdStatusQuery(!verbose);                                    // send the reply, logging unless the caller asked for silence
-            break;
+            break;                                                    // handled
         }
 
-        case Opcode::DIFFUSER_HISTORY_QUERY:
+        case Opcode::DIFFUSER_HISTORY_QUERY:                          // usage history requested
             cmdHistoryQuery();                                          // send the refill-history reply
-            break;
+            break;                                                    // handled
 
         case Opcode::DIFFUSER_HISTORY_REMOVE: {                        // request to delete one history entry
             DiffuserHistoryRemovePayload q{};                          // decoded removal-request payload
@@ -242,35 +265,42 @@ static void dispatch(uint8_t opcode, const uint8_t *payload, size_t len) {
                 break;                                                    // nothing more to do
             }
             cmdStatusQuery();                                            // successful removal - send an updated status reply
-            break;
+            break;                                                    // handled
         }
 
-        case Opcode::DIFFUSER_MANUAL_REFILL:
+        case Opcode::DIFFUSER_MANUAL_REFILL:                          // the tank was refilled by hand
             LOG::logMsg("USAGE", "manual refill - banking %lus, resetting accumulator", g_usageAccumSec); // announce the manual refill
             if (g_oowAlertActive) { g_oowAlertActive = false; LOG::logMsg("WATER", "out-of-water alert cleared (manual refill)"); } // a manual refill implies the water issue is resolved
             g_outOfWater = false;                                       // clear the out-of-water flag along with the alert
             USAGE::finalizeRefillCycle();                              // bank the current usage accumulator as a finalized cycle
             cmdStatusQuery();                                            // send an updated status reply
-            break;
+            break;                                                    // handled
 
-        case Opcode::DIFFUSER_SHUTDOWN:
-            if (g_parfumActive) {                                        // a parfum window is running - queue the shutdown instead of applying it now
-                g_parfumPendingKind = PARFUM_PEND_OFF;                 // record that a turn-off is queued
-                LOG::logMsg("PARFUM", "turn-off queued - %u min remaining", PARFUM::parfumRemainingMin()); // announce the queuing
-                cmdStatusQuery();                                        // send a status reply reflecting the still-active parfum window
-                g_ackResult = AckResult::LOCKED;                       // report that the request was accepted but deferred (locked by parfum)
-                break;                                                    // nothing more to do until the parfum window resolves
-            }
+        case Opcode::DIFFUSER_SHUTDOWN:                               // switch off
+            // A plain (non-forcing) shutdown always clears the force-shutdown
+            // lock too, whoever sent it - SmartTV_R4's own auto-off, this
+            // app, or anything else. That's the only way the lock resets
+            // (see DIFFUSER_FORCE_SHUTDOWN below), matching the "if received
+            // mode off, reset that force shutdown status" spec.
+            g_forceShutdown = false;                                    // clear the lock - an explicit "off" resets it
             LOG::logMsg("UDP_R", "shutdown request - turning off");  // announce the immediate shutdown request
-            g_udpStatusReplyMode = UDP_STATUS_AFTER_SHUTDOWN;        // arrange to reply once the shutdown completes
-            if (!MODE::cmdModeTarget(0)) { MODE::clearPendingStatusReply(); g_ackResult = AckResult::LOCKED; } // request rejected - cancel the deferred reply and report locked
-            break;
+            applyShutdown();                                             // queue behind an active parfum window, or apply immediately
+            break;                                                    // handled
 
-        case Opcode::DIFFUSER_TURN_ON:
+        case Opcode::DIFFUSER_FORCE_SHUTDOWN:                         // switch off and stay off
+            // The app's "shut down for this session" option: engage the
+            // lock, then turn off exactly like a plain DIFFUSER_SHUTDOWN.
+            LOG::logMsg("UDP_R", "force-shutdown request - turning off and locking"); // announce the lock engaging
+            g_forceShutdown = true;                                     // engage the lock
+            applyShutdown();                                             // queue behind an active parfum window, or apply immediately
+            break;                                                    // handled
+
+        case Opcode::DIFFUSER_TURN_ON:                                // switch on
             handleTurnOn(payload, len);                                // delegate to the dedicated turn-on handler
-            break;
+            break;                                                    // handled
 
         case Opcode::DIFFUSER_PARFUM_START: {                          // request to start a timed parfum window
+            if (g_forceShutdown) { LOG::logMsg("UDP_R", "parfum start blocked - force-shutdown lock is engaged"); g_ackResult = AckResult::BLOCKED; break; } // locked - refuse to start until an explicit shutdown clears it
             DiffuserParfumStartPayload q{};                            // decoded parfum-start payload
             if (!Unpack(payload, len, q)) { g_ackResult = AckResult::REJECTED; break; } // decode failed - reject outright
             if (q.mode != 1 && q.mode != 2) {                          // only CONT (1) or 10 SEC (2) are valid parfum modes
@@ -287,22 +317,22 @@ static void dispatch(uint8_t opcode, const uint8_t *payload, size_t len) {
             if (q.minutes == 0) { g_ackResult = AckResult::REJECTED; break; }  // start opcode always needs minutes>0; use CANCEL for 0
             if (!PARFUM::parfumStart(q.minutes, q.mode)) g_ackResult = AckResult::LOCKED; // start rejected for some other reason - report locked
             else if (clamped) g_ackResult = AckResult::CLAMPED;       // started successfully, but the duration was clamped - report that
-            break;
+            break;                                                    // handled
         }
 
-        case Opcode::DIFFUSER_PARFUM_CANCEL:
+        case Opcode::DIFFUSER_PARFUM_CANCEL:                          // end the parfum window
             if (g_parfumActive) { if (!PARFUM::parfumStop("cancel command")) g_ackResult = AckResult::LOCKED; } // stop the active window; report locked if the stop itself was rejected
             else {                                                        // no parfum window is active to cancel
                 LOG::logMsg("UDP_R", "parfum cancel rejected - already inactive"); // announce the rejection
                 g_ackResult = AckResult::REJECTED;                     // report the rejection
                 cmdStatusQuery();                                        // still send a status reply, for the caller's benefit
             }
-            break;
+            break;                                                    // handled
 
-        default:
+        default:                                                      // unknown command
             LOG::logMsg("UDP_R", "unrecognized opcode: 0x%02X", opcode); // announce the unknown opcode
             g_ackResult = AckResult::UNSUPPORTED;                     // report that this opcode isn't supported
-            break;
+            break;                                                    // handled
     }
 }
 
@@ -320,12 +350,25 @@ static void dispatch(uint8_t opcode, const uint8_t *payload, size_t len) {
  *
  * @returns void.
  */
-void udpOpen() {
+static const unsigned long UDP_IDLE_REBIND_MS = 300000UL;              // rebind the socket after 5 min with no received packet while WiFi is up
+
+void udpOpen() {                                                      // opens the Link A UDP socket, idempotently (safe to call more than once)
     static bool opened = false;                                        // persists across calls - tracks whether the socket is already open
     if (opened) return;                                                 // already open - nothing more to do
     g_udp.begin(UDP_PORT);                                              // bind the UDP socket to the configured port
     opened = true;                                                       // remember that the socket is now open
     vlogMsg("UDP", "socket opened on port %d", UDP_PORT);             // verbose-log the socket open
+}
+
+/**
+ * Force-rebinds the Link A UDP socket (stop + begin on the same port).
+ *
+ * @returns void.
+ */
+static void udpRebind() {                                             // force-rebinds the Link A UDP socket (stop + begin on the same port)
+    g_udp.stop();                                                        // release the old socket
+    g_udp.begin(UDP_PORT);                                              // bind a fresh one on the configured port
+    LOG::logMsg("UDP", "socket rebound on port %d", UDP_PORT);        // announce the rebind
 }
 
 /**
@@ -335,18 +378,31 @@ void udpOpen() {
  *
  * @returns void.
  */
-void tick() {
-    static unsigned long chk = 0;                                       // last time WiFi connectivity was re-checked
-    static bool          ok  = false;                                  // cached result of the last connectivity check
+void tick() {                                                         // polls the UDP socket for one incoming packet, parses it as a Link A frame, dispatches it, and sends an ACK if the sender requested one
+    static unsigned long chk    = 0;                                    // last time WiFi connectivity was re-checked
+    static bool          ok     = false;                               // cached result of the last connectivity check
+    static bool          wasOk  = true;                                // connectivity at the previous check, to detect a reconnect
+    static unsigned long lastRx = 0;                                   // last time a UDP packet was received (or the socket was rebound)
     unsigned long now = millis();                                       // current time
     if (now - chk >= 500) { ok = (WiFi.status() == WL_CONNECTED); chk = now; } // re-check connectivity at most twice a second
-    if (!ok) return;                                                     // no WiFi - nothing to poll
+    if (!ok) { wasOk = false; return; }                                 // no WiFi - nothing to poll
+    if (!wasOk) {                                                        // WiFi just came back after a drop
+        wasOk = true;                                                    // remember we're connected again
+        udpRebind();                                                     // udpOpen() is idempotent and never refreshed the socket - rebind it now
+        lastRx = now;                                                    // restart the idle watchdog
+    }
+    if (lastRx == 0) lastRx = now;                                      // first call - start the idle watchdog from now
+    if (now - lastRx > UDP_IDLE_REBIND_MS) {                            // connected but no packet for a long time - socket may be silently dead
+        udpRebind();                                                     // self-heal: rebind the socket
+        lastRx = now;                                                    // restart the idle watchdog
+    }
 
     int sz = g_udp.parsePacket();                                      // check for and start parsing any waiting packet
     if (sz <= 0) return;                                                 // nothing waiting
-    if (sz >= UDP_BUF_SIZE) { g_udp.flush(); return; }                // oversized packet - discard it, can't safely buffer it
+    if (sz >= UDP_BUF_SIZE) return;                                   // oversized packet - the next parsePacket() drops it (flush() would transmit on this core)
 
-    g_udpSenderIP = g_udp.remoteIP();                                  // cache the sender's IP for any reply this dispatch sends
+    lastRx = now;                                                        // a packet arrived - the socket is alive
+    const IPAddress senderIP = g_udp.remoteIP();                      // sender of this packet, not trusted until the frame validates
     int len = g_udp.read((char*)g_udpRxBuf, UDP_BUF_SIZE - 1);       // read the packet into the receive buffer
     if (len <= 0) return;                                               // nothing actually read despite parsePacket() reporting a size
 
@@ -356,6 +412,7 @@ void tick() {
         return;                                                           // nothing more to do with an invalid frame
     }
 
+    g_udpSenderIP = senderIP;                                         // valid frame - replies now go to this device
     vlogMsg("UDP_R", "recv opcode=0x%02X seq=%u len=%u", f.opcode, f.seq, (unsigned)f.payloadLen); // verbose-log the received frame
     g_ackResult = AckResult::OK;                                       // default ACK result before dispatch, overridden by handlers as needed
     dispatch(f.opcode, f.payload, f.payloadLen);                      // route the frame to its opcode handler
@@ -363,7 +420,7 @@ void tick() {
     if (f.flags & (uint8_t)Flag::ACK_REQ) sendAck(f.seq, (uint8_t)g_ackResult); // the sender requested an ACK - send one with the dispatch's result
 }
 
-#ifdef DIF_TEST_MODE
+#ifdef DIF_TEST_MODE                                                  // test build only
 /**
  * Test-only entry point running a payload through the exact same dispatch()
  * the real UDP path uses, without an actual socket round-trip.
@@ -373,11 +430,11 @@ void tick() {
  * @param len Payload length in bytes.
  * @returns The AckResult the dispatch selected.
  */
-Proto::AckResult dispatchForTest(uint8_t opcode, const uint8_t *payload, size_t len) {
+Proto::AckResult dispatchForTest(uint8_t opcode, const uint8_t *payload, size_t len) { // test-only entry point running a payload through the exact same dispatch() the real UDP path uses, without an actual socket round-trip
     g_ackResult = AckResult::OK;                                       // default ACK result before dispatch, same as the real tick() path
     dispatch(opcode, payload, len);                                    // route through the identical dispatch logic a real frame would hit
     return g_ackResult;                                                 // hand back whatever result the dispatch selected
 }
-#endif
+#endif                                                                // end of the test-build part
 
 } // namespace PROTOLINK

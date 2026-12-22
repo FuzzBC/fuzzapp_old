@@ -51,12 +51,13 @@ JAVA_OUT = os.path.join(                                                # Java o
     REPO_ROOT, "app", "src", "main", "java",
     "com", "fuzz", "colors", "protocol", "ProtocolOpcodes.java",
 )
-# ES5 JS for TestMode.hta - mshta.exe hosts JScript (Trident), not a modern
-# browser: no let/const/arrow-fn/template-strings/String.repeat. Byte
-# payloads are plain JS strings where charCodeAt(i) is wire byte i (matches
-# net.js's Net.sendUdp() contract and udp_send.ps1's Latin-1 round trip).
-JS_OUT = os.path.join(                                                  # JavaScript output path, inside the TestMode HTA's resources
-    os.path.dirname(SHARED_DIR), "_rmk_TestMode_HTA", ".res", "protocol_opcodes.js",
+# ES5 JS for LEDsTools.hta (renamed from TestMode.hta - see 00_PLAN.md) -
+# mshta.exe hosts JScript (Trident), not a modern browser: no let/const/
+# arrow-fn/template-strings/String.repeat. Byte payloads are plain JS
+# strings where charCodeAt(i) is wire byte i (matches net.js's
+# Net.sendUdp() contract and udp_send.ps1's Latin-1 round trip).
+JS_OUT = os.path.join(                                                  # JavaScript output path, inside the LEDsTools HTA's resources
+    os.path.dirname(SHARED_DIR), "_rmk_LEDsTools_HTA", ".res", "protocol_opcodes.js",
 )
 
 TYPE_SIZES = {"u8": 1, "i8": 1, "u16": 2}                               # wire byte-width per fixed field type (bytes[] is sized by its own "len")

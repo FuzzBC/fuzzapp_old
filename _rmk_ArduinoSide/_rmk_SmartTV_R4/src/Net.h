@@ -1,4 +1,4 @@
-#pragma once
+#pragma once                                                          // include this header only once per source file
 /**
  * File: Net.h
  * Description: WiFi + NTP lifecycle: connect/reconnect, cached
@@ -19,8 +19,10 @@ void Check(SCHED::TaskId taskId);                                       // perio
 void Connect();                                                         // (re)initiates the WiFi connection
 bool Connected_Cached();                                                // returns the last-known connection state without a fresh check
 IPAddress getIP();                                                      // returns the current local IP address
+void SetModemWait(unsigned long ms);                                  // longest wait for one answer of the WiFi chip, see Net.cpp
 bool IsConnected();                                                     // performs a fresh connectivity check
 void Reconnect(SCHED::TaskId taskId);                                   // reconnect task - re-attempts the WiFi connection
+int8_t RssiDbm();                                                       // current WiFi signal strength, dBm (clamped to int8_t range)
 
 // Fixed per-deployment identity (MQTT_DEVICE_ID_VALUE, WiFiCredentials.h)
 // for the MQTT topic path (see Globals.h's MQTT_TOPIC_* comment) - NOT
@@ -38,5 +40,7 @@ void RTC_Parse(SCHED::TaskId taskId);                                   // parse
 void RTC_Resync(SCHED::TaskId taskId);                                  // periodic RTC resync task
 void RTC_RetryTask(SCHED::TaskId taskId);                               // retry task for a failed RTC sync attempt
 void setConnectTime(bool reset);                                        // records or clears the WiFi connection timestamp
+
+void Debug();                                                           // DIAG_HEALTH CAT_NET - logs this module's full state, see Diag.cpp
 
 } // namespace NET

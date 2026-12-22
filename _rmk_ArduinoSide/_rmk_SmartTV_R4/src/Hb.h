@@ -1,4 +1,4 @@
-#pragma once
+#pragma once                                                          // include this header only once per source file
 /**
  * File: Hb.h
  * Description: The 14 heartbeat-strip idle effects plus the
@@ -38,5 +38,7 @@ void T_EFFECT_HB_14_RainbowWavePulse(SCHED::TaskId taskId);            // effect
 typedef void (*EffectHandler)(SCHED::TaskId);                          // shared task-callback signature for every HB effect
 extern const EffectHandler EFFECT_HANDLERS[];                          // dispatch table, indexed by EE_HB_EFFECT-1
 extern const int EFFECT_HANDLERS_COUNT;                                // number of registered effects (14)
+
+void Debug();                                                           // DIAG_HEALTH CAT_HB - logs this module's full state, see Diag.cpp
 
 } // namespace HB

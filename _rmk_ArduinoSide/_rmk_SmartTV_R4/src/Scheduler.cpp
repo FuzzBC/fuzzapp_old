@@ -21,6 +21,7 @@ struct TaskSlot {                                                     // one sch
     bool     active   = false;                                        // true while this slot holds a live task
     bool     locked   = false;                                        // true if immune to KillAllUnlocked()
     bool     oneShot  = false;                                        // true if this task self-kills after its first run
+    uint8_t  gen      = 0;                                            // bumped on every registration, tells a re-used slot from the original task
     const char *name  = nullptr;                                      // this task's registered display name
     TaskFunc fn        = nullptr;                                      // the function to call when due
     uint32_t intervalMs = 0;                                          // repeat interval, milliseconds
@@ -61,7 +62,8 @@ TaskId AddTask(const char *source, const char *name, TaskFunc fn,
     for (TaskId i = 0; i < MAX_TASKS; i++) {                          // scan for a free slot
         if (g_slots[i].active) continue;                               // slot in use, keep looking
         TaskSlot &s = g_slots[i];                                      // the free slot to populate
-        s.active     = true;                                           // mark it live
+        s.active     = true;                                          // mark it live
+        s.gen++;                                                      // new registration - invalidates any snapshot RunTasks() holds of the old one
         s.locked     = locked;                                         // apply the requested lock state
         s.name       = name;                                           // store the display name
         s.fn         = fn;                                             // store the function pointer
@@ -171,7 +173,8 @@ void RunTasks(uint32_t now) {                                       // runs ever
         if ((int32_t)(now - s.dueAt) < 0) continue;                    // not due yet
 
         bool oneShot = s.oneShot;                                       // snapshot before the call, in case fn() mutates the slot
-        TaskFunc fn = s.fn;                                             // snapshot the function pointer too
+        TaskFunc fn = s.fn;                                           // snapshot the function pointer too
+        const uint8_t gen = s.gen;                                    // snapshot the registration number too
         uint32_t drift = now - s.dueAt;   // how late this tick fired vs its due time
         if (!oneShot) s.dueAt = now + s.intervalMs;   // re-arm before calling - fn may kill/re-add itself
 
@@ -182,7 +185,7 @@ void RunTasks(uint32_t now) {                                       // runs ever
 
         if (fn) fn(i);                                                  // call the task's function
 
-        if (oneShot && g_slots[i].active && g_slots[i].fn == fn) KillId(i);  // still us - fn didn't already self-kill/replace
+        if (oneShot && s.active && s.gen == gen) KillId(i);           // end a one-shot, unless fn() already ended it or re-used this slot
     }
 }
 
@@ -253,6 +256,20 @@ TaskId TaskIdAt(uint8_t slot) {                                      // returns 
 const char* TaskName(TaskId id) {                                    // returns a task's registered display name
     if (id == TASK_ID_NONE || id >= MAX_TASKS || !g_slots[id].active) return "?"; // invalid or inactive id
     return g_slots[id].name ? g_slots[id].name : "?";                  // the name, or "?" if never set
+}
+
+/**
+ * DIAG_HEALTH CAT_TASK - logs this module's full state: active/peak/
+ * total-created task counts, plus a full active-task dump via
+ * DumpActive().
+ *
+ * @returns void — logs the TASK diagnostics as a side effect.
+ */
+void Debug() {                                                        // prints this module's settings and live state
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_TASK, "TASK", __func__, "==== SCHEDULER ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_TASK, "TASK", __func__, "Active [%d] peak [%d] total created [%lu]", // report active, peak, total created
+        (int)TaskCount(), (int)MaxTaskCountEverSeen(), (unsigned long)TotalTasksCreated());
+    DumpActive();                                                       // log every active task's details
 }
 
 } // namespace SCHED

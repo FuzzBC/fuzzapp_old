@@ -140,4 +140,24 @@ Proto::AckResult SetCredentials(const char* user, const char* pass) { // verifie
     return Proto::AckResult::OK;                                       // report verified + adopted
 }
 
+/**
+ * DIAG_HEALTH CAT_MQTTCRED - logs this module's full state: config and
+ * the currently-cached credential pair (username shown, password masked -
+ * unlike WiFi's printed password, these are app-provisioned and rotate
+ * independently of a physical device flash, so there's less reason to
+ * expose them here).
+ *
+ * @returns void — logs the MQTTCRED diagnostics as a side effect.
+ */
+void Debug() {                                                        // prints this module's settings and live state
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_SYS, "MQTTCRED", __func__, "==== MQTTCRED  config ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_SYS, "MQTTCRED", __func__, "User max [%d] pass max [%d] block size [%d] bytes", // report user max, pass max, block size
+        MQTTCRED_USER_MAX, MQTTCRED_PASS_MAX, MQTTCRED_BLOCK_SIZE);
+
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_SYS, "MQTTCRED", __func__, "==== MQTTCRED  state ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_SYS, "MQTTCRED", __func__, "Valid [%s] user [%s] pass [%d chars]", // report valid, user, pass
+        MQTTCRED::State.valid ? "yes" : "no", MQTTCRED::State.valid ? MQTTCRED::State.user : "(none)",
+        MQTTCRED::State.valid ? (int)strlen(MQTTCRED::State.pass) : 0);
+}
+
 } // namespace MQTTCRED

@@ -1,4 +1,4 @@
-#pragma once
+#pragma once                                                          // include this header only once per source file
 /**
  * File: Telnet.h
  * Description: SmartTV debug console (port 23). OFF at every boot/reflash
@@ -42,5 +42,7 @@ bool IsClientResponsive();   // IsClientConnected() AND a liveness pong within L
 void SetVerbosity(uint8_t level);   // 0 normal, 1 debug, 2 verbose - see Globals.h TELNETx
 uint8_t Verbosity();                                                     // returns the current verbosity level
 void Mirror(const char *line);   // called by Debug::print() - no-op while disabled/no client
+
+void Debug();                                                           // DIAG_HEALTH CAT_TELNET - logs this module's full state, see Diag.cpp
 
 } // namespace TELNET

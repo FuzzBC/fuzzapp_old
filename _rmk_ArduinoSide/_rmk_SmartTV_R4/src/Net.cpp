@@ -15,8 +15,56 @@
 #include "AppLink.h"                                                 // APP::UdpSet(), APP::termMsgLog
 #include "DifLink.h"                                                 // DIF::UdpSet()
 #include "Debug.h"                                                   // DLOG_NET/DLOGV_NET macros
+#include <string.h>                                                  // strlen (Debug())
 
-namespace NET {                                                      // WiFi + NTP/RTC network namespace
+namespace NET {                                                       // WiFi and clock subsystem
+
+static uint32_t g_lastBegin = 0;                                      // millis() timestamp of the last WiFi.begin() call
+static int32_t  g_tzOffset = 0;                                       // seconds currently added to UTC, see applyTimezone()
+
+/**
+ * Sets how long the WiFi library waits for one answer of the WiFi chip.
+ * The library (WiFiS3, Modem.cpp) skips a plain "ERROR" answer and keeps
+ * waiting for a better one until its limit, 10 s by default, and the whole
+ * sketch stands still meanwhile. That happened on the first contact after a
+ * quiet period: the chip must look up the phone's address again (ARP), holds
+ * only 3 packets until it knows it, and answers "ERROR" to the 4th.
+ * Normal answers take milliseconds, only TLS legitimately needs longer.
+ *
+ * @param ms Limit in milliseconds, MODEM_TIMEOUT is the library default.
+ * @returns void.
+ */
+void SetModemWait(unsigned long ms) {                                 // sets the answer limit of the WiFi chip
+    modem.timeout(ms);                                                // applies to every following modem command
+}
+
+/**
+ * Tells whether EU summer time is in force: from the last Sunday of March to
+ * the last Sunday of October, both at 01:00 UTC.
+ *
+ * @param utc Seconds since the Unix epoch in UTC.
+ * @returns True during summer time.
+ */
+static bool isSummerTime(uint32_t utc) {                              // true between the last Sundays of March and October, 01:00 UTC
+    const int m = month(utc);                                         // month, 1-12
+    if (m < 3 || m > 10) return false;                                // November to February: always winter time
+    if (m > 3 && m < 10) return true;                                 // April to September: always summer time
+    const int wd = weekday(utc);                                      // day of the week, 1 = Sunday
+    const int lastSunday = day(utc) - (wd - 1);                       // date of the latest Sunday, today included
+    const bool changed = lastSunday >= 25 && (wd != 1 || hour(utc) >= 1);// the month's last Sunday 01:00 UTC has passed
+    return (m == 3) ? changed : !changed;                             // March switches summer time on, October switches it off
+}
+
+/**
+ * Sets the NTP client's offset to the local time valid right now.
+ *
+ * @returns void.
+ */
+static void applyTimezone() {                                         // keeps the clock on local time, summer and winter
+    const uint32_t utc = RTC_TimeClient.getEpochTime() - g_tzOffset;  // current time without any offset
+    g_tzOffset = (NET_TIMEZONE + (isSummerTime(utc) ? 1 : 0)) * 3600L; // offset valid at this moment
+    RTC_TimeClient.setTimeOffset(g_tzOffset);                         // hand it to the NTP client
+}
 
 /**
  * Pauses for a short interval while allowing background tasks to run
@@ -67,7 +115,7 @@ void Setup() {                                                        // initial
         NET_WifiSt = netWifiRetrying;                                  // mark WiFi state as retrying
         APP::termMsgLog(APP_LOG_WRN, APP_SRC_NET, "NET", "Setup", "WiFi connect FAILED after [%d] s - retrying in background", NET_CONNECT_TIMEOUT); // log the failure
 
-        SCHED::AddTask("NET_Setup", "Reconnect", Reconnect, SCHED::Unit::S, NET_RETRY_DELAY, NET_RETRY_DELAY, false); // schedule a one-shot retry
+        SCHED::AddTask("NET_Setup", "Reconnect", Reconnect, SCHED::Unit::S, NET_RETRY_POLL, NET_RETRY_POLL, true); // locked: an LED animation ending must never cancel the retry
     }
 
     SCHED::AddTask("NET_Setup", "NET_Check", Check, SCHED::Unit::S, NET_CHECK_TIME, 0, true); // register the locked repeating health check
@@ -91,22 +139,25 @@ void Check(SCHED::TaskId taskId) {                                   // periodic
 
     if (!IsConnected()) {                                              // WiFi is currently down
         if (NET_WifiSt != netWifiRetrying) {                           // not already retrying - a fresh drop
-            DLOG_NET("WiFi drop detected - issuing Connect() and scheduling Reconnect in [%d] s", NET_RETRY_DELAY); // log the drop
+            DLOG_NET("WiFi drop detected - reconnecting, checking every [%lu] s", NET_RETRY_POLL); // log the drop
             NET_WifiSt = netWifiRetrying;                              // mark WiFi state as retrying
-            Connect();                                                  // issue an immediate reconnect attempt
-            setConnectTime(true);                                      // clear the connect stamp (sentinel for "not yet regained")
+            Connect();                                                // kick off a fresh connection attempt right away
+            setConnectTime(true);                                     // mark the connect timestamp as "reset"
 
-            SCHED::AddTask("NET_Check", "Reconnect", Reconnect, SCHED::Unit::S, NET_RETRY_DELAY, NET_RETRY_DELAY, false); // schedule a one-shot unlocked retry
+            SCHED::AddTask("NET_Check", "Reconnect", Reconnect, SCHED::Unit::S, NET_RETRY_POLL, NET_RETRY_POLL, true); // locked: an LED animation ending must never cancel the retry
         }
     } else {                                                            // WiFi is currently up
-        if (NET::Wifi.ConnectTime[_YY] == 0) {                         // sentinel: connect stamp not yet saved - a fresh regain
+        if (NET_WifiSt != netWifiOK || NET::Wifi.ConnectTime[_YY] == 0) { // the link is back, or the connect time was never recorded
+            const bool relinked = (NET_WifiSt != netWifiOK);          // only a real reconnect needs its sockets reopened
             DLOG_NET("WiFi regained - restoring UDP ports%s", (RTC_Status == rtcRETRY) ? " and re-arming NTP" : ""); // log the regain
-            NET_WifiSt = netWifiOK;                                    // mark WiFi state as OK
-            UDPRAW::UdpSet();                                           // restore the ambilight UDP port
-            APP::UdpSet();                                              // restore the app UDP port
-            DIF::UdpSet();                                              // restore the diffuser UDP port
+            NET_WifiSt = netWifiOK;                                   // mark WiFi healthy again
+            if (relinked) {                                           // sockets do not survive a WiFi drop
+                UDPRAW::UdpSet();                                     // reopen the ambilight socket
+                APP::UdpSet();                                        // reopen the phone-app socket
+                DIF::UdpSet();                                        // reopen the diffuser socket
+            }
 
-            if (RTC_Status == rtcRETRY) {                               // NTP was waiting on WiFi to come back
+            if (RTC_Status == rtcRETRY) {                             // NTP was waiting for WiFi
                 RTC_Begin();                                            // re-arm the NTP sync
             }
 
@@ -125,7 +176,9 @@ void Connect() {                                                      // disconn
     char ssidBuf[64], passBuf[64];                                     // decoded PROGMEM credential buffers
     strcpy_P(ssidBuf, WIFI_SSID);                                      // copy the SSID out of PROGMEM
     strcpy_P(passBuf, WIFI_PASS);                                      // copy the password out of PROGMEM
-    DLOG_NET("WiFi.begin(\"%s\")", ssidBuf);                          // log the connect attempt (SSID only, never the password)
+    DLOG_NET("WiFi.begin(\"%s\")", ssidBuf);                          // log the attempt (name only, never the password)
+    g_lastBegin = millis();                                           // remember when this attempt started
+    WiFi.setTimeout(TimeNow == 0 ? NET_CONNECT_TIMEOUT * 1000UL : NET_BEGIN_WAIT_MS); // booting: wait for the link; running: return at once, the WiFi chip keeps connecting in the background
     WiFi.begin(ssidBuf, passBuf);                                      // start the WiFi handshake
 }
 
@@ -172,6 +225,22 @@ IPAddress getIP() {                                                  // polls fo
 bool IsConnected() { return WiFi.status() == WL_CONNECTED; }        // raw WiFi connectivity test, used throughout
 
 /**
+ * Current WiFi signal strength in real dBm - unlike TELEM_LINK's
+ * rssi_bucket (0-4, coarse), this is the raw reading, clamped into an
+ * int8_t (realistic WiFi RSSI is always within -100..0, but the clamp
+ * is defensive against a disconnected/undefined reading rather than
+ * trusting the radio never to report outside that range).
+ *
+ * @returns Current RSSI, dBm.
+ */
+int8_t RssiDbm() {                                                   // current WiFi RSSI in real dBm, clamped
+    long rssi = WiFi.RSSI();                                           // raw reading from the radio
+    if (rssi < -128) rssi = -128;                                      // clamp to int8_t range
+    if (rssi > 127)  rssi = 127;                                       // clamp to int8_t range
+    return (int8_t)rssi;                                               // narrow to the wire type
+}
+
+/**
  * Fixed per-deployment id (MQTT_DEVICE_ID_VALUE, WiFiCredentials.h), cached
  * after the first call. Used to build this board's MQTT topic path (see
  * Globals.h) - see Net.h's DeviceId() comment for why this isn't derived
@@ -200,16 +269,11 @@ const char* DeviceId() {                                            // returns t
  * @returns void — attempts a blocking reconnect and restores state on success as a side effect.
  */
 void Reconnect(SCHED::TaskId taskId) {                               // one-shot blocking WiFi reconnect retry
-    SCHED::KillId(taskId);                                             // self-kill immediately - this task never repeats itself
+    SCHED::KillId(taskId);                                            // this run is the retry, it re-arms itself below if needed
 
-    Connect();                                                         // issue the reconnect attempt
-
-    uint8_t ticks = (uint8_t)(NET_CONNECT_TIMEOUT * 2);                 // 500ms ticks within the connect timeout
-    if (UDPRAW::State.Status) ticks = 1;                                // don't starve an active ambilight stream - just 1 tick
-    while (!IsConnected() && ticks > 0) {                               // block until connected or timeout
-        WaitWithYield(500);                                             // wait one tick, yielding
-        ticks--;                                                         // consume one tick
-    }
+    // Runs every NET_RETRY_POLL seconds while the link is down: a quick look at
+    // the link each time, a fresh WiFi.begin() only every NET_RETRY_DELAY.
+    if (!IsConnected() && millis() - g_lastBegin >= NET_RETRY_DELAY * 1000UL) Connect(); // the last attempt had its chance, start a new one
 
     if (IsConnected()) {                                                // reconnect succeeded
         DLOG_NET("reconnected after retry");                            // log the success
@@ -222,8 +286,8 @@ void Reconnect(SCHED::TaskId taskId) {                               // one-shot
         APP::UdpSet();                                                  // restore the app UDP port
         DIF::UdpSet();                                                  // restore the diffuser UDP port
     } else {                                                             // reconnect failed within the timeout
-        DLOG_NET("retry timed out - re-arming in [%d] s", NET_RETRY_DELAY); // log the failure
-        SCHED::AddTask("Reconnect", "Reconnect", Reconnect, SCHED::Unit::S, NET_RETRY_DELAY, NET_RETRY_DELAY, false); // re-arm itself
+        DLOG_NET("still down - looking again in [%lu] s", NET_RETRY_POLL); // log the wait
+        SCHED::AddTask("Reconnect", "Reconnect", Reconnect, SCHED::Unit::S, NET_RETRY_POLL, NET_RETRY_POLL, true); // locked: an LED animation ending must never cancel the retry
     }
 }
 
@@ -240,7 +304,8 @@ void Reconnect(SCHED::TaskId taskId) {                               // one-shot
  */
 void RTC_Begin() {                                                    // performs a blocking NTP sync and arms follow-up tasks
     static bool syncing = false;                                       // re-entrancy guard, persists across calls
-    if (syncing) return;                                                // already syncing - don't re-enter
+    if (syncing) return;                                              // already inside a sync attempt
+    if (SCHED::IsTaskNameActive("RTC_RetryTask")) return;             // a retry is already queued - do not block or queue a second one
 
     if (NET::Date.time[_YY] > 0 && RTC_Status == rtcOK) {              // already synced and healthy
         return;                                                         // nothing to do
@@ -248,19 +313,19 @@ void RTC_Begin() {                                                    // perform
 
     if (!IsConnected()) {                                               // can't sync without WiFi
         RTC_Status = rtcRETRY;                                          // mark as waiting to retry
-        SCHED::AddTask("NET_RTC_Begin", "RTC_RetryTask", RTC_RetryTask, SCHED::Unit::S, NET_RTC_RETRY, NET_RTC_RETRY, false); // schedule a retry
-        return;                                                         // nothing more to do without WiFi
+        SCHED::AddTask("NET_RTC_Begin", "RTC_RetryTask", RTC_RetryTask, SCHED::Unit::S, NET_RTC_RETRY, NET_RTC_RETRY, true); // locked: must survive animations ending
+        return;                                                       // nothing to do without WiFi
     }
 
-    syncing = true;                                                     // enter the guarded section
+    syncing = true;                                                   // guard against re-entry
 
     RTC_TimeClient.begin();                                             // start the NTP client
 
     bool ok      = false;                                               // whether the sync succeeded
-    uint8_t ticks = (uint8_t)(NET_CONNECT_TIMEOUT * 2);                  // 500ms ticks within the connect timeout
-    if (UDPRAW::State.Status) ticks = 1;                                // don't starve an active ambilight stream - just 1 tick
+    uint8_t ticks = (uint8_t)(NET_CONNECT_TIMEOUT * 2);               // full wait while booting (half-second steps)
+    if (TimeNow != 0) ticks = 1;                                      // loop() is running: one try per retry, otherwise an unreachable NTP server freezes the lights for up to 30 s
 
-    while (ticks-- > 0) {                                                // poll for a valid NTP update
+    while (ticks-- > 0) {                                             // try until synced or out of attempts
         if (RTC_TimeClient.update() &&
             RTC_TimeClient.getEpochTime() > 100000UL) {                // update succeeded and the epoch looks sane
             ok = true;                                                  // mark as successful
@@ -276,18 +341,19 @@ void RTC_Begin() {                                                    // perform
         RTC_Status = rtcRETRY;                                          // mark as waiting to retry
         syncing    = false;                                             // exit the guarded section
         APP::termMsgLog(APP_LOG_WRN, APP_SRC_RTC, "NET", "RTC_Begin", "NTP sync FAILED - retrying in [%d] s", NET_RTC_RETRY); // log the failure
-        SCHED::AddTask("NET_RTC_Begin", "RTC_RetryTask", RTC_RetryTask, SCHED::Unit::S, NET_RTC_RETRY, NET_RTC_RETRY, false); // schedule a retry
-        return;                                                         // nothing more to do
+        SCHED::AddTask("NET_RTC_Begin", "RTC_RetryTask", RTC_RetryTask, SCHED::Unit::S, NET_RTC_RETRY, NET_RTC_RETRY, true); // locked: must survive animations ending
+        return;                                                       // give up for now
     }
 
-    RTC_Status = rtcOK;                                                 // mark as synced and healthy
-    RTC_TimeClient.setTimeOffset(NET_TIMEZONE * 3600L);                 // apply the configured timezone offset
+    RTC_Status = rtcOK;                                               // time is valid
+    applyTimezone();                                                  // switch the clock to local time
     RTC_Parse(SCHED::TASK_ID_NONE);                                     // parse the epoch into NET::Date.time[] immediately
 
     if (NET::Date.time[_YY] > 0) {                                      // the parse produced a sane year
-        SCHED::KillAllUnlocked();                                       // clear any stale unlocked tasks before re-arming
-        SCHED::AddTask("NET_RTC_Begin", "RTC_Parse", RTC_Parse, SCHED::Unit::S, 1UL, 0, true); // register the 1s locked parse ticker
-        SCHED::AddTask("NET_RTC_Begin", "RTC_Resync", RTC_Resync, SCHED::Unit::S, NET_RTC_RESYNC, NET_RTC_RESYNC, true); // register the periodic locked resync
+        if (!SCHED::IsTaskNameActive("RTC_Parse")) {                  // first successful sync only - never duplicate the clock tasks
+            SCHED::AddTask("NET_RTC_Begin", "RTC_Parse", RTC_Parse, SCHED::Unit::S, 1UL, 0, true); // refresh the cached date/time every second
+            SCHED::AddTask("NET_RTC_Begin", "RTC_Resync", RTC_Resync, SCHED::Unit::S, NET_RTC_RESYNC, NET_RTC_RESYNC, true); // force a periodic NTP resync
+        }
 
         setConnectTime(false);                                          // save the fresh connect stamp
         APP::termMsgLog(APP_LOG_INF, APP_SRC_RTC, "NET", "RTC_Begin", "NTP synced, date [%02d/%02d/%d] time [%02d:%02d:%02d]",
@@ -307,7 +373,7 @@ void RTC_Begin() {                                                    // perform
 uint32_t RTC_EpochUTC() {                                             // returns the true UTC epoch, local offset removed
     const uint32_t local = RTC_TimeClient.getEpochTime();               // locally-offset epoch from the NTP client
     if (local < (uint32_t)RTC_EPOCH_SANE) return 0;                     // not yet synced (sanity floor not met)
-    return local - (uint32_t)(NET_TIMEZONE * 3600L);                    // remove the timezone offset to get true UTC
+    return local - (uint32_t)g_tzOffset;                              // remove the local offset to get true UTC
 }
 
 /**
@@ -318,7 +384,8 @@ uint32_t RTC_EpochUTC() {                                             // returns
  */
 void RTC_Parse(SCHED::TaskId taskId) {                                // unpacks the current NTP epoch into NET::Date.time[]
     (void)taskId;                                                       // unused parameter, silence the warning
-    const time_t raw = RTC_TimeClient.getEpochTime();                   // current locally-offset epoch
+    applyTimezone();                                                  // follows the summer/winter change within one second
+    const time_t raw = RTC_TimeClient.getEpochTime();                 // current local time
 
     NET::Date.time[_HH] = hour(raw);                                    // extract the hour
     NET::Date.time[_MI] = minute(raw);                                  // extract the minute
@@ -378,6 +445,56 @@ void setConnectTime(bool reset) {                                    // saves or
     NET::Wifi.ConnectTime[_DD] = set ? NET::Date.time[_DD] : 0;        // save or clear the day
     NET::Wifi.ConnectTime[_MM] = set ? NET::Date.time[_MM] : 0;        // save or clear the month
     NET::Wifi.ConnectTime[_YY] = set ? NET::Date.time[_YY] : 0;        // save or clear the year (the Check() sentinel field)
+}
+
+/**
+ * DIAG_HEALTH CAT_NET - logs this module's full state: WiFi config/
+ * credentials (password length only, never the value - see Connect()'s
+ * own "SSID only, never the password" rule), connection state, and
+ * NTP/RTC sync. Gateway/netmask/MAC are skipped - no other call site in
+ * this port reads WiFi.gatewayIP()/subnetMask()/macAddress(), so they're
+ * unproven on this board's WiFiS3 core rather than a deliberate omission.
+ *
+ * @returns void — logs the NET diagnostics as a side effect.
+ */
+void Debug() {                                                        // prints this module's settings and live state
+    char ssidBuf[64], passBuf[64];                                      // scratch buffers for the PROGMEM SSID/password
+    strcpy_P(ssidBuf, WIFI_SSID);                                       // copy the SSID out of PROGMEM
+    strcpy_P(passBuf, WIFI_PASS);                                       // copy the password out of PROGMEM - length only is ever logged
+    const bool wifiOk = (WiFi.status() == WL_CONNECTED);                // current WiFi connectivity
+    const IPAddress ip = wifiOk ? WiFi.localIP() : IPAddress(0, 0, 0, 0); // current local IP, zeroed if not connected
+
+
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_NET, "NET", __func__, "==== NET  config ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_NET, "NET", __func__, "SSID [%s]",             ssidBuf); // configured SSID
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_NET, "NET", __func__, "Pass [%d chars]",       (int)strlen(passBuf)); // password length only - never the value
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_NET, "NET", __func__, "Check every [%lu] s",   NET_CHECK_TIME); // periodic health-check interval
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_NET, "NET", __func__, "Connect timeout [%lu] s", NET_CONNECT_TIMEOUT); // initial connect timeout
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_NET, "NET", __func__, "Retry delay [%lu] s",   NET_RETRY_DELAY); // reconnect retry delay
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_NET, "NET", __func__, "Timezone [%d] h",       (int)(g_tzOffset / 3600)); // offset in force, summer time included
+
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_NET, "NET", __func__, "==== NET  state ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_NET, "NET", __func__, "WiFi [%s] status code [%d]", wifiOk ? "CONNECTED" : "DOWN", (int)WiFi.status()); // link state
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_NET, "NET", __func__, "Cached status [%d] cached connected [%s]", (int)NET_WifiSt, NET_Connected ? "ON" : "OFF"); // cached connectivity
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_NET, "NET", __func__, "Last check [%lu] ms ago", TimeNow - NET_LastCheck); // last cache refresh
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_NET, "NET", __func__, "IP [%d.%d.%d.%d]",      ip[0], ip[1], ip[2], ip[3]); // current IP
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_NET, "NET", __func__, "Signal [%d] dBm",       (int)WiFi.RSSI()); // signal strength
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_NET, "NET", __func__, "Connected [%s%d:%s%d:%s%d] [%s%d-%s%d-%d]", // last connect timestamp
+        TIMEFIELD(NET::Wifi.ConnectTime, _HH), TIMEFIELD(NET::Wifi.ConnectTime, _MI), TIMEFIELD(NET::Wifi.ConnectTime, _SS),
+        TIMEFIELD(NET::Wifi.ConnectTime, _DD), TIMEFIELD(NET::Wifi.ConnectTime, _MM), NET::Wifi.ConnectTime[_YY] + 2000);
+
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_RTC, "NET", __func__, "==== NET  RTC ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_RTC, "NET", __func__, "Device time [%s%d:%s%d:%s%d]", // device time
+        TIMEFIELD(NET::Date.time, _HH), TIMEFIELD(NET::Date.time, _MI), TIMEFIELD(NET::Date.time, _SS));
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_RTC, "NET", __func__, "Device date [%s%d-%s%d-%d]", // device date
+        TIMEFIELD(NET::Date.time, _DD), TIMEFIELD(NET::Date.time, _MM), NET::Date.time[_YY] + 2000);
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_RTC, "NET", __func__, "Epoch UTC [%lu]",   NET::RTC_EpochUTC()); // UTC epoch
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_RTC, "NET", __func__, "NTP sync [%s]",     // sync status
+        (RTC_Status == rtcOK) ? "OK" : (RTC_Status == rtcRETRY) ? "RETRY" : (RTC_Status == rtcRETRYING) ? "RETRYING" : "UNKNOWN");
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_RTC, "NET", __func__, "Resync every [%lu] s, retry every [%lu] s", NET_RTC_RESYNC, NET_RTC_RETRY); // resync/retry cadence
+    if (NET::RTC_EpochUTC() < RTC_EPOCH_SANE) {                          // never synced to a sane time
+        APP::termMsgLog(APP_LOG_WRN, APP_SRC_RTC, "NET", __func__, "Clock never synced [ON]"); // warn
+    }
 }
 
 } // namespace NET

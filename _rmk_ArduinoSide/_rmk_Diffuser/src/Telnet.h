@@ -7,9 +7,10 @@
 // Date: 2026-08-27
 #include <Arduino.h>                                                    // core Arduino types/String
 
-namespace TELNET {
+namespace TELNET {                                                    // Telnet console module
 
-void handleCmd(String s);                                               // parse and dispatch one console command line
+void handleCmd(const char *line);                                     // parse and dispatch one console command line
+void tickSerial();                                                    // collect Serial input without blocking, dispatch full lines
 void tickTelnet();                                                       // accept Telnet client, read/dispatch incoming lines
 
 } // namespace TELNET

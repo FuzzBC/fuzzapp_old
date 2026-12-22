@@ -29,7 +29,7 @@
 // -- Telnet ------------------------------------------------------
 extern WiFiServer  g_telnetSrv;                                         // Telnet console TCP server
 extern WiFiClient  g_telnetCli;                                         // currently connected Telnet client, if any
-extern String      g_telnetBuf;                                         // accumulating buffer for the current incoming Telnet line
+extern LineBuffer  g_telnetBuf;                                       // current incoming Telnet line
 
 // -- UDP (Link A) --------------------------------------------------
 extern WiFiUDP    g_udp;                                                // Link A UDP socket
@@ -58,6 +58,13 @@ extern uint8_t       g_buzQuiet;                                        // conse
 // -- Diffuser virtual mirror -----------------------------------------
 extern bool    g_powered;                                               // whether the diffuser is considered powered on
 extern uint8_t g_mode;                                                  // current tracked mode, 0 (off) through MODE_MAX
+
+// -- Force-shutdown lock -------------------------------------------------
+// Set by DIFFUSER_FORCE_SHUTDOWN (app "force shutdown" option): shuts the
+// diffuser down immediately and blocks every mode-changing command
+// (DIFFUSER_TURN_ON, DIFFUSER_PARFUM_START) with AckResult::BLOCKED until a
+// plain DIFFUSER_SHUTDOWN is received - see ProtoLink.cpp's dispatch().
+extern bool    g_forceShutdown;                                       // true while the app keeps the diffuser switched off
 
 // -- Out-of-water detection ---------------------------------------------
 extern unsigned long g_powerOnMs;                                       // time the diffuser was last powered on, for fast-shutdown detection
@@ -91,6 +98,7 @@ extern DnPayload     g_lastDnPayload;                                   // the s
 
 // -- Deferred UDP status replies ----------------------------------------
 extern UdpStatusReplyMode g_udpStatusReplyMode;                        // which deferred status reply (if any) is currently pending
+extern IPAddress          g_udpDeferredIP;                              // requester the pending deferred reply is owed to (0.0.0.0 = use latest sender)
 
 // -- WiFi connect/reconnect self-test sequence ---------------------------
 extern WifiSeqPhase  g_seqPhase;                                        // current phase of the post-connect calibration sequence
@@ -138,12 +146,11 @@ extern const uint8_t PARFUM_BREATHE_ORDER[];                           // LED fi
 // old local ACK_OK/ACK_CLAMPED/... defines so this stays in lockstep with
 // the single opcode-table source of truth. enum class, not a plain uint8_t,
 // so a stray assignment of an unrelated int can't compile silently.
-extern uint8_t g_ackSeq;                                                 // sequence number of the frame currently being acknowledged
-extern bool    g_ackValid;                                               // true if an ACK is due to be sent for the current frame
+
 extern Proto::AckResult g_ackResult;                                    // result code to report in the ACK for the current frame
 
-#ifdef DIF_DEBUG_VERBOSE
+#ifdef DIF_DEBUG_VERBOSE                                              // detailed log compiled in
     #define vlogMsg(...)  LOG::logMsg(__VA_ARGS__)                     // verbose builds: route through the normal tagged logger
-#else
+#else                                                                 // detailed log compiled out
     #define vlogMsg(...)  do { } while (0)                              // non-verbose builds: compile away to nothing
-#endif
+#endif                                                                // end of the build choice

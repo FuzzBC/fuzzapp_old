@@ -20,12 +20,25 @@ import json                                                             # parses
 import os                                                               # path joining
 import random                                                           # deterministic seeded RNG for reproducible test values
 import sys                                                              # sys.path manipulation and process exit code
+import types                                                            # builds a throwaway module object to exec the generated codec into
 
 HERE = os.path.dirname(os.path.abspath(__file__))                      # directory this script lives in (.../_rmk_Shared/tools)
 SHARED_DIR = os.path.dirname(HERE)                                      # .../_rmk_Shared, parent of tools/
-sys.path.insert(0, os.path.join(SHARED_DIR, "..", "_rmk_TestMode"))    # make the generated Python codec importable
 
-import protocol_opcodes as proto  # noqa: E402                          # the generated Python codec under test
+# No standalone protocol_opcodes.py is ever written to disk (gen_python()
+# is "kept available/tested" per its own docstring, not wired into
+# gen_protocol.py's main() write list - no deployed consumer needs a
+# Python codec, only this test does) - so generate it fresh, in-memory,
+# every run instead of importing a committed file. This also sidesteps
+# the two prior stale-path attempts here: importing from a since-renamed
+# _rmk_TestMode folder (now _rmk_LEDsTools_HTA) that never held this file
+# in the first place, and there is nothing to keep in sync with an
+# on-disk copy - the source of truth is protocol_table.json either way.
+sys.path.insert(0, HERE)                                                # gen_protocol itself lives right next to this script
+import gen_protocol  # noqa: E402                                       # the generator module - only its gen_python() is used here
+
+proto = types.ModuleType("protocol_opcodes")                            # throwaway module to exec the generated codec into
+exec(compile(gen_protocol.gen_python(gen_protocol.load_table()), "<generated protocol_opcodes>", "exec"), proto.__dict__) # generate + load the Python codec under test
 
 TABLE_PATH = os.path.join(SHARED_DIR, "protocol_table.json")           # path to the single source-of-truth JSON table
 

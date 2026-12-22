@@ -26,6 +26,8 @@ static void Dispatch();                                              // forward 
 static char g_topicC2D[6 + MQTT_DEVICE_ID_MAX + 8];                  // controller-to-device topic string, lazily built
 static char g_topicD2C[6 + MQTT_DEVICE_ID_MAX + 8];                  // device-to-controller topic string, lazily built
 static bool g_topicsBuilt = false;                                   // true once both topic strings have been built
+static uint32_t g_lastMqttPump = 0;                                   // timestamp of the last real MQTT_Cli.loop() call
+static uint32_t g_lastMqttPoll = 0;                                   // timestamp of the last look at the link, limits the modem traffic
 
 /**
  * Lazily builds the device-scoped c2d/d2c topic strings from the
@@ -73,15 +75,16 @@ void Setup() {                                                        // one-tim
  * @returns void — services the MQTT client and dispatches staged frames as a side effect.
  */
 void Loop() {                                                         // services the MQTT client every board loop() tick
-    if (!NET::Connected_Cached()) { MQTT::State.Up = false; return; }  // no WiFi - nothing to service
+    if (TimeNow - g_lastMqttPoll < 30) return;                        // connected() is a serial round trip to the WiFi chip - never ask on every loop() pass
+    g_lastMqttPoll = TimeNow;                                         // remember when this look happened
+    if (!NET::Connected_Cached()) { MQTT::State.Up = false; return; } // no WiFi means no broker
     if (!MQTT_Cli.connected()) { MQTT::State.Up = false; Reconnect(); return; } // not connected to the broker - attempt reconnect
 
-    static uint32_t lastMqttPump = 0;                                  // timestamp of the last client pump
-    if (TimeNow - lastMqttPump >= 30) {                                // throttle pumping to every 30ms
-        MQTT_Cli.loop();                                                // service the PubSubClient (keepalive, RX callback dispatch)
-        Dispatch();                                                     // run any staged frame through the shared dispatcher
-        lastMqttPump = TimeNow;                                        // record this pump's timestamp
-    }
+    MQTT::State.Up = true;                                              // socket still open - re-assert Up (Publish() may have cleared it during an ambilight stream)
+
+    MQTT_Cli.loop();                                                  // keepalive and inbound packets, may stage one frame via Callback()
+    Dispatch();                                                       // run the staged frame, if any
+    g_lastMqttPump = TimeNow;                                         // the session was serviced now
 }
 
 /**
@@ -121,7 +124,7 @@ static void Dispatch() {                                             // dispatch
     int len = MQTT::State.RxLen;                                       // the staged frame's length
     MQTT::State.RxPending = false;                                     // consume the staged flag before dispatching
 
-    APP::Ard.LastReceive = TimeNow;                                    // record this as a liveness signal
+
     APP::dispatchFrame((const uint8_t*)APP::State.RecvBuff, len, APP_TRANSPORT_MQTT); // route the frame through the shared dispatcher
 }
 
@@ -130,17 +133,34 @@ static void Dispatch() {                                             // dispatch
  * sender-tag byte needed - this board never subscribes to d2c, so there's
  * no echo to distinguish.
  *
+ * Ambilight guard: the .ino skips MQTT::Loop() for the whole time an
+ * ambilight stream is active, so no keepalive PINGREQ goes out and the
+ * broker drops the session ~1.5x MQTT_KEEPALIVE later - but nothing
+ * cleared State.Up, so frames kept being written into a dead TLS socket
+ * mid-stream. Once a full keepalive interval has passed without a pump
+ * while streaming, the session can no longer be trusted: mark it down and
+ * stop publishing. Frames sent in the first seconds of a stream (e.g. the
+ * "Ambilight ON" status edge) still go out. Loop() re-asserts Up (or
+ * reconnects) as soon as the stream ends.
+ *
  * @param buf Frame bytes to publish.
  * @param len Byte length of buf.
  * @returns void — publishes the frame as a side effect.
  */
 void Publish(const uint8_t* buf, size_t len) {                       // publishes a raw v1 frame on the d2c topic
+    if (MQTT::State.Up && UDPRAW::State.Status
+            && (TimeNow - g_lastMqttPump) >= (uint32_t)MQTT_KEEPALIVE * 1000UL) { // streaming and unpumped for a full keepalive - broker has (or is about to) drop us
+        MQTT::State.Up = false;                                         // stop trusting the stale session
+        DLOGV_MQTT("publish suspended: ambilight streaming, no pump for [%lu] ms", (unsigned long)(TimeNow - g_lastMqttPump)); // verbose log of the suspend
+    }
     if (!MQTT::State.Up || buf == NULL || len == 0) return;            // not connected, or nothing to publish
     buildTopics();                                                     // ensure the topic strings exist
     DLOGV_MQTT("tx [%d] bytes on [%s]", (int)len, g_topicD2C);        // verbose log of the publish
+    NET::SetModemWait(MODEM_TIMEOUT);                                 // a TLS write may be slow on a weak link
     MQTT_Cli.beginPublish(g_topicD2C, len, false);                    // start the publish (non-retained)
     MQTT_Cli.write(buf, len);                                          // write the frame bytes
     MQTT_Cli.endPublish();                                             // finish the publish
+    NET::SetModemWait(NET_MODEM_WAIT_MS);                             // back to the short limit
 }
 
 /**
@@ -184,7 +204,9 @@ void Reconnect() {                                                    // throttl
     char cid[32];                                                       // client id buffer
     snprintf(cid, sizeof(cid), "SmartTV-R4-%s", NET::DeviceId());      // build a device-scoped client id
 
+    NET::SetModemWait(MODEM_TIMEOUT);                                 // the TLS handshake may take several seconds
     bool ok = MQTT_Cli.connect(cid, MQTTCRED::State.user, MQTTCRED::State.pass); // attempt the blocking connect
+    NET::SetModemWait(NET_MODEM_WAIT_MS);                             // back to the short limit
     if (ok) {                                                           // connect succeeded
         MQTT::State.Up = true;                                          // mark the session as up
         MQTT::State.FailStreak = 0;                                     // reset the failure streak
@@ -198,6 +220,28 @@ void Reconnect() {                                                    // throttl
         // 2 BAD_CLIENT_ID, 3 UNAVAILABLE, 4 BAD_CREDENTIALS, 5 UNAUTHORIZED.
         APP::termMsgLog(APP_LOG_WRN, APP_SRC_SYS, "APP", "MQTT::Reconnect", "connect FAILED state=[%d] streak=[%d] cid=[%s] user=[%s]", MQTT_Cli.state(), MQTT::State.FailStreak, cid, MQTTCRED::State.user); // log the failure
     }
+}
+
+/**
+ * DIAG_HEALTH CAT_MQTT - logs this module's full state: broker config
+ * (topics only - credentials live in MqttCred, see MQTTCRED::Debug())
+ * and live connection state.
+ *
+ * @returns void — logs the MQTT diagnostics as a side effect.
+ */
+void Debug() {                                                        // prints this module's settings and live state
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_SYS, "MQTT", __func__, "==== MQTT  config ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_SYS, "MQTT", __func__, "Host [%s] port [%d]", MQTT_HOST, MQTT_PORT); // report host, port
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_SYS, "MQTT", __func__, "Topic base [%s] c2d [%s] d2c [%s]", MQTT_TOPIC_BASE, MQTT_TOPIC_C2D_SUFFIX, MQTT_TOPIC_D2C_SUFFIX); // report topic base, c2d, d2c
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_SYS, "MQTT", __func__, "Keepalive [%d] s retry [%d] ms backoff after [%d] streak, then [%d] ms", // report keepalive, retry, backoff after, streak then
+        MQTT_KEEPALIVE, MQTT_RETRY_MS, MQTT_BACKOFF_STREAK, MQTT_BACKOFF_RETRY_MS);
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_SYS, "MQTT", __func__, "Device id [%s]", NET::DeviceId()); // report device id
+
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_SYS, "MQTT", __func__, "==== MQTT  state ===="); // section header
+    APP::termMsgLog(MQTT_Cli.connected() ? APP_LOG_INF : APP_LOG_ERR, APP_SRC_SYS, "MQTT", __func__, "Client [%s]", MQTT_Cli.connected() ? "ON" : "OFF"); // report client
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_SYS, "MQTT", __func__, "Cached up [%s] fail streak [%d]", MQTT::State.Up ? "ON" : "OFF", MQTT::State.FailStreak); // report cached up, fail streak
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_SYS, "MQTT", __func__, "Last (re)connect [%lu] ms ago", TimeNow - MQTT::State.LastTry); // report last (re)connect
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_SYS, "MQTT", __func__, "Rx pending [%s] rx len [%d]", MQTT::State.RxPending ? "ON" : "OFF", MQTT::State.RxLen); // report rx pending, rx len
 }
 
 } // namespace MQTT

@@ -13,8 +13,8 @@
 // the missing runSelfTest symbol, not a compile error, made it non-obvious).
 #include "../_rmk_Diffuser_DEF.h"                                       // defines DIF_TEST_MODE, gating this header's declaration below
 
-#ifdef DIF_TEST_MODE
-namespace TEST {
+#ifdef DIF_TEST_MODE                                                  // test build only
+namespace TEST {                                                      // self-test module
 void runSelfTest();                                                     // sweep every console command and opcode as self-test
 } // namespace TEST
-#endif
+#endif                                                                // end of the test-build part

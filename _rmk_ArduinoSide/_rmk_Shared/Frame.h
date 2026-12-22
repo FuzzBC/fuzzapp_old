@@ -1,4 +1,4 @@
-#pragma once
+#pragma once                                                          // include this header only once per source file
 /**
  * File: Frame.h
  * Description: Generic frame build/parse, shared by both boards.

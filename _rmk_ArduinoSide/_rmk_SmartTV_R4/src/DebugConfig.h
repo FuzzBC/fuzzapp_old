@@ -1,4 +1,4 @@
-#pragma once
+#pragma once                                                          // include this header only once per source file
 #include <Arduino.h>                                                    // core Arduino types
 /**
  * File: DebugConfig.h
@@ -86,14 +86,14 @@ inline bool AnyOn()           { return NormalMask || VerboseMask; }    // true i
     @param normal New state for the module's normal debug tier.
     @param verbose New state for the module's verbose debug tier.
     @returns void — updates NormalMask/VerboseMask (and EnabledSinceMs on the off->on edge) as a side effect. */
-void Set(Module m, bool normal, bool verbose);
+void Set(Module m, bool normal, bool verbose);                        // switches the two debug levels of one module
 
 /** Clears every module's flags at once - used by T_DebugFlagsWatchdog when
     the 10-minute ceiling is hit or no channel (app/Telnet/Serial) is
     actually connected to see the output anymore. Same "does not send
     TELEM_DEBUG_FLAGS" contract as Set().
     @returns void — zeroes NormalMask and VerboseMask as a side effect. */
-void ClearAll();
+void ClearAll();                                                      // switches every debug flag off
 
 } // namespace DBG
 

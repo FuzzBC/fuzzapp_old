@@ -22,6 +22,7 @@
 #include "Motion.h"                                                  // MOTION::State
 #include "Udpraw.h"                                                  // UDPRAW::State.Status (ambilight guard)
 #include <string.h>                                                  // memcpy
+#include <TimeLib.h>                                                 // hour()/minute()/second()/day()/month()/year() (Debug()'s event log)
 
 namespace TV {                                                       // TV on/off detection + boot/shutdown effect engine namespace
 
@@ -53,8 +54,11 @@ void Status() {                                                      // reads/de
         TV::State.LastDebounceTime = TimeNow;                         // restart the debounce timer
     }
 
-    if ((TV::State.LastDebounceTime + TV_DEBOUNCE_TIME) < TimeNow) { // reading has been stable long enough
-        if ((TV::State.LastReadStatus + TV_READ_STATUS_TIME) < TimeNow) { // throttle how often we actually act on it
+    if (TimeNow - TV::State.LastDebounceTime > TV_DEBOUNCE_TIME) {    // reading has been stable long enough (rollover-safe)
+        if (TimeNow - TV::State.LastReadStatus > TV_READ_STATUS_TIME) { // evaluate once per interval (rollover-safe)
+            if (TV::State.Transitioning && !SCHED::IsTaskNameActive("T_EFFECT_TV_ON") && !SCHED::IsTaskNameActive("T_EFFECT_TV_OFF")) { // the sequence was killed by another animation
+                TV::State.Transitioning = false;                      // a stale flag would block lux updates and MQTT reconnects for good
+            }
             if (TV::State.ReadPin != TV::State.Status) {              // debounced value differs from the committed state
                 DLOG_TV("debounced status change [%s] -> [%s]",
                     TV::State.Status ? "ON" : "OFF", TV::State.ReadPin ? "ON" : "OFF"); // log the transition
@@ -397,8 +401,8 @@ void T_EFFECT_TV_ON_4_5_HalfRun(SCHED::TaskId tID) {                // TV-on eff
         if (ta < halfTv) {                                               // still traveling
             bool tvActive = false;                                       // true while either point is still moving
             int indices[2] = {                                           // this tick's two symmetric ring positions
-                (offset + ta) % tvCount,
-                (offset + halfTv + ta) % tvCount
+                (offset + ta) % tvCount,                              // pixel of the first runner
+                (offset + halfTv + ta) % tvCount                      // pixel of the second runner, half a ring away
             };
             for (int i = 0; i < 2; i++) {                                 // walk both points
                 int p = indices[i];                                      // this point's real index
@@ -451,12 +455,12 @@ void T_EFFECT_TV_ON_6_7_MidToExt(SCHED::TaskId tID) {               // TV-on eff
         int maxIter;                                                    // how many steps the expansion runs
 
         if (EE::Get(EE_TV_ON_EFF) == 6) {                                // effect 6's anchor set
-            anchors[0] = LED::TV(14); anchors[1] = LED::TV(15);
-            anchors[2] = LED::TV(0);  anchors[3] = LED::TV(29);
+            anchors[0] = LED::TV(14); anchors[1] = LED::TV(15);       // inner pair, bottom centre
+            anchors[2] = LED::TV(0);  anchors[3] = LED::TV(29);       // outer pair, ring ends
             maxIter = 5;                                                  // effect 6 expands over 5 steps
         } else {                                                          // effect 7's anchor set
-            anchors[0] = LED::TV(7);  anchors[1] = LED::TV(22);
-            anchors[2] = LED::TV(7);  anchors[3] = LED::TV(22);
+            anchors[0] = LED::TV(7);  anchors[1] = LED::TV(22);       // middle of the left and right side, moving one way
+            anchors[2] = LED::TV(7);  anchors[3] = LED::TV(22);       // same two pixels, moving the other way
             maxIter = 4;                                                  // effect 7 expands over 4 steps
         }
 
@@ -673,14 +677,14 @@ void T_EFFECT_TV_ON_10_LiquidFill(SCHED::TaskId tID) {              // TV-on eff
     SCHED::Scratch &S = SCHED::ScratchFor(tID);                       // this task's private scratch state
     const int inc = LED::getLuxAdaptInc(1 /* was EE_TV_ON_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS ignore this and compute their own dynamic step */); // lux-adapted step increment
 
-    #define FADE_LEDS(idxArr, cnt, busyFlag) \
-        for (int _i = 0; _i < (cnt); _i++) { \
-            int _l = (idxArr)[_i]; \
-            int _br = LED::getLuxBrightness(LED::State.StoredBrightness[_l]); \
-            if (LED::TG_BRIGHTNESS(_l, _br, inc, false)) { \
+    #define FADE_LEDS(idxArr, cnt, busyFlag) /* fades a list of LEDs to their stored brightness */ \
+        for (int _i = 0; _i < (cnt); _i++) { /* every LED of the list */ \
+            int _l = (idxArr)[_i]; /* logical LED number */ \
+            int _br = LED::getLuxBrightness(LED::State.StoredBrightness[_l]); /* target, adjusted to room light */ \
+            if (LED::TG_BRIGHTNESS(_l, _br, inc, false)) { /* one step, true while still moving */ \
                 LED::setPixel(_l, LED::State.StoredColor[_l].r, LED::State.StoredColor[_l].g, \
-                             LED::State.StoredColor[_l].b, LED::State.CurrentBrightness[_l], false); \
-                (busyFlag) = true; \
+                             LED::State.StoredColor[_l].b, LED::State.CurrentBrightness[_l], false); /* draw it at the new brightness */ \
+                (busyFlag) = true; /* the zone is not finished yet */ \
             } \
         }
     // Local macro: fades every LED in idxArr toward its lux-adjusted stored
@@ -729,7 +733,7 @@ void T_EFFECT_TV_ON_10_LiquidFill(SCHED::TaskId tID) {              // TV-on eff
     }
 
     if (S.phase == 5) {                                                // TV bottom row rising
-        const int idx[] = { LED::TV(0), LED::TV(1), LED::TV(2), LED::TV(3), LED::TV(4),
+        const int idx[] = { LED::TV(0), LED::TV(1), LED::TV(2), LED::TV(3), LED::TV(4), // left and right part of the first side
                              LED::TV(25), LED::TV(26), LED::TV(27), LED::TV(28), LED::TV(29) }; // the bottom row's 10 real indices
         bool busy = false;                                              // whether any bottom-row LED is still moving
         FADE_LEDS(idx, 10, busy);                                       // fade the bottom row
@@ -785,7 +789,7 @@ void T_EFFECT_TV_ON_10_LiquidFill(SCHED::TaskId tID) {              // TV-on eff
         return;                                                          // done for this tick
     }
 
-    #undef FADE_LEDS
+    #undef FADE_LEDS                                                  // the helper macro ends here
 }
 
 /**
@@ -865,8 +869,8 @@ void T_EFFECT_H_FadeOn(SCHED::TaskId tID) {                         // HB helper
                 int ref = (i < halfPt) ? LED::UCOM(0) : LED::UCOM(1);   // left half uses UCOM(0), right half UCOM(1)
                 r = LED::State.StoredColor[ref].r; g = LED::State.StoredColor[ref].g; b = LED::State.StoredColor[ref].b; // pull the color from that context LED
             } else {                                                     // single-colour HB
-                r = LED::State.StoredColor[LED_START_I_HB].r;
-                g = LED::State.StoredColor[LED_START_I_HB].g;
+                r = LED::State.StoredColor[LED_START_I_HB].r;         // red of the shared HeartBeat colour
+                g = LED::State.StoredColor[LED_START_I_HB].g;         // green of the shared HeartBeat colour
                 b = LED::State.StoredColor[LED_START_I_HB].b;           // pull the single stored HB color
             }
             LED::setPixel(ledIdx, r, g, b, LED::State.CurrentBrightness[ledIdx], false); // paint this pixel at its current stepped brightness
@@ -984,23 +988,37 @@ void T_EFFECT_H_LinearSweep(SCHED::TaskId tID) {                    // HB helper
 }
 
 /**
- * HB on-transition helper - quad-anchor expansion from 4 evenly spaced
- * strip points, then settle. Used by effect 9 (QuadPointHB). The
- * expansion head advances by exactly one offset every tick, unconditional
- * on convergence, while still repainting every offset it has already
- * passed each tick (mirrors Motion.cpp's Cascade effect) so every pixel
- * gets several ticks of gradual fade-in as the front sweeps past it. An
- * earlier version advanced the head by 4 offsets per settled step for
- * speed - correctly faster, but visibly jumpy (4 pixels' worth of front
- * popping in together each visible step, confirmed - "skip to hard").
- * This gets both: a smooth constant-speed sweep AND roughly the same
- * total duration, since the head no longer waits for full convergence
- * before moving on - only the final catch-up (once the head reaches
- * reach) still waits for every touched pixel to actually finish. reach is
- * (segment>>1)+1, not segment>>1 - the plain half left HB's last physical
- * pixel (index 177, wire telemetry index 61) permanently unlit, since
- * 178 isn't divisible by 4 and 4 anchors x segment(44) only covered
- * indices 0-176.
+ * HB on-transition helper - quad-anchor expansion from 4 strip points,
+ * then settle. Used by effect 9 (QuadPointHB). The 4 anchors are placed
+ * 2-per-arm, each centered on half its OWN arm's length
+ * (LED_HB_LEFT_NUM/LED_HB_RIGHT_NUM) - HB's real physical center, not a
+ * naive quarter of the raw 178-length virtual index - the same
+ * convention every other center-aware HB effect already follows (dual-
+ * colour split, FromMiddle, CenterBloom, the mirror sweeps). Before this,
+ * QuadPoint was the one HB effect still quartering the strip as if it
+ * were symmetric, placing its anchors at 22/66/110/154 regardless of the
+ * true 81/97 split.
+ *
+ * The expansion head advances by exactly one offset every tick,
+ * unconditional on convergence, while still repainting every offset it
+ * has already passed each tick (mirrors Motion.cpp's Cascade effect) so
+ * every pixel gets several ticks of gradual fade-in as the front sweeps
+ * past it. An earlier version advanced the head by 4 offsets per settled
+ * step for speed - correctly faster, but visibly jumpy (4 pixels' worth
+ * of front popping in together each visible step, confirmed - "skip to
+ * hard"). This gets both: a smooth constant-speed sweep AND roughly the
+ * same total duration, since the head no longer waits for full
+ * convergence before moving on - only the final catch-up (once the head
+ * reaches reach) still waits for every touched pixel to actually finish.
+ * Each arm gets its own reach (reachL/reachR, since segL/segR now
+ * differ) - reach = (seg>>1)+1, not seg>>1, for the same integer-
+ * truncation reason as before: the plain half would strand each arm's
+ * own last pixel (a left-arm anchor never quite reaching index 80, a
+ * right-arm anchor never quite reaching index 177). The shared head
+ * still runs to max(reachL, reachR); once a given tick's offset exceeds
+ * one arm's own reach, that arm's two anchors are simply excluded from
+ * that tick (masked to -1, caught by the existing bounds check) while
+ * the other arm keeps going until it too is done.
  *
  * @param tID Unused - present for call-site symmetry with the other HB helpers.
  * @returns void — updates HB::State.Phase as a side effect.
@@ -1009,19 +1027,19 @@ void T_EFFECT_H_QuadPoint(SCHED::TaskId tID) {                      // HB helper
     (void)tID;                                                         // unused parameter, silence the warning
     const uint8_t inc     = LED::getLuxAdaptInc(1 /* was EE_TV_ON_BR_CL_INC - now dead, TG_COLOR/TG_BRIGHTNESS ignore this and compute their own dynamic step */); // lux-adapted step increment
     const int     hbTotal = LED_HB_NUM;                                 // total virtual HB pixel count
-    const int     segment = hbTotal >> 2;                               // HB strip divided into 4 equal segments
-    // segment>>1 alone left the very last pixel (177) permanently unlit -
-    // 178 isn't divisible by 4, so 4 anchors x segment(44) only covers
-    // indices 0-176; +1 here widens each anchor's reach just enough that
-    // the last anchor's far edge reaches index 177 too. Confirmed live:
-    // TELEM_COLOR_SYNC's wire-61 (HB's real last pixel) sat at (0,0,0)
-    // after this effect ran, with reach=segment>>1.
-    const int     reach   = (segment >> 1) + 1;                         // how far each anchor needs to expand
+    const int     hbHalfL = LED_HB_LEFT_NUM;                            // HB's real physical center - left arm length (81)
+    const int     hbHalfR = LED_HB_RIGHT_NUM;                           // HB's real physical center - right arm length (97)
 
-    const int p1 = (segment * 0) + (segment >> 1);                     // first anchor's center point
-    const int p2 = (segment * 1) + (segment >> 1);                     // second anchor's center point
-    const int p3 = (segment * 2) + (segment >> 1);                     // third anchor's center point
-    const int p4 = (segment * 3) + (segment >> 1);                     // fourth anchor's center point
+    const int     segL    = hbHalfL >> 1;                               // left arm split into 2 halves (40)
+    const int     segR    = hbHalfR >> 1;                               // right arm split into 2 halves (48)
+    const int     reachL  = (segL >> 1) + 1;                            // left-arm anchors' reach (see doc comment)
+    const int     reachR  = (segR >> 1) + 1;                            // right-arm anchors' reach
+    const int     reach   = reachL > reachR ? reachL : reachR;          // shared head runs until the slower (larger) arm finishes
+
+    const int p1 = (segL * 0) + (segL >> 1);                           // left arm, first-half anchor
+    const int p2 = (segL * 1) + (segL >> 1);                           // left arm, second-half anchor
+    const int p3 = hbHalfL + (segR * 0) + (segR >> 1);                 // right arm, first-half anchor
+    const int p4 = hbHalfL + (segR * 1) + (segR >> 1);                 // right arm, second-half anchor
 
     if (HB::State.Phase == 1) {                                        // expansion phase (constant-speed head, smooth per-pixel fade-in)
         const int target = LED::getLuxBrightness(LED::State.StoredBrightness[LED_START_I_HB]); // HB's lux-adjusted target brightness
@@ -1029,8 +1047,13 @@ void T_EFFECT_H_QuadPoint(SCHED::TaskId tID) {                      // HB helper
         bool active = false;                                            // true while any of the expanding pixels is still moving
 
         for (int i = 0; i <= headIdx && i <= reach; i++) {               // walk every offset the head has already passed
-            int pts[] = {                                                // this offset's 8 expanding pixel positions
-                p1 - i, p1 + i, p2 - i, p2 + i, p3 - i, p3 + i, p4 - i, p4 + i
+            bool inL = (i <= reachL);                                   // left-arm anchors still within their own reach this offset
+            bool inR = (i <= reachR);                                   // right-arm anchors still within their own reach this offset
+            int pts[] = {                                                // this offset's 8 expanding pixel positions (-1 = excluded, caught below)
+                inL ? p1 - i : -1, inL ? p1 + i : -1,                 // two pixels around the first point
+                inL ? p2 - i : -1, inL ? p2 + i : -1,                 // two pixels around the second point
+                inR ? p3 - i : -1, inR ? p3 + i : -1,                 // two pixels around the third point
+                inR ? p4 - i : -1, inR ? p4 + i : -1                  // two pixels around the fourth point
             };
             for (int j = 0; j < 8; j++) {                                 // walk each of the 8 positions
                 int p = pts[j];                                          // this position's virtual index
@@ -1181,9 +1204,9 @@ void T_EFFECT_TV_OFF_1_DelayWTvOff(SCHED::TaskId tID) {             // TV-off ef
             bool moving = false;                                        // whether this tick's LED (or its HB block) moved
             const int l = LED::State.PixelOrder[S.paramA];              // next LED index, in shuffled order
 
-            int lZone = (l < LED_TV_NUM) ? 1 :
-                        (l < LED_TV_NUM + LED_COM_NUM) ? 2 :
-                        (l < LED_TV_NUM + LED_COM_NUM + LED_UCOM_NUM) ? 3 :
+            int lZone = (l < LED_TV_NUM) ? 1 :                        // zone of this LED: 1 = TV
+                        (l < LED_TV_NUM + LED_COM_NUM) ? 2 :          // 2 = COM
+                        (l < LED_TV_NUM + LED_COM_NUM + LED_UCOM_NUM) ? 3 : // 3 = UCOM, 4 = BED, 5 = LAMP
                         (l < LED_TV_NUM + LED_COM_NUM + LED_UCOM_NUM + LED_BED_NUM) ? 4 : 5; // which zone this LED belongs to
 
             if (lZone == phase) {                                        // this LED belongs to the zone currently fading
@@ -1301,20 +1324,20 @@ void T_EFFECT_TV_OFF_3_SlowTvSequential(SCHED::TaskId tID) {        // TV-off ef
         int mI = 0;                                                      // this zone's LED count
 
         switch (phase) {                                                 // resolve this zone's LED count
-            case 1: mI = LED_TV_NUM;   break;
-            case 2: mI = LED_COM_NUM;  break;
-            case 3: mI = LED_UCOM_NUM; break;
-            case 4: mI = LED_BED_NUM;  break;
-            case 5: mI = LED_LAMP_NUM; break;
+            case 1: mI = LED_TV_NUM;   break;                         // TV zone
+            case 2: mI = LED_COM_NUM;  break;                         // COM zone
+            case 3: mI = LED_UCOM_NUM; break;                         // UCOM zone
+            case 4: mI = LED_BED_NUM;  break;                         // BED zone
+            case 5: mI = LED_LAMP_NUM; break;                         // LAMP zone
         }
 
         for (int i = 0; i < mI; i++) {                                   // walk every LED in this zone
             int l;                                                       // this LED's real index
-            if      (phase == 1) l = LED::TV(i);
-            else if (phase == 2) l = LED::COM(i);
-            else if (phase == 3) l = LED::UCOM(i);
-            else if (phase == 4) l = LED::BED(i);
-            else                l = LED::LAMP(i);
+            if      (phase == 1) l = LED::TV(i);                      // pixel in the TV zone
+            else if (phase == 2) l = LED::COM(i);                     // pixel in the COM zone
+            else if (phase == 3) l = LED::UCOM(i);                    // pixel in the UCOM zone
+            else if (phase == 4) l = LED::BED(i);                     // pixel in the BED zone
+            else                l = LED::LAMP(i);                     // pixel in the LAMP zone
 
             if (LED::TG_BRIGHTNESS_ToCurrentColor(l, 0, brInc, false)) { // step brightness down to black
                 moving = true;                                           // still fading
@@ -1375,14 +1398,14 @@ void T_EFFECT_TV_OFF_4_5_Countdown(SCHED::TaskId tID) {             // TV-off ef
 
     if (S.phase == 1) {                                                // setup phase (fires once)
         S.paramA = LED::TV(LED_TV_NUM - 1);                            // start at the last TV-ring pixel
-        TV::State.CountdownTimer = TimeNow + S_TO_MS(EE::Get(EE_TV_OFF_TIME)); // arm the countdown for this pixel
+        TV::State.CountdownTimer = TimeNow + S_TO_MS(EE::Get(EE_TV_OFF_TIME)); // when the next pixel goes out
         SCHED::SetInterval(tID, SCHED::Unit::MS, LED::getLuxAdaptDelay(SMOOTH_CHANGE_TICK_MS)); // schedule the flicker phase
         S.phase = 2;                                                    // move on to the flicker/countdown phase
         return;                                                          // done for this tick
     }
 
     if (S.phase == 2) {                                                // flicker + countdown phase
-        randomSeed(analogRead(A0));                                     // reseed the RNG from a floating analog pin, for flicker variety
+
 
         const float hbRatio = (float)maxHbLeds / LED_TV_NUM;            // proportional HB pixels per TV LED
         int tvIdxInZone = S.paramA - LED::TV(0);                        // current TV LED's zone-relative index
@@ -1398,21 +1421,21 @@ void T_EFFECT_TV_OFF_4_5_Countdown(SCHED::TaskId tID) {             // TV-off ef
             LED::setPixel(S.paramA, LED::State.StoredColor[S.paramA].r, LED::State.StoredColor[S.paramA].g, LED::State.StoredColor[S.paramA].b, rndBr, true); // flicker the TV pixel
 
             for (int i = hbStart; i < hbEnd; i++) {                       // walk this pixel's HB block
-                int hIdx = LED::HB(i);                                    // resolve to a real pixel index
-                LED::setPixel(hIdx, LED::State.StoredColor[hIdx].r, LED::State.StoredColor[hIdx].g, LED::State.StoredColor[hIdx].b, rndBr, true); // flicker this HB pixel too
+                int hIdx = LED::HB(i);                                // physical HB pixel
+                const CRGB c = LED::State.CurrentColor[hIdx];         // its live colour - StoredColor[] only has 61 entries and must never be indexed by an HB pixel
+                LED::setPixel(hIdx, c.r, c.g, c.b, rndBr, true);      // flicker in step with the TV pixel
             }
         }
 
         SCHED::SetInterval(tID, SCHED::Unit::MS, (uint32_t)random(30, 50)); // fast, jittered flicker cadence
 
-        if (TV::State.CountdownTimer < TimeNow) {                       // this pixel's countdown has expired
-            TV::State.CountdownTimer = TimeNow + S_TO_MS(EE::Get(EE_TV_OFF_TIME)); // re-arm the countdown for the next pixel
+        if ((int32_t)(TimeNow - TV::State.CountdownTimer) > 0) {      // this pixel's time is up (rollover-safe)
+            TV::State.CountdownTimer = TimeNow + S_TO_MS(EE::Get(EE_TV_OFF_TIME)); // when the next pixel goes out
 
             LED::setPixel(S.paramA, LED::State.StoredColor[S.paramA].r, LED::State.StoredColor[S.paramA].g, LED::State.StoredColor[S.paramA].b, 0, true); // extinguish this TV pixel
 
             for (int i = hbStart; i < hbEnd; i++) {                       // walk this pixel's HB block
-                int hIdx = LED::HB(i);                                    // resolve to a real pixel index
-                LED::setPixel(hIdx, LED::State.StoredColor[hIdx].r, LED::State.StoredColor[hIdx].g, LED::State.StoredColor[hIdx].b, 0, true); // extinguish this HB pixel too
+                LED::setPixel(LED::HB(i), 0, 0, 0, 0, true);          // its time is up, switch it off
             }
 
             APP::updDeltaColors();                                      // push the updated colors to the app
@@ -1482,8 +1505,8 @@ void T_EFFECT_TV_OFF_6_RandomHalf(SCHED::TaskId tID) {              // TV-off ef
             bool moving = false;                                         // true while any pixel in this step is still fading
 
             int targets[2] = {                                           // this tick's two symmetric wipe targets
-                (offset - ta + tvCount) % tvCount,
-                (offset + halfTv - ta + tvCount) % tvCount
+                (offset - ta + tvCount) % tvCount,                    // pixel of the first runner, moving backwards
+                (offset + halfTv - ta + tvCount) % tvCount            // pixel of the second runner, half a ring away
             };
 
             for (int i = 0; i < 2; i++) {                                 // walk both wipe targets
@@ -1552,7 +1575,16 @@ void T_EFFECT_TV_OFF_6_RandomHalf(SCHED::TaskId tID) {              // TV-off ef
  * TV-off effect 7: room zones fade to 0 together, then HB quad-anchors
  * retract ring-by-ring (each ring holding EE_TV_OFF_TIME before the next),
  * then the TV strip converges extremes-to-centre with the same per-pair
- * hold. Reverse mirror of T_EFFECT_TV_ON_9_QuadPointHB.
+ * hold. Reverse mirror of T_EFFECT_TV_ON_9_QuadPointHB - anchors and
+ * reach are computed identically (2-per-arm, each centered on half its
+ * own arm's length via LED_HB_LEFT_NUM/RIGHT_NUM, each arm with its own
+ * reach since the arms differ) so a TV-on bloom-in and TV-off retract
+ * always meet at the same 4 points. This side previously still quartered
+ * the raw 178-length index as if HB were symmetric (22/66/110/154, one
+ * shared reach with no +1 correction) - not only did that disagree with
+ * the just-fixed ON effect's anchors, its uncorrected reach also never
+ * reached HB's real last pixel (index 177), leaving it stuck lit once
+ * this effect finished.
  *
  * @param tID This effect's scheduler task id.
  * @returns void — paints one frame and reschedules as a side effect.
@@ -1568,13 +1600,19 @@ void T_EFFECT_TV_OFF_7_QuadPointHB(SCHED::TaskId tID) {             // TV-off ef
     const int tvMid   = tvCount >> 1;                                  // midpoint of the TV ring
 
     const int hbTotal = LED_HB_NUM;                                    // total virtual HB pixel count
+    const int hbHalfL = LED_HB_LEFT_NUM;                                // HB's real physical center - left arm length (81)
+    const int hbHalfR = LED_HB_RIGHT_NUM;                               // HB's real physical center - right arm length (97)
 
-    const int segment    = hbTotal >> 2;                                // HB strip divided into 4 equal segments
-    const int p1         = (segment * 0) + (segment >> 1);             // first anchor's center point
-    const int p2         = (segment * 1) + (segment >> 1);             // second anchor's center point
-    const int p3         = (segment * 2) + (segment >> 1);             // third anchor's center point
-    const int p4         = (segment * 3) + (segment >> 1);             // fourth anchor's center point
-    const int hbMaxReach = segment >> 1;                                // how far each anchor originally expanded
+    const int segL    = hbHalfL >> 1;                                   // left arm split into 2 halves (40)
+    const int segR    = hbHalfR >> 1;                                   // right arm split into 2 halves (48)
+    const int reachL  = (segL >> 1) + 1;                                // left-arm anchors' reach (matches T_EFFECT_H_QuadPoint)
+    const int reachR  = (segR >> 1) + 1;                                // right-arm anchors' reach
+    const int hbMaxReach = reachL > reachR ? reachL : reachR;           // shared ring range runs until the slower (larger) arm finishes
+
+    const int p1 = (segL * 0) + (segL >> 1);                           // left arm, first-half anchor
+    const int p2 = (segL * 1) + (segL >> 1);                           // left arm, second-half anchor
+    const int p3 = hbHalfL + (segR * 0) + (segR >> 1);                 // right arm, first-half anchor
+    const int p4 = hbHalfL + (segR * 1) + (segR >> 1);                 // right arm, second-half anchor
 
     if (phase == 1) {                                                  // room-zones (everything past the TV ring) fade phase
         bool moving = false;                                            // true while any room-zone LED is still fading
@@ -1602,11 +1640,13 @@ void T_EFFECT_TV_OFF_7_QuadPointHB(SCHED::TaskId tID) {             // TV-off ef
             int liveRadius = hbMaxReach - ring;                          // this ring's radius, shrinking toward the anchors
             bool moving    = false;                                      // true while any of the 8 retracting pixels is still fading
 
-            int pts[] = {                                                 // the 8 currently-retracting pixel positions
-                p1 - liveRadius, p1 + liveRadius,
-                p2 - liveRadius, p2 + liveRadius,
-                p3 - liveRadius, p3 + liveRadius,
-                p4 - liveRadius, p4 + liveRadius
+            bool inL = (liveRadius <= reachL);                           // left-arm anchors only ever bloomed out to reachL
+            bool inR = (liveRadius <= reachR);                           // right-arm anchors only ever bloomed out to reachR
+            int pts[] = {                                                 // the 8 currently-retracting pixel positions (-1 = never part of this arm's bloom, caught below)
+                inL ? p1 - liveRadius : -1, inL ? p1 + liveRadius : -1, // two pixels around the first point
+                inL ? p2 - liveRadius : -1, inL ? p2 + liveRadius : -1, // two pixels around the second point
+                inR ? p3 - liveRadius : -1, inR ? p3 + liveRadius : -1, // two pixels around the third point
+                inR ? p4 - liveRadius : -1, inR ? p4 + liveRadius : -1 // two pixels around the fourth point
             };
 
             for (int i = 0; i < 8; i++) {                                  // walk each of the 8 retracting positions
@@ -1678,7 +1718,7 @@ void LogPush(bool event, int pinBefore, int pinAtTrigger) {         // pushes a 
     }
     TV::State.LOG[0].epoch             = RTC_TimeClient.getEpochTime(); // stamp the new entry with the current epoch
     TV::State.LOG[0].Event              = event;                        // record ON/OFF
-    TV::State.LOG[0].PinValueBefore    = pinBefore;                     // record the pre-transition pin value
+    TV::State.LOG[0].PinValueBefore    = (uint16_t)pinBefore & 0x7FFF; // reading before the change (15-bit field)
     TV::State.LOG[0].PinValueAtTrigger = pinAtTrigger;                  // record the trigger-moment pin value
 }
 
@@ -1811,39 +1851,79 @@ void On() {                                                          // handles 
 }
 
 const EffectHandler TV_ON_HANDLERS[] = {                             // TV-on sub-effect index -> handler function lookup table
-    T_EFFECT_TV_ON_Default,
-    T_EFFECT_TV_ON_1_RandomStatic,
-    T_EFFECT_TV_ON_2_MidToOutSep,
-    T_EFFECT_TV_ON_3_MidToOutAll,
-    T_EFFECT_TV_ON_4_5_HalfRun,
-    T_EFFECT_TV_ON_4_5_HalfRun,
-    T_EFFECT_TV_ON_6_7_MidToExt,
-    T_EFFECT_TV_ON_6_7_MidToExt,
-    T_EFFECT_TV_ON_8_ComEffect,
-    T_EFFECT_TV_ON_9_QuadPointHB,
-    T_EFFECT_TV_ON_10_LiquidFill,
-    T_EFFECT_TV_ON_11_PixelBoot
+    T_EFFECT_TV_ON_Default,                                           // 0: plain fade
+    T_EFFECT_TV_ON_1_RandomStatic,                                    // 1: random order
+    T_EFFECT_TV_ON_2_MidToOutSep,                                     // 2: centre outwards, zone by zone
+    T_EFFECT_TV_ON_3_MidToOutAll,                                     // 3: centre outwards, all zones
+    T_EFFECT_TV_ON_4_5_HalfRun,                                       // 4: two runners from the start of the ring
+    T_EFFECT_TV_ON_4_5_HalfRun,                                       // 5: two runners from a random place
+    T_EFFECT_TV_ON_6_7_MidToExt,                                      // 6: from top and bottom centre
+    T_EFFECT_TV_ON_6_7_MidToExt,                                      // 7: from the middle of both sides
+    T_EFFECT_TV_ON_8_ComEffect,                                       // 8: sweep in the COM zone
+    T_EFFECT_TV_ON_9_QuadPointHB,                                     // 9: from the centre, waits for the HeartBeat strip
+    T_EFFECT_TV_ON_10_LiquidFill,                                     // 10: fills up like a liquid
+    T_EFFECT_TV_ON_11_PixelBoot                                       // 11: random pixels switch on
 };
 const int TV_ON_HANDLERS_COUNT = sizeof(TV_ON_HANDLERS) / sizeof(TV_ON_HANDLERS[0]); // number of entries in the TV-on handler table
 
 const EffectHandler HB_ON_HANDLERS[] = {                             // TV-on HB helper index -> handler function lookup table
-    T_EFFECT_H_FadeOn,
-    T_EFFECT_H_CenterBloom,
-    T_EFFECT_H_LinearSweep,
-    T_EFFECT_H_QuadPoint
+    T_EFFECT_H_FadeOn,                                                // 0: plain fade
+    T_EFFECT_H_CenterBloom,                                           // 1: centre outwards
+    T_EFFECT_H_LinearSweep,                                           // 2: left to right
+    T_EFFECT_H_QuadPoint                                              // 3: from four points
 };
 const int HB_ON_HANDLERS_COUNT = sizeof(HB_ON_HANDLERS) / sizeof(HB_ON_HANDLERS[0]); // number of entries in the HB helper table
 
 const EffectHandler TV_OFF_HANDLERS[] = {                            // TV-off sub-effect index -> handler function lookup table
-    T_EFFECT_TV_OFF_Default,
-    T_EFFECT_TV_OFF_1_DelayWTvOff,
-    T_EFFECT_TV_OFF_2_DelayAll,
-    T_EFFECT_TV_OFF_3_SlowTvSequential,
-    T_EFFECT_TV_OFF_4_5_Countdown,
-    T_EFFECT_TV_OFF_4_5_Countdown,
-    T_EFFECT_TV_OFF_6_RandomHalf,
-    T_EFFECT_TV_OFF_7_QuadPointHB
+    T_EFFECT_TV_OFF_Default,                                          // 0: plain fade
+    T_EFFECT_TV_OFF_1_DelayWTvOff,                                    // 1: TV ring first, then random
+    T_EFFECT_TV_OFF_2_DelayAll,                                       // 2: random order
+    T_EFFECT_TV_OFF_3_SlowTvSequential,                               // 3: zone by zone
+    T_EFFECT_TV_OFF_4_5_Countdown,                                    // 4: countdown along the TV ring
+    T_EFFECT_TV_OFF_4_5_Countdown,                                    // 5: same countdown, flickering
+    T_EFFECT_TV_OFF_6_RandomHalf,                                     // 6: two runners backwards
+    T_EFFECT_TV_OFF_7_QuadPointHB                                     // 7: closes in on four points
 };
 const int TV_OFF_HANDLERS_COUNT = sizeof(TV_OFF_HANDLERS) / sizeof(TV_OFF_HANDLERS[0]); // number of entries in the TV-off handler table
+
+/**
+ * DIAG_HEALTH CAT_TV - logs this module's full state: wiring/config,
+ * EE-backed settings, live detection state, and the on/off event log
+ * ring buffer.
+ *
+ * @returns void — logs the TV diagnostics as a side effect.
+ */
+void Debug() {                                                        // prints this module's settings and live state
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_TV, "TV", __func__, "==== TV  config ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_TV, "TV", __func__, "Pin [%d] ADC divider [%d]", TV_PIN, TV_ADC_DIVIDER); // report pin, ADC divider
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_TV, "TV", __func__, "Debounce [%d] ms read every [%d] ms", TV_DEBOUNCE_TIME, TV_READ_STATUS_TIME); // report debounce, read every
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_TV, "TV", __func__, "Log slots [%d]", TV_LOG_INDEX_MAX); // report log slots
+
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_TV, "TV", __func__, "==== TV  settings ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_TV, "TV", __func__, "On effect [%d] off effect [%d] off delay [%d] s", // report on effect, off effect, off delay
+        EE::Get(EE_TV_ON_EFF), EE::Get(EE_TV_OFF_EFF), EE::Get(EE_OTHER_TO_OFF_TIME));
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_TV, "TV", __func__, "Brightness TV:%d COM:%d UCOM:%d BED:%d LAMP:%d", // report brightness TV, COM, UCOM, BED, LAMP
+        EE::Get(EE_TV_BR_TV), EE::Get(EE_TV_BR_COM), EE::Get(EE_TV_BR_UCOM), EE::Get(EE_TV_BR_BED), EE::Get(EE_TV_BR_LAMP));
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_TV, "TV", __func__, "TV-on HB effect [%d] random colour start [%d]", // report TV-on HB effect, random colour start
+        EE::Get(EE_TV_ON_HB_EFF), EE::Get(EE_TV_RANDOM_COLOR_START));
+
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_TV, "TV", __func__, "==== TV  state ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_TV, "TV", __func__, "Status [%s] last status [%s] transitioning [%s]", // report status, last status, transitioning
+        TV::State.Status ? "ON" : "OFF", TV::State.LastStatus ? "ON" : "OFF", TV::State.Transitioning ? "yes" : "no");
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_TV, "TV", __func__, "Pin value [%d] previous [%d]", TV::State.PinValue, TV::State.PrevPinValue); // report pin value, previous
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_TV, "TV", __func__, "Last read [%lu] ms ago last debounce [%lu] ms ago", // report last read, last debounce
+        TimeNow - TV::State.LastReadStatus, TimeNow - TV::State.LastDebounceTime);
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_TV, "TV", __func__, "Countdown timer [%lu] ms remaining", (TV::State.CountdownTimer > TimeNow) ? (TV::State.CountdownTimer - TimeNow) : 0); // report countdown timer, remaining
+
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_TV, "TV", __func__, "==== TV  event log ===="); // section header
+    for (int i = 0; i < TV_LOG_INDEX_MAX; i++) {                      // every log entry
+        if (TV::State.LOG[i].epoch == 0) continue;                    // never used, skip
+        const uint32_t ep = TV::State.LOG[i].epoch;                   // its timestamp
+        APP::termMsgLog(APP_LOG_INF, APP_SRC_TV, "TV", __func__, "[%s%d:%s%d:%s%d] [%s%d-%s%d-%d] -> %s pin [%d]->[%d]", // report one change: when, direction, pin readings
+            TIMEVAL(hour(ep)), TIMEVAL(minute(ep)), TIMEVAL(second(ep)),
+            TIMEVAL(day(ep)), TIMEVAL(month(ep)), year(ep),
+            TV::State.LOG[i].Event ? "ON" : "OFF", TV::State.LOG[i].PinValueBefore, TV::State.LOG[i].PinValueAtTrigger);
+    }
+}
 
 } // namespace TV

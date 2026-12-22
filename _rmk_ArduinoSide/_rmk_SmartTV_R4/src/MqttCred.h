@@ -1,4 +1,4 @@
-#pragma once
+#pragma once                                                          // include this header only once per source file
 /**
  * File: MqttCred.h
  * Description: EEPROM-backed, app-provisioned MQTT broker credentials.
@@ -22,5 +22,7 @@ namespace MQTTCRED {                                                    // MQTT 
 
 void Load();                                                            // loads the saved broker credentials from EEPROM at boot
 Proto::AckResult SetCredentials(const char* user, const char* pass);   // verifies a candidate pair against the broker, then saves it on success
+
+void Debug();                                                           // DIAG_HEALTH CAT_MQTTCRED - logs this module's full state, see Diag.cpp
 
 } // namespace MQTTCRED

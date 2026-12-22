@@ -1,4 +1,4 @@
-#pragma once
+#pragma once                                                          // include this header only once per source file
 /**
  * File: Udpraw.h
  * Description: Ambilight UDP stream receiver (Link B side, port 5568):
@@ -19,5 +19,7 @@ void T_UDPRAW_SET_COLOR(SCHED::TaskId taskId);                         // smooth
 void End(bool handover = true);                                        // stops the stream, optionally handing zones back to their prior source
 void Init();                                                            // one-time socket/state initialisation, called from Setup()
 void UdpSet();                                                          // applies the currently-decoded packet to the LED buffer
+
+void Debug();                                                           // DIAG_HEALTH CAT_UDPRAW - logs this module's full state, see Diag.cpp
 
 } // namespace UDPRAW

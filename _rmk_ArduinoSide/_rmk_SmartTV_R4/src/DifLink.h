@@ -1,4 +1,4 @@
-#pragma once
+#pragma once                                                          // include this header only once per source file
 /**
  * File: DifLink.h
  * Description: Link A binary protocol client (port 8439, talks to the
@@ -36,6 +36,7 @@ void PushLiveIfActive(const DIF_Colorx *colorOverride = NULL);         // re-pus
 
 void TurnOn(uint8_t mode, uint8_t effect, const DIF_Colorx *colorOverride = NULL); // sends an explicit turn-on command
 void Shutdown();                                                        // sends an explicit shutdown command
+void ForceShutdown();                                                   // sends the shutdown-and-lock command (app's "force shutdown" option)
 void Parfum(uint16_t minutes, uint8_t mode);                           // sends a timed parfum-release command
 void ParfumCancel();                                                    // cancels an in-progress parfum release
 void ManualRefill();                                                    // sends a manual refill-cycle command
@@ -53,5 +54,7 @@ void FlushPending(Proto::AckResult result);                             // resol
 const char* getEffectName(uint8_t effect);                              // human-readable name for a diffuser effect id
 const char* getModeName(uint8_t mode);                                  // human-readable name for an EE_DIF_MODE_* value
 const char* getStripStatusName(uint8_t status);                         // human-readable name for a diffuser strip status value
+
+void Debug();                                                           // DIAG_HEALTH CAT_DIF - logs this module's full state, see Diag.cpp
 
 } // namespace DIF

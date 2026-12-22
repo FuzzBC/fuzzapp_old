@@ -23,6 +23,27 @@
 //                IN  BUZZER  A0    1 beep = mode confirmed        >1 beep = shutdown
 //              LED: WiFi OK -> solid OFF (active-LOW), WiFi lost -> blink (500 ms)
 //              STRIP: WS2812 x10 on STRIP_PIN
+//
+// What this sketch does:
+//              Turns a stock aroma diffuser into a network device without opening its
+//              electronics to anything but two wires. The board "presses" the diffuser's own
+//              MODE button and listens to its buzzer to learn whether the press worked, so
+//              it always knows which mode (off, M1-M4) the diffuser is in. On top of that it
+//              drives a 10-pixel light strip, runs a timed parfum window, detects an empty
+//              tank from an early shutdown, and counts running time between refills.
+//
+// Pins:        D6 MODE button (open = released, LOW = pressed)    A0 buzzer sense
+//              D5 WS2812 data                                     LED_BUILTIN status LED
+// Network:     UDP 8439 binary commands and status (_rmk_Shared/01_PROTOCOL.md),
+//              TCP 23 Telnet console, ArduinoOTA for updates over WiFi
+// Storage:     refill history and running time in EEPROM, checked by version + CRC16
+//
+// How it runs: loop() calls one short tick function per module. Each tick compares its own
+//              timestamp and returns at once when it is not due, so nothing waits. Only
+//              setup() may block (WiFi, up to 30 s). A mode change is a small state machine:
+//              press, wait for the beep (3 s at most), then press again until the target
+//              mode is reached. Time checks subtract timestamps, so they stay correct when
+//              millis() starts again from 0 after about 49.7 days.
 // Author: FuzzBC
 // Date: 2026-08-27
 
@@ -48,7 +69,7 @@
  *
  * @returns void.
  */
-void setup() {
+void setup() {                                                        // runs once after power-on or reset
     Serial.begin(115200);                                              // start the debug/console UART at 115200 baud
     delay(100);                                                        // let the UART line settle before the first print
     LOG::logMsg("BOOT", "fuZz D1 Mini (rmk) starting...");            // announce boot start to Serial/Telnet log sinks
@@ -94,7 +115,7 @@ void setup() {
  *
  * @returns void.
  */
-void loop() {
+void loop() {                                                         // runs forever; nothing in here may wait for long
     unsigned long now = millis();                                     // current time, read once per iteration for consistency
 
     ArduinoOTA.handle();                                              // service any pending OTA update request
@@ -109,6 +130,7 @@ void loop() {
     WIFI::tickWifiConnecting();                                       // poll non-blocking WiFi connect progress, finish when connected
     WIFI::tickWifiSequence();                                         // step the MODE button through post-connect calibration presses
     MODE::tickModeTimeout();                                          // detect a pending mode-press buzzer-confirm timeout
+    MODE::tickWaitingOn();                                            // start a turn-on that waited for a shutdown to finish
     PARFUM::tickParfum();                                             // check the parfum timer for expiry, trigger natural stop
     TELNET::tickTelnet();                                             // accept a Telnet client and read/dispatch incoming lines
 
@@ -118,5 +140,5 @@ void loop() {
     STRIP::tickStripParfumBreathe();                                 // drive the parfum breathing fill/drain animation
     STRIP::tickStripFade();                                          // fade current LED colours toward their targets
 
-    if (Serial.available()) TELNET::handleCmd(Serial.readStringUntil('\n')); // parse/dispatch a console command line typed over Serial
+    TELNET::tickSerial();                                             // collect Serial console characters without blocking, dispatch each full line
 }

@@ -1,4 +1,4 @@
-#pragma once
+#pragma once                                                          // include this header only once per source file
 /**
  * File: Profile.h
  * Description: Opt-in per-phase loop() execution-time recorder, for
@@ -58,7 +58,7 @@ extern const char* const REASON_APP_MSG;                                // arm r
     a window (for this or any other reason) is already in progress.
     @param reason One of the REASON_* strings identifying the trigger.
     @returns void — arms the profiling window as a side effect. */
-void Arm(const char *reason);
+void Arm(const char *reason);                                         // starts a measuring window
 
 /** Adds one phase-timing sample. No-op while nothing is armed - the
     micros() calls bracketing each phase in the .ino still happen either
@@ -67,13 +67,13 @@ void Arm(const char *reason);
     @param p Which loop() phase this sample belongs to.
     @param deltaUs Elapsed microseconds for this phase this iteration.
     @returns void — accumulates the sample into the active recording window as a side effect. */
-void Record(Phase p, uint32_t deltaUs);
+void Record(Phase p, uint32_t deltaUs);                               // adds one measurement
 
 /** Call exactly once per .ino loop() iteration, after every phase has
     reported via Record(). No-op while nothing is armed. Auto-reports (one
     line per phase) and disarms once PROFILE_WINDOW_MS has elapsed since
     Arm().
     @returns void — reports and disarms the window once its duration has elapsed, as a side effect. */
-void Tick();
+void Tick();                                                          // ends the window and prints the result
 
 } // namespace PROFILE

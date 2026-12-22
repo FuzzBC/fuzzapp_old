@@ -1,4 +1,4 @@
-#pragma once
+#pragma once                                                          // include this header only once per source file
 /**
  * File: Eeprom.h
  * Description: Settings table read/write, delta-tracked chunked
@@ -41,5 +41,7 @@ void MarkUdpChanged();                                                  // flags
 void ClearAllChanges();                                                 // clears every dirty flag without writing
 
 bool w(int index, int value);                                           // low-level raw EEPROM byte write helper
+
+void Debug();                                                           // DIAG_HEALTH CAT_EE - logs this module's full state, see Diag.cpp
 
 } // namespace EE

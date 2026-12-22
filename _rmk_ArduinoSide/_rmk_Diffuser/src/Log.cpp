@@ -14,7 +14,7 @@
 #include <ctype.h>                                                      // tolower() for case-insensitive keyword matching
 #include <string.h>                                                    // strlen()/strstr() for text formatting/matching
 
-namespace LOG {
+namespace LOG {                                                       // log output module
 
 /**
  * Writes a string followed by a newline to both debug sinks.
@@ -22,14 +22,20 @@ namespace LOG {
  * @param s Null-terminated string to write.
  * @returns void.
  */
-void dbgPrintln(const char *s) { dbgWrite(s); dbgWrite("\n"); }        // write the string, then a bare newline
+void dbgPrintln_P(PGM_P s) {                                          // writes a string followed by a newline to both debug sinks
+    char buf[200];                                                    // RAM copy, the sinks cannot read flash directly
+    strncpy_P(buf, s, sizeof(buf) - 2);                               // copy the text, keeping room for newline and terminator
+    buf[sizeof(buf) - 2] = '\0';                                      // terminate even if the text was cut
+    strcat(buf, "\n");                                                // add the line ending
+    dbgWrite(buf);                                                    // write the finished line to both sinks
+}
 
 /**
  * Serial/Telnet "D" command - full diffuser/strip/buzzer/network debug dump.
  *
  * @returns void.
  */
-void cmdDebugInfo() {
+void cmdDebugInfo() {                                                 // serial/Telnet "D" command
     dbgPrintln("──────── DEBUG INFO ────────");                       // section banner
     dbgPrintf ("%-14s: %s\n", "Firmware", OTA_HOSTNAME);              // OTA hostname identifies this build
     dbgPrintf ("%-14s: %s\n", "Uptime", uptimeStr(millis()));         // time since boot
@@ -72,14 +78,14 @@ void cmdDebugInfo() {
     dbgPrintf ("%-14s: %s\n", "No-water alert", g_oowAlertActive ? "active" : "no"); // whether the out-of-water chase alert is running
     dbgPrintf ("%-14s: %s\n", "WiFi seq", g_wifiConnecting ? "connecting" : "idle"); // whether the WiFi-connecting cue is active
     dbgPrintln("── Usage ──");                                          // sub-section banner
-    dbgPrintf ("%-14s: %s (effective, mode-weighted)\n", "Since refill", uptimeStr((unsigned long)g_usageAccumSec * 1000UL)); // accumulated usage time since last refill
+    dbgPrintf ("%-14s: %s (effective, mode-weighted)\n", "Since refill", secondsStr(g_usageAccumSec)); // accumulated usage time since last refill
     dbgPrintf ("%-14s: %u/%u cycles   avg=%s   lifetime refills=%lu\n", "History", // refill-history summary
                g_refillHistoryCount, REFILL_HISTORY_SIZE,
-               uptimeStr((unsigned long)USAGE::averageRefillCycleSec() * 1000UL), g_totalRefillCount);
+               secondsStr(USAGE::averageRefillCycleSec()), g_totalRefillCount); // average cycle and lifetime refill count
     if (g_refillHistoryCount > 0) {                                    // enough history exists to estimate a remaining time
         uint32_t avg = USAGE::averageRefillCycleSec();                // average historical cycle duration
         dbgPrintf("%-14s: %s remaining until next refill (at current mode's rate)\n", "Estimate", // estimated time until the next refill is due
-                  avg > g_usageAccumSec ? uptimeStr((unsigned long)(avg - g_usageAccumSec) * 1000UL) : "due now");
+                  avg > g_usageAccumSec ? secondsStr(avg - g_usageAccumSec) : "due now"); // remaining time, or overdue
     }
     {                                                                     // scoped block - EEPROM-save timing locals don't need to escape
         unsigned long sinceSaveMs  = millis() - g_usageLastSaveMs;    // time since the last successful EEPROM save
@@ -100,7 +106,7 @@ void cmdDebugInfo() {
  *
  * @returns void.
  */
-void cmdHelp() {
+void cmdHelp() {                                                      // serial/Telnet "H"/"?" command
     dbgPrintln("──────── COMMANDS ────────");                         // section banner
     dbgPrintln("M0-M4      Drive diffuser to mode (M0 = off, long-press shutdown)"); // mode-select command
     dbgPrintln("P<min>     Parfum mode: P30 = insist 30 min (1-360), P0 = cancel + off"); // parfum command
@@ -108,9 +114,9 @@ void cmdHelp() {
     dbgPrintln("Crrggbb    Set solid strip colour (manual test - full brightness)"); // manual colour-set command
     dbgPrintln("S          Quick status (mode / strip)");             // quick-status command
     dbgPrintln("D          Debug info (full state dump - mode, strip, buzzer, WiFi)"); // full debug-dump command
-#ifdef DIF_TEST_MODE
+#ifdef DIF_TEST_MODE                                                  // test build only
     dbgPrintln("T          Run self-test - sweeps every command (no WiFi/OTA), verbose"); // self-test command, test builds only
-#endif
+#endif                                                                // end of the test-build part
     dbgPrintln("? or H     This help");                                // help command
     dbgPrintln("Q          Close this telnet session (telnet only)"); // telnet-quit command
     dbgPrintln("──────────────────────────");                         // closing banner
@@ -121,7 +127,7 @@ void cmdHelp() {
  *
  * @returns void.
  */
-void cmdQuickStatus() {
+void cmdQuickStatus() {                                               // serial/Telnet "S" command
     dbgPrintf ("%-8s: %s\n", "Power", g_powered ? "ON" : "OFF");     // whether the diffuser is considered powered
     dbgPrintf ("%-8s: %s%s\n", "Mode", MODE::modeName(g_mode), g_outOfWater ? "  [OUT OF WATER]" : ""); // current mode name plus out-of-water flag
     if (g_parfumActive)                                                // a timed parfum window is currently running
@@ -137,11 +143,11 @@ void cmdQuickStatus() {
  * @param ... Format arguments matching `fmt`.
  * @returns void.
  */
-void dbgPrintf(const char *fmt, ...) {
+void dbgPrintf_P(PGM_P fmt, ...) {                                    // printf-style wrapper over dbgWrite()
     char buf[256];                                                      // stack buffer for the formatted line
     va_list ap;                                                          // variadic argument list
     va_start(ap, fmt);                                                  // begin reading args after `fmt`
-    vsnprintf(buf, sizeof(buf), fmt, ap);                             // format into the buffer, bounded to its size
+    vsnprintf_P(buf, sizeof(buf), fmt, ap);                           // format from the flash format string, bounded to the buffer
     va_end(ap);                                                          // done reading variadic args
     dbgWrite(buf);                                                      // write the formatted line to both sinks
 }
@@ -152,73 +158,13 @@ void dbgPrintf(const char *fmt, ...) {
  * @param buf Null-terminated string to write; a null pointer is a silent no-op.
  * @returns void.
  */
-void dbgWrite(const char *buf) {
+void dbgWrite(const char *buf) {                                      // writes a raw buffer to Serial and Telnet
     if (!buf) return;                                                   // guard against a null buffer
     Serial.print(buf);                                                  // always mirror to Serial
     telnetWrite(buf);                                                  // also mirror to Telnet, if a client is connected
 }
 
-/* formatMSG - lightweight printf-style formatter (SmartTV spec subset).
-   Specifiers: %s %~Ns %d %X %T %F %l. Returns a pointer to an internal
-   static 512-byte buffer (not re-entrant) - see uptimeStr()'s comment for
-   the same caveat and the call-site workaround it requires. */
-/**
- * Lightweight custom printf-style formatter supporting a small specifier
- * subset (%s, %~Ns left/right-padded string, %d, %X, %T bool, %F float, %l
- * unsigned long), matching the SmartTV firmware's own format spec subset.
- *
- * @param fmt Format string using this function's specifier subset.
- * @param ... Format arguments matching `fmt`.
- * @returns Pointer to an internal static 512-byte buffer holding the formatted text (not re-entrant).
- */
-char* formatMSG(const char *fmt, ...) {
-    static char _b[512];                                               // static output buffer (not re-entrant - see doc comment)
-    int i = 0;                                                          // write cursor into _b
-    va_list ap;                                                          // variadic argument list
-    va_start(ap, fmt);                                                  // begin reading args after `fmt`
 
-    while (*fmt && i < 511) {                                          // scan the format string, leaving room for the terminator
-        if (*fmt != '%') { _b[i++] = *fmt++; continue; }               // literal character - copy through unchanged
-        if (*++fmt == '%') { _b[i++] = '%'; fmt++; continue; }        // "%%" - literal percent sign
-
-        bool lead = (*fmt == '~') && (++fmt, true);                   // "~" prefix requests left-padding instead of right-padding
-        int  w    = 0;                                                  // parsed field width, if any
-        bool hasW = (*fmt >= '0' && *fmt <= '9');                     // whether a width digit sequence follows
-        if (hasW) { w = atoi(fmt); while (*fmt >= '0' && *fmt <= '9') fmt++; } // parse the width and advance past its digits
-
-        switch (*fmt) {                                                  // dispatch on the specifier character
-            case 's': {                                                  // %s / %Ns / %~Ns - string, optionally padded
-                const char *s = va_arg(ap, const char*);               // the string argument
-                int sl = strlen(s), sp = (hasW && w > sl) ? w - sl : 0; // its length and how much padding is needed
-                if (hasW &&  lead) for (int k = 0; k < sp && i < 511; k++) _b[i++] = ' '; // left-pad (right-align) if requested
-                i += snprintf(&_b[i], sizeof(_b)-i, "%s", s);          // write the string itself
-                if (hasW && !lead) for (int k = 0; k < sp && i < 511; k++) _b[i++] = ' '; // right-pad (left-align) otherwise
-                break;
-            }
-            case 'd': { int v = va_arg(ap, int);                       // %d / %Nd - signed integer, optionally zero-padded
-                i += hasW ? snprintf(&_b[i], sizeof(_b)-i, "%0*d", w, v) // zero-pad to the given width
-                          : snprintf(&_b[i], sizeof(_b)-i, "%d",   v); break; } // or plain decimal
-            case 'X': { int v = va_arg(ap, int);                       // %X / %NX - uppercase hex, optionally zero-padded
-                i += hasW ? snprintf(&_b[i], sizeof(_b)-i, "%0*X", w, v) // zero-pad to the given width
-                          : snprintf(&_b[i], sizeof(_b)-i, "%02X", v); break; } // default to 2-digit hex
-            case 'T': { bool b = (bool)va_arg(ap, int);                // %T - boolean, printed as True/False
-                i += snprintf(&_b[i], sizeof(_b)-i, "%s", b ? "True" : "False"); break; }
-            case 'F': { double f = va_arg(ap, double);                 // %F / %NF - floating point, optional precision
-                i += hasW ? snprintf(&_b[i], sizeof(_b)-i, "%.*f", w, f) // fixed precision if a width was given
-                          : snprintf(&_b[i], sizeof(_b)-i, "%f",   f); break; } // default precision otherwise
-            case 'l': { unsigned long ul = va_arg(ap, unsigned long); // %l / %Nl - unsigned long, optionally zero-padded
-                i += hasW ? snprintf(&_b[i], sizeof(_b)-i, "%0*lu", w, ul) // zero-pad to the given width
-                          : snprintf(&_b[i], sizeof(_b)-i, "%lu",   ul); break; } // or plain decimal
-            default:                                                     // unrecognized specifier - pass both characters through literally
-                if (i < 511) _b[i++] = '%';                            // the percent sign itself
-                if (i < 511) _b[i++] = *fmt;                           // the unrecognized specifier character
-        }
-        fmt++;                                                          // advance past the specifier character just handled
-    }
-    _b[i] = '\0';                                                       // null-terminate the formatted result
-    va_end(ap);                                                         // done reading variadic args
-    return _b;                                                          // hand back the static buffer
-}
 
 /** True if msg reads like a problem report, not routine state - used to
     pick ERR vs INF below (see logMsg()). */
@@ -229,16 +175,13 @@ char* formatMSG(const char *fmt, ...) {
  * @param msg Null-terminated message text to scan.
  * @returns True if any problem-indicating keyword was found; false otherwise.
  */
-static bool looksLikeProblem(const char *msg) {
+static bool looksLikeProblem(const char *msg) {                       // checks whether a message reads like a problem report (vs routine state), by scanning for a small set of case-insensitive keyword markers
     static const char *const markers[] = {                             // keywords that indicate an error/problem condition
-        "error", "fail", "invalid", "bad ", "reject", "unsup", "lock", "no water", "timeout"
+        "error", "fail", "invalid", "bad ", "reject", "unsup", "lock", "no water", "timeout", "timed out" // compared ignoring case
     };
-    char lower[224];                                                    // lowercased copy of the message, for case-insensitive matching
-    size_t n = 0;                                                       // write cursor into `lower`
-    for (; msg[n] && n < sizeof(lower) - 1; n++) lower[n] = (char)tolower((unsigned char)msg[n]); // lowercase each character
-    lower[n] = '\0';                                                    // null-terminate the lowercased copy
+
     for (size_t i = 0; i < sizeof(markers) / sizeof(markers[0]); i++) // check every marker keyword
-        if (strstr(lower, markers[i])) return true;                   // found one - this looks like a problem
+        if (strcasestr(msg, markers[i])) return true;                 // case-insensitive match - this looks like a problem
     return false;                                                       // no marker matched - routine message
 }
 
@@ -263,13 +206,16 @@ static bool looksLikeProblem(const char *msg) {
  * @param ... Format arguments matching `fmt`.
  * @returns void.
  */
-void logMsg(const char *tag, const char *fmt, ...) {
+void logMsg_P(PGM_P tag, PGM_P fmt, ...) {                            // formats and writes one tagged, level-inferred log line to both sinks
     char buf[224];                                                      // stack buffer for the formatted message body
     va_list ap;                                                          // variadic argument list
     va_start(ap, fmt);                                                  // begin reading args after `fmt`
-    vsnprintf(buf, sizeof(buf), fmt, ap);                             // format the message body into the buffer
+    vsnprintf_P(buf, sizeof(buf), fmt, ap);                           // format the message body from the flash format string
     va_end(ap);                                                          // done reading variadic args
-    dbgWrite(formatMSG("[%s] [%s] %s\n", looksLikeProblem(buf) ? "ERR" : "INF", tag, buf)); // wrap with inferred level + tag, then write
+    char tagRam[8];                                                   // RAM copy of the short module tag
+    strncpy_P(tagRam, tag, sizeof(tagRam) - 1);                       // copy the tag out of flash
+    tagRam[sizeof(tagRam) - 1] = '\0';                                // terminate even if the tag was cut
+    dbgPrintf("[%s] [%s] %s\n", looksLikeProblem(buf) ? "ERR" : "INF", tagRam, buf); // add the inferred level and the tag, then write
 }
 
 /** Telnet terminals expect CRLF; translate LF -> CRLF so lines don't stack
@@ -280,13 +226,28 @@ void logMsg(const char *tag, const char *fmt, ...) {
  * @param buf Null-terminated string to write; a null pointer or no connected client is a silent no-op.
  * @returns void.
  */
-void telnetWrite(const char *buf) {
+void telnetWrite(const char *buf) {                                   // writes a buffer to the connected Telnet client, translating LF to CRLF
     if (!buf) return;                                                   // guard against a null buffer
     if (!g_telnetCli || !g_telnetCli.connected()) return;             // no Telnet client currently connected - nothing to write to
-    for (const char *p = buf; *p; ++p) {                              // walk the buffer one character at a time
-        if (*p == '\n') g_telnetCli.write('\r');                      // insert a CR before every LF, for proper terminal line breaks
-        g_telnetCli.write(*p);                                         // write the character itself
+    static char out[288];                                             // LF->CRLF copy of one line (callers format at most 256 bytes)
+    size_t m = 0;                                                        // bytes used in `out`
+    for (const char *p = buf; *p && m < sizeof(out) - 2; ++p) {       // walk the buffer one character at a time
+        if (*p == '\n') out[m++] = '\r';                              // insert a CR before every LF, for proper terminal line breaks
+        out[m++] = *p;                                                   // the character itself
     }
+    // One write per line, and only if the socket can take it all right now:
+    // per-byte write() with NoDelay made every char its own TCP segment, and on a
+    // dead/slow client each call could block ~5 s, freezing loop() (UDP, buzzer,
+    // OTA, everything). A dropped log line is far better than a stalled device.
+    static unsigned long s_stallUntil = 0;                              // while in the future, the client is considered stalled - drop lines without waiting
+    if ((long)(millis() - s_stallUntil) < 0) return;                  // recently stalled - don't spend any time on it
+    unsigned long t0 = millis();                                        // bounded grace wait start (lets ACKs free buffer space during long dumps like "D")
+    while ((size_t)g_telnetCli.availableForWrite() < m && millis() - t0 < 30) delay(1); // yields to the WiFi stack, at most 30 ms
+    if ((size_t)g_telnetCli.availableForWrite() < m) {                // still no room - client isn't draining
+        s_stallUntil = millis() + 2000UL;                              // stop trying for 2 s so a dead client costs ~nothing
+        return;                                                         // drop this line instead of blocking
+    }
+    g_telnetCli.write((const uint8_t*)out, m);                          // single write, guaranteed to fit
 }
 
 /** Format ms as "Dd HHh MMm SSs" into a static buffer (not re-entrant - see
@@ -297,9 +258,19 @@ void telnetWrite(const char *buf) {
  * @param ms Duration in milliseconds.
  * @returns Pointer to an internal static buffer holding the formatted text (not re-entrant).
  */
-const char* uptimeStr(unsigned long ms) {
-    static char buf[24];                                                // static output buffer (not re-entrant - see doc comment)
-    unsigned long s = ms / 1000UL;                                    // total whole seconds
+const char* uptimeStr(unsigned long ms) {                             // formats a millisecond duration as "Dd HHh MMm SSs"
+    return secondsStr(ms / 1000UL);                                   // same layout, from whole seconds
+}
+
+/**
+ * Formats a duration in seconds as "Dd HHh MMm SSs". Takes seconds so long
+ * totals cannot overflow the 49.7-day range of a millisecond value.
+ *
+ * @param s Duration in seconds.
+ * @returns Pointer to an internal static buffer holding the formatted text (not re-entrant).
+ */
+const char* secondsStr(uint32_t s) {                                  // formats a duration in seconds as "Dd HHh MMm SSs". Takes seconds so long totals cannot overflow the 49.7-day range of a millisecond value
+    static char buf[24];                                              // static output buffer (not re-entrant - see doc comment)
     unsigned long d = s / 86400UL;                                    // whole days
     unsigned long h = (s % 86400UL) / 3600UL;                        // remaining whole hours
     unsigned long m = (s % 3600UL)  / 60UL;                          // remaining whole minutes

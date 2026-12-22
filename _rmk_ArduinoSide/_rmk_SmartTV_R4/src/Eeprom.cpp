@@ -662,8 +662,8 @@ void SelfTest() {                                                    // verifies
     if (EEPROM.read(addr) == EE_TEST_MAGIC) {                          // a previous pattern exists
         bootNum = EEPROM.read(addr + 1);                                // read the boot counter it was written with
         const uint8_t expected[4] = {                                   // the pattern that boot should have written
-            (uint8_t)(bootNum ^ 0x55), (uint8_t)(bootNum + 1),
-            (uint8_t)~bootNum,         (uint8_t)(bootNum * 3)
+            (uint8_t)(bootNum ^ 0x55), (uint8_t)(bootNum + 1),        // first two check bytes derived from the boot number
+            (uint8_t)~bootNum,         (uint8_t)(bootNum * 3)         // last two check bytes
         };
         for (int i = 0; i < 4; i++) {                                    // verify each of the 4 pattern bytes
             uint8_t actual = EEPROM.read(addr + 2 + i);                  // the actual byte currently in EEPROM
@@ -789,6 +789,43 @@ bool w(int index, int value) {                                      // writes on
         return false;                                                    // report failure
     }
     return true;                                                        // report success
+}
+
+/**
+ * DIAG_HEALTH CAT_EE - logs this module's full state: config, write
+ * cursor/task, every dirty flag (settings/UDP/motion/per-LED colour/
+ * ambient), and the complete settings table (id/name/value).
+ *
+ * @returns void — logs the EEPROM diagnostics as a side effect.
+ */
+void Debug() {                                                        // prints this module's settings and live state
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_EE, "EE", __func__, "==== EEPROM  config ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_EE, "EE", __func__, "Start index [%d] slots [%d]", EE_START_READ_INDEX, EE_MEM_X); // report start index, slots
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_EE, "EE", __func__, "Save after [%lu] s chunk delay [%d] ms", EE_SAVE_TIME / 1000, EE_SAVE_DELAY_BETWEEN_CHUNKS); // report save after, chunk delay
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_EE, "EE", __func__, "Schema version [%d] CRC addr [%d]", EE_SCHEMA_VERSION, EE_ADDR_CRC16); // report schema version, CRC addr
+
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_EE, "EE", __func__, "==== EEPROM  state ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_EE, "EE", __func__, "Write cursor [%d] task id [%d] boot mismatch [%s]", // report write cursor, task id, boot mismatch
+        EE::State.Index, (int)EE::State.tID, EE::State.BootMismatch ? "ON" : "OFF");
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_EE, "EE", __func__, "Changed settings [%d] of [%d]", EE::getChangedCount(), EE_MEM_X); // report changed settings of
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_EE, "EE", __func__, "UDP block [%s] motion block [%s]", EE_UdpChanged ? "ON" : "OFF", EE_MotionChanged ? "ON" : "OFF"); // report UDP block, motion block
+
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_EE, "EE", __func__, "==== EEPROM  dirty settings ===="); // section header
+    for (int i = 0; i < EE_MEM_X; i++) {                              // every setting
+        if (!EE::IsChanged((uint8_t)i)) continue;                     // already saved, skip
+        const EE_SettingDef *def = EE::getDefByIndex((uint8_t)i);     // its name and type
+        APP::termMsgLog(APP_LOG_WRN, APP_SRC_EE, "EE", __func__, "  [%d] %s", i, def ? def->name : "UNKNOWN"); // report one unsaved setting
+    }
+    LED::DebugBitmaskLine("Dirty colour", EE_ColorChanged);           // LEDs whose colour is not saved yet
+    LED::DebugBitmaskLine("Dirty ambient", EE_AmbientChanged);        // LEDs whose ambient colour is not saved yet
+
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_EE, "EE", __func__, "==== EEPROM  settings table (%d) ====", EE_MEM_X); // section header
+    for (int i = 0; i < EE_MEM_X; i++) {                              // every setting
+        const EE_SettingDef *def = EE::getDefByIndex((uint8_t)i);     // its name and type
+        if (!def) continue;                                           // no table entry, skip
+        APP::termMsgLog(APP_LOG_INF, APP_SRC_EE, "EE", __func__, "  id=[%d] %-24s = %d%s", // report one setting with its value
+            (int)def->id, def->name, (int)EE::Get(def->id), def->type == EE_TYPE_ONOFF ? (EE::Get(def->id) ? " [ON]" : " [OFF]") : "");
+    }
 }
 
 } // namespace EE

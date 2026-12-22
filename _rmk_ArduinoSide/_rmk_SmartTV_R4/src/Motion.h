@@ -1,4 +1,4 @@
-#pragma once
+#pragma once                                                          // include this header only once per source file
 /**
  * File: Motion.h
  * Description: PIR detection/debounce, motion-on master task plus 6
@@ -34,5 +34,7 @@ void T_MOTION_LUX_BR_CHANGE(SCHED::TaskId taskId);                     // live l
 typedef void (*EffectHandler)(SCHED::TaskId);                          // shared task-callback signature for every motion-on sub-effect
 extern const EffectHandler MOTION_ON_HANDLERS[];                       // dispatch table for the 6 motion-on sub-effects
 extern const int MOTION_ON_HANDLERS_COUNT;                             // number of registered motion-on sub-effects
+
+void Debug();                                                           // DIAG_HEALTH CAT_MOTION - logs this module's full state, see Diag.cpp
 
 } // namespace MOTION

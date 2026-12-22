@@ -6,9 +6,10 @@
 // Date: 2026-08-27
 #include "Types.h"                                                      // DnPayload/UdpStatusReplyMode shared types
 
-namespace MODE {
+namespace MODE {                                                      // MODE button driver module
 
-void applyModeAdvance();                                                // advance virtual mode one step (power on/increment/shutdown)
+void armStatusReply(UdpStatusReplyMode mode);                         // arm the deferred status reply for the current requester
+void applyModeAdvance();                                              // advance virtual mode one step (power on/increment/shutdown)
 void applyModeTargetAdvance();                                          // advance mode then continue toward target
 void applyShutdown();                                                   // set powered-off state, blank strip unless passing through
 void clearPendingStatusReply();                                         // clear deferred UDP status-reply flag
@@ -20,6 +21,7 @@ void pulseModeRaw(unsigned long dur);                                   // drive
 void pulseModeShort();                                                  // drive MODE pin low for short (normal) press
 void sendPendingStatusReply(UdpStatusReplyMode mode);                  // send deferred status reply if mode matches
 void tickModeTimeout();                                                  // detect pending mode-press buzzer-confirm timeout
+void tickWaitingOn();                                                 // start a turn-on that waited for a shutdown to finish
 void tickPinRelease();                                                   // release MODE pin back to input after hold duration
 
 } // namespace MODE

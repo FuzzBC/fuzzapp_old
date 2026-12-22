@@ -11,7 +11,7 @@
 #include <Arduino.h>                                                    // core Arduino types
 #include "../_rmk_Diffuser_DEF.h"                                       // PARFUM_DIF_MODE default constant
 
-namespace PARFUM {
+namespace PARFUM {                                                    // parfum window module
 
 uint16_t parfumRemainingMin();                                          // compute minutes remaining in active parfum window
 bool parfumStart(uint16_t minutes, uint8_t mode = PARFUM_DIF_MODE);   // start timed insist-dispense window

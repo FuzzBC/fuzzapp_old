@@ -1,4 +1,4 @@
-#pragma once
+#pragma once                                                          // include this header only once per source file
 /**
  * File: Scheduler.h
  * Description: Minimal cooperative task scheduler, replacing the external
@@ -35,7 +35,7 @@ namespace SCHED {                                                       // coope
 
 typedef uint8_t TaskId;                                                 // opaque handle identifying a scheduled task
 constexpr TaskId TASK_ID_NONE = 255;                                    // sentinel returned when a task cannot be created
-constexpr uint8_t MAX_TASKS = 32;                                       // fixed capacity of the task slot table
+constexpr uint8_t MAX_TASKS = 24;                                     // fixed capacity of the task slot table (15 permanent tasks at most + 9 for animations)
 
 enum class Unit : uint8_t { MS, S };                                    // interval unit for AddTask()/SetInterval() - milliseconds or seconds
 
@@ -77,6 +77,7 @@ uint8_t MaxTaskCountEverSeen();                                         // high-
 uint32_t TotalTasksCreated();                                           // running total of tasks ever created since boot
 TaskId TaskIdAt(uint8_t slot);                                          // returns the task id occupying a given slot
 const char* TaskName(TaskId id);                                        // returns a task's registered name
-void DumpActive();   // one termMsgLog line per active task - see AppLink.cpp's diagTask()
+void DumpActive();   // one termMsgLog line per active task - called by Debug() below (DIAG_HEALTH's CAT_TASK)
+void Debug();        // DIAG_HEALTH CAT_TASK - logs counts + DumpActive(), see Diag.cpp
 
 } // namespace SCHED

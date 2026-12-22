@@ -11,7 +11,7 @@
 #include <EEPROM.h>                                                     // persisted usage/refill-history storage
 #include "../_rmk_Diffuser_DEF.h"                                       // compile-time constants (EE_ADDR_*, REFILL_HISTORY_SIZE, ...)
 
-namespace USAGE {
+namespace USAGE {                                                     // usage history module
 
 /** CRC16-CCITT (poly 0x1021, init 0xFFFF) over the EEPROM usage block,
     offsets [0, EE_ADDR_CRC16) - new vs the original firmware (00_PLAN.md
@@ -23,7 +23,7 @@ namespace USAGE {
  * @param b Byte to accumulate.
  * @returns Updated CRC value after accumulating `b`.
  */
-static uint16_t crc16(uint16_t crc, uint8_t b) {
+static uint16_t crc16(uint16_t crc, uint8_t b) {                      // accumulates one byte into a running CRC16-CCITT checksum
     crc ^= (uint16_t)b << 8;                                            // fold the new byte into the top of the CRC register
     for (uint8_t i = 0; i < 8; i++)                                    // process one bit per iteration, 8 bits per byte
         crc = (crc & 0x8000) ? (uint16_t)((crc << 1) ^ 0x1021) : (uint16_t)(crc << 1); // shift left, XOR the polynomial if the top bit was set
@@ -36,7 +36,7 @@ static uint16_t crc16(uint16_t crc, uint8_t b) {
  *
  * @returns The computed CRC16 value.
  */
-static uint16_t computeEepromCrc() {
+static uint16_t computeEepromCrc() {                                  // computes the CRC16 over the persisted EEPROM usage block, excluding the CRC field itself
     uint16_t crc = 0xFFFF;                                              // CRC16-CCITT standard initial value
     for (int addr = 0; addr < EE_ADDR_CRC16; addr++) crc = crc16(crc, EEPROM.read(addr)); // accumulate every byte before the CRC field's own offset
     return crc;                                                          // final computed CRC
@@ -47,7 +47,7 @@ static uint16_t computeEepromCrc() {
  *
  * @returns Average cycle duration in seconds, or 0 if no history exists yet.
  */
-uint32_t averageRefillCycleSec() {
+uint32_t averageRefillCycleSec() {                                    // computes the average duration across all recorded refill-history entries
     if (g_refillHistoryCount == 0) return 0;                           // no history yet - nothing to average
     uint64_t sum = 0;                                                    // wide accumulator to avoid overflow across many entries
     for (uint8_t i = 0; i < g_refillHistoryCount; i++) sum += g_refillHistory[i]; // sum every recorded cycle duration
@@ -60,7 +60,7 @@ uint32_t averageRefillCycleSec() {
  * @param mode Mode index, 1..MODE_MAX.
  * @returns The mode's duty-cycle factor, or 0.0 if out of range.
  */
-float dutyCycleForMode(uint8_t mode) {
+float dutyCycleForMode(uint8_t mode) {                                // looks up a mode's duty-cycle weighting factor for usage accumulation
     if (mode < 1 || mode > MODE_MAX) return 0.0f;                     // out of range - no meaningful duty cycle
     return MODE_DUTY_CYCLE[mode - 1];                                 // table lookup, 1-based mode to 0-based index
 }
@@ -76,7 +76,7 @@ float dutyCycleForMode(uint8_t mode) {
  *
  * @returns void.
  */
-void finalizeRefillCycle() {
+void finalizeRefillCycle() {                                          // finalizes the current refill cycle
     if (g_usageAccumSec >= USAGE_MIN_CYCLE_SEC) {                     // long enough to count as a genuine refill cycle
         g_refillHistory[g_refillHistoryNext] = g_usageAccumSec;      // record this cycle's duration at the next ring-buffer slot
         g_refillHistoryNext = (g_refillHistoryNext + 1) % REFILL_HISTORY_SIZE; // advance the ring-buffer write position, wrapping around
@@ -107,7 +107,7 @@ void finalizeRefillCycle() {
  * @param oneBasedIndex 1-based index into the history, oldest-first (matches the history-query reply's numbering).
  * @returns True if the entry was removed; false if `oneBasedIndex` was out of range.
  */
-bool removeHistoryEntryAt(uint8_t oneBasedIndex) {
+bool removeHistoryEntryAt(uint8_t oneBasedIndex) {                    // removes exactly one entry from the refill-history ring buffer, shifting all later entries down by one
     if (oneBasedIndex < 1 || oneBasedIndex > g_refillHistoryCount) return false; // reject an out-of-range index
 
     uint32_t ordered[REFILL_HISTORY_SIZE] = {0};                       // scratch array holding the history in oldest-first logical order
@@ -137,8 +137,8 @@ bool removeHistoryEntryAt(uint8_t oneBasedIndex) {
  *
  * @returns void.
  */
-void loadUsageFromEeprom() {
-#ifdef DIF_TEST_MODE
+void loadUsageFromEeprom() {                                          // loads and validates persisted usage state from EEPROM via a schema version check and CRC16 verification, starting from a clean, zeroed state if
+#ifdef DIF_TEST_MODE                                                  // test build only
     g_usageAccumSec          = 0;                                       // test builds start with a clean accumulator, ignoring EEPROM entirely
     g_refillHistoryCount     = 0;                                       // no history to start
     g_refillHistoryNext      = 0;                                       // ring-buffer write cursor at the start
@@ -147,7 +147,7 @@ void loadUsageFromEeprom() {
     g_usageLastSavedAccumSec = 0;                                       // nothing saved yet, in this clean state
     LOG::logMsg("USAGE", "test mode - EEPROM skipped, starting from zero"); // announce the test-mode skip
     return;                                                               // test builds never touch EEPROM for usage state
-#endif
+#endif                                                                // end of the test-build part
     uint8_t schemaVer = EEPROM.read(EE_ADDR_SCHEMA_VER);               // persisted schema version byte
     uint16_t storedCrc; EEPROM.get(EE_ADDR_CRC16, storedCrc);         // persisted CRC16 value
     bool crcOk = (computeEepromCrc() == storedCrc);                   // whether the live block's CRC matches what was stored
@@ -201,13 +201,13 @@ void loadUsageFromEeprom() {
  * @param includeHistory False to write only the live accumulator (periodic checkpoint); true to write everything (after a refill cycle finalizes).
  * @returns void.
  */
-void saveUsageToEeprom(bool includeHistory) {
+void saveUsageToEeprom(bool includeHistory) {                         // writes usage state, the schema version, and a fresh CRC16 to EEPROM
     g_usageLastSaveMs        = millis();                               // record when this save happened
     g_usageLastSavedAccumSec = g_usageAccumSec;                       // record what value was saved, for future dirty-checks
-#ifdef DIF_TEST_MODE
+#ifdef DIF_TEST_MODE                                                  // test build only
     (void)includeHistory;                                               // suppress an unused-parameter warning in test builds
     return;                                                              // test builds never actually touch EEPROM
-#endif
+#endif                                                                // end of the test-build part
     EEPROM.write(EE_ADDR_SCHEMA_VER, EE_SCHEMA_VERSION);              // write the current schema version byte
     EEPROM.put(EE_ADDR_USAGE_ACCUM, g_usageAccumSec);                 // write the usage accumulator
     if (includeHistory) {                                               // a full save was requested, including refill history
@@ -232,7 +232,7 @@ void saveUsageToEeprom(bool includeHistory) {
  *
  * @returns void.
  */
-void tickUsageAccum() {
+void tickUsageAccum() {                                               // accumulates mode-weighted usage time since the last call, and triggers a periodic EEPROM checkpoint save when the accumulator has actually changed
     unsigned long now     = millis();                                   // current time
     unsigned long elapsed = now - g_usageLastTickMs;                  // time elapsed since the last tick
     g_usageLastTickMs     = now;                                        // record this tick's time for the next call

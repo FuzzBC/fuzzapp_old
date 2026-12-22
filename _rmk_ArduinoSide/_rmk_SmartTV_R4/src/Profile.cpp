@@ -20,9 +20,9 @@ const char* const REASON_TV_ON   = "TV_ON";                          // Arm() re
 const char* const REASON_APP_MSG = "APP_MSG";                        // Arm() reason: app-requested profiling
 
 static const char* const PHASE_NAME[PH_COUNT] = {                    // display name per Phase enum value, index-parallel
-    "SerialLiveness", "APP::Loop", "DIF::Loop", "DIF::TickAsyncSend", "MQTT::Loop",
-    "SCHED::RunTasks", "UDPRAW::Loop", "TV::Status", "TELNET::Loop", "MOTION::Status",
-    "LED::Refresh", "APP::TickColorSync",
+    "SerialLiveness", "APP::Loop", "DIF::Loop", "DIF::TickAsyncSend", "MQTT::Loop", // phases 0-4
+    "SCHED::RunTasks", "UDPRAW::Loop", "TV::Status", "TELNET::Loop", "MOTION::Status", // phases 5-9
+    "LED::Refresh", "APP::TickColorSync",                             // phases 10-11
 };
 
 struct PhaseStats {                                                   // running timing stats for one phase

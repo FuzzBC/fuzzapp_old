@@ -10,7 +10,7 @@
 // Date: 2026-08-27
 #include <Arduino.h>                                                    // core Arduino types
 
-namespace DIAG {
+namespace DIAG {                                                      // diagnostic reports module
 
 void health();                                                          // send one-shot subsystem health summary
 void parfumTrace();                                                     // send detailed parfum state trace

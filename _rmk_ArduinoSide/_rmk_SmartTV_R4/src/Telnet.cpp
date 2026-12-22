@@ -181,4 +181,21 @@ void Mirror(const char *line) {                                      // mirrors 
     TELNET_Cli.print(line);                                            // write the line to the client socket
 }
 
+/**
+ * DIAG_HEALTH CAT_TELNET - logs this module's full state: config and
+ * live console/client state.
+ *
+ * @returns void — logs the TELNET diagnostics as a side effect.
+ */
+void Debug() {                                                        // prints this module's settings and live state
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_SYS, "TELNET", __func__, "==== TELNET  config ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_SYS, "TELNET", __func__, "Port [%d] liveness ping [%lu] ms timeout [%lu] ms", // report port, liveness ping, timeout
+        TELNET_PORT, (unsigned long)LIVENESS_PING_MS, (unsigned long)LIVENESS_TIMEOUT_MS);
+
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_SYS, "TELNET", __func__, "==== TELNET  state ===="); // section header
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_SYS, "TELNET", __func__, "Enabled [%s] verbosity [%d]", TELNET::State.Enabled ? "ON" : "OFF", TELNET::State.Verbosity); // report enabled, verbosity
+    APP::termMsgLog(APP_LOG_INF, APP_SRC_SYS, "TELNET", __func__, "Client connected [%s] responsive [%s]", // report client connected, responsive
+        IsClientConnected() ? "yes" : "no", IsClientResponsive() ? "yes" : "no");
+}
+
 } // namespace TELNET

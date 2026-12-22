@@ -113,11 +113,16 @@ extern const uint8_t LED_FPS_TABLE[LED_FPS_OPTIONS_TOTAL] PROGMEM;    // per-tic
 /* --- NET --- */
 #define NET_CHECK_TIME      30UL                                       // periodic WiFi health-check interval, seconds
 #define NET_CONNECT_TIMEOUT 10UL                                       // max time to wait for an initial WiFi connect, seconds
-#define NET_RETRY_DELAY     30UL                                       // delay before retrying a failed WiFi connect, seconds
+#define NET_RETRY_DELAY     30UL                                      // delay between two WiFi.begin() attempts, seconds
+#define NET_RETRY_POLL       3UL                                      // how often a running attempt is checked, seconds
+#define NET_BEGIN_WAIT_MS  100UL                                      // longest WiFi.begin() may block once loop() is running, ms
+#define NET_MODEM_WAIT_MS 1000UL                                      // longest wait for one answer of the WiFi chip while running, ms (library default: 10000)
+#define NET_SEND_WAIT_MS   100UL                                      // the same limit while sending one UDP packet to the app, ms
+#define NET_SEND_LIMIT_MS  500UL                                      // longest time spent on repeating one failed UDP packet, ms
 #define NET_RTC_RETRY       10UL                                       // delay before retrying a failed NTP sync, seconds
 #define NET_RTC_RESYNC   21600UL                                       // periodic forced NTP resync interval, seconds (6h)
 #define NET_IP_TIMEOUT      10UL                                       // max time to wait for a DHCP-assigned IP, seconds
-#define NET_TIMEZONE             3                                     // configured timezone offset, hours
+#define NET_TIMEZONE             2                                    // winter (standard) offset from UTC, hours; Net.cpp adds 1 h in EU summer time
 #define NET_CHECK_INTERVAL     500                                     // minimum interval between cached-connectivity refreshes, ms
 #define _HH  0                                                          // hour field index into a 6-element time array
 #define _MI  1                                                          // minute field index into a 6-element time array
@@ -269,26 +274,26 @@ typedef enum { EE_TYPE_ONOFF, EE_TYPE_NUMERIC } EE_SettingType;       // setting
 // Term log severity - first hex digit of the app protocol's log envelope.
 // ERR/WRN/INF/DBG are filterable in the app; SEC/GAP are layout-only records.
 enum APP_LogLevel {                                                    // console/Telnet log severity levels
-    APP_LOG_ERR = 0, APP_LOG_WRN = 1, APP_LOG_INF = 2,
-    APP_LOG_DBG = 3, APP_LOG_SEC = 4, APP_LOG_GAP = 5
+    APP_LOG_ERR = 0, APP_LOG_WRN = 1, APP_LOG_INF = 2,                // error, warning, information
+    APP_LOG_DBG = 3, APP_LOG_SEC = 4, APP_LOG_GAP = 5                 // debug, section title, blank line
 };
 // Term log source - 2 hex digits of the envelope; the app renders the
 // module-name tag from this id rather than a text prefix.
 enum APP_LogSource {                                                   // console/Telnet log source module ids
-    APP_SRC_SYS = 0x00, APP_SRC_NET = 0x01, APP_SRC_RTC = 0x02, APP_SRC_EE = 0x03,
-    APP_SRC_APP = 0x04, APP_SRC_LED = 0x05, APP_SRC_TV = 0x06, APP_SRC_MOTION = 0x07,
-    APP_SRC_LUX = 0x08, APP_SRC_DIF = 0x09, APP_SRC_UDPRAW = 0x0A, APP_SRC_AMBIENT = 0x0B,
-    APP_SRC_BME = 0x0C, APP_SRC_TASK = 0x0D, APP_SRC_HB = 0x0E, APP_SRC_TEST = 0x0F
+    APP_SRC_SYS = 0x00, APP_SRC_NET = 0x01, APP_SRC_RTC = 0x02, APP_SRC_EE = 0x03, // system, WiFi, clock, EEPROM
+    APP_SRC_APP = 0x04, APP_SRC_LED = 0x05, APP_SRC_TV = 0x06, APP_SRC_MOTION = 0x07, // app link, LEDs, TV, motion
+    APP_SRC_LUX = 0x08, APP_SRC_DIF = 0x09, APP_SRC_UDPRAW = 0x0A, APP_SRC_AMBIENT = 0x0B, // light sensor, diffuser, ambilight, ambient mode
+    APP_SRC_BME = 0x0C, APP_SRC_TASK = 0x0D, APP_SRC_HB = 0x0E, APP_SRC_TEST = 0x0F // climate sensor, scheduler, HeartBeat, test mode
 };
 enum __testmode {                                                      // forceable test-mode values (SET_TEST_MODE opcode)
-    _testmode_none, _testmode_tvOn, _testmode_tvOff, _testmode_udpraw,
-    _testmode_motionCom, _testmode_motionBed, _testmode_dif, _testmode_lux,
+    _testmode_none, _testmode_tvOn, _testmode_tvOff, _testmode_udpraw, // no test, TV on, TV off, ambilight
+    _testmode_motionCom, _testmode_motionBed, _testmode_dif, _testmode_lux, // COM motion, BED motion, diffuser, light level
 };
 
 enum EE_Settings {                                                      // setting id -> symbolic name mapping (Arduino/EEPROM identity)
-    EE_TV_ON_EFF = 0, EE_TV_OFF_EFF = 1, EE_TV_OFF_TIME = 2, EE_TV_BR_TV = 17,
-    EE_TV_BR_COM = 3, EE_TV_BR_UCOM = 4, EE_TV_BR_BED = 5, EE_TV_BR_LAMP = 6,
-    EE_TV_RANDOM_COLOR_START = 15,
+    EE_TV_ON_EFF = 0, EE_TV_OFF_EFF = 1, EE_TV_OFF_TIME = 2, EE_TV_BR_TV = 17, // TV: on effect, off effect, off step time, TV-ring brightness
+    EE_TV_BR_COM = 3, EE_TV_BR_UCOM = 4, EE_TV_BR_BED = 5, EE_TV_BR_LAMP = 6, // brightness of the COM, UCOM, BED and LAMP zones
+    EE_TV_RANDOM_COLOR_START = 15,                                    // TV start colours: 0 stored, 1 random, 2 random pair
     // ids 23-26 (EE_TV_ON/OFF_BR_CL_DEL/INC), 27-28 (EE_MOTION_BR_CL_DEL/INC),
     // 29-30 (EE_UDPRAW_BR_CL_DEL/INC), and 11-12 (EE_OTHER_BR_CL_DEL/INC) are
     // intentionally left unused, not reassigned - Led.cpp's dynamicInc() +
@@ -301,21 +306,21 @@ enum EE_Settings {                                                      // setti
     // Ids stay reserved rather than renumbering everything else and
     // shifting stored EEPROM offsets on devices already flashed with the
     // old layout.
-    EE_MOTION_ON_EFF = 20, EE_MOTION_BRIGHTNESS = 7, EE_MOTION_ON_TIME = 8,
-    EE_MOTION_RANDOM_COLOR = 10, EE_MOTION_DIVIDE_BRIGHTNESS = 16, EE_MOTION_RENEW_COLOR_TIME = 18,
-    EE_MOTION_AUTO_OFF_TIME = 19,
-    EE_HB_DUAL_COLOR = 31, EE_HB_EFFECT = 32, EE_HB_EFFECT_SPEED = 33, EE_TV_ON_HB_EFF = 34,
-    EE_UDPRAW_AMBILIGHT_BRIGHTNESS_MAX = 9,
-    EE_DIF_EFFECT = 35, EE_DIF_BRIGHTNESS = 43, EE_DIF_SPEED = 44,
-    EE_DIF_MODE_TV = 36, EE_DIF_MODE_MOTION = 37, EE_DIF_MODE_UDPRAW = 38, EE_DIF_MODE_AMBIENT = 39,
-    EE_DIF_IDLE_WAIT_MIN = 40, EE_DIF_IDLE_ON_MIN = 41, EE_DIF_IDLE_MODE = 42,
-    EE_OTHER_TO_OFF_TIME = 14, EE_OTHER_AMBIENT_MODE_TIME = 21, EE_OTHER_LED_FPS = 22,
+    EE_MOTION_ON_EFF = 20, EE_MOTION_BRIGHTNESS = 7, EE_MOTION_ON_TIME = 8, // motion: effect, brightness, on time in seconds
+    EE_MOTION_RANDOM_COLOR = 10, EE_MOTION_DIVIDE_BRIGHTNESS = 16, EE_MOTION_RENEW_COLOR_TIME = 18, // motion: random colour, dimmed edges, colour renewal in seconds
+    EE_MOTION_AUTO_OFF_TIME = 19,                                     // motion: auto-off time in minutes
+    EE_HB_DUAL_COLOR = 31, EE_HB_EFFECT = 32, EE_HB_EFFECT_SPEED = 33, EE_TV_ON_HB_EFF = 34, // HeartBeat: dual colour, idle effect, frame time, TV-on effect
+    EE_UDPRAW_AMBILIGHT_BRIGHTNESS_MAX = 9,                           // ambilight brightness limit
+    EE_DIF_EFFECT = 35, EE_DIF_BRIGHTNESS = 43, EE_DIF_SPEED = 44,    // diffuser strip: effect, brightness, speed
+    EE_DIF_MODE_TV = 36, EE_DIF_MODE_MOTION = 37, EE_DIF_MODE_UDPRAW = 38, EE_DIF_MODE_AMBIENT = 39, // diffuser mode per light source (0 = off)
+    EE_DIF_IDLE_WAIT_MIN = 40, EE_DIF_IDLE_ON_MIN = 41, EE_DIF_IDLE_MODE = 42, // diffuser idle pulse: wait time, on time, mode
+    EE_OTHER_TO_OFF_TIME = 14, EE_OTHER_AMBIENT_MODE_TIME = 21, EE_OTHER_LED_FPS = 22, // light-off delay, ambient hold time, frame-rate preset
     // Heartbeat's own dual-color brightness - was reserved/unused (id 45,
     // part of the 45-49 expansion block below), now claimed. Same pattern
     // as EE_TV_BR_TV/COM/UCOM/BED/LAMP: only consumed by
     // Led.cpp's setDualColorMapping(), which is the single place that pulls
     // every zone's dual-color brightness fresh from EEPROM.
-    EE_HB_BRIGHTNESS = 45,
+    EE_HB_BRIGHTNESS = 45,                                            // HeartBeat brightness in dual-colour mode
 };
 
 /* =========================================================================== */
@@ -338,18 +343,18 @@ typedef struct LEDx {                                                  // LED su
     uint8_t  StreamBrightness;                                          // averaged ambilight stream brightness (non-TV zones)
     uint32_t LastUpdateTime;                                            // timestamp of the last state change
     uint32_t LastRefreshTime;                                           // timestamp of the last periodic full refresh
-    uint32_t PackedRGBValue;                                            // scratch packed-RGB value, for transient use
+
     uint8_t  Changed[(LED_NUM + 7) / 8];                                // dirty bitmask, pending EEPROM color write
     bool     DeltaMode = true;                                          // true while only-changed-pixel telemetry is enabled
-} LEDx;
+} LEDx;                                                               // LED state type
 
 typedef struct LISENSx {                                                // light sensor subsystem's full state
-    int      Average     = 0;                                          // current sampling-window average ADC reading
-    int      Lux         = 1;                                          // currently classified lux level, 1-4
+    int16_t  Average     = 0;                                         // current sampling-window average ADC reading (0-4095)
+    uint8_t  Lux         = 1;                                         // currently classified lux level, 1-4
     uint32_t SampleCount = 0;                                          // samples accumulated in the current window
     uint32_t SampleSum   = 0;                                          // running sum of the current window's samples
     SCHED::TaskId TaskID = SCHED::TASK_ID_NONE;                        // scheduler task id for the periodic sampling task
-} LISENSx;
+} LISENSx;                                                            // light sensor state type
 
 typedef struct UDPRAWx {                                                // ambilight/UDPRAW stream subsystem's full state
     bool     Status   = false;                                         // true while a stream is currently active
@@ -357,30 +362,30 @@ typedef struct UDPRAWx {                                                // ambil
     uint8_t  InitTime[6];                                               // {HH,MI,SS,DD,MM,YY} the stream last activated
     uint8_t  CachedBrightness = 0;                                     // cached lux-adjusted brightness ceiling for the stream
     float    Fps      = 0.0f;                                          // most recently measured stream frame rate
-} UDPRAWx;
+} UDPRAWx;                                                            // ambilight state type
 
 typedef struct TV_LOGx {                                                // one entry in TV::State.LOG
     uint32_t epoch;                                                     // event timestamp, Unix epoch
-    bool     Event;                                                     // true=ON, false=OFF
-    int      PinValueBefore;                                            // scaled pin reading before the transition
-    int      PinValueAtTrigger;                                         // scaled pin reading at the moment of trigger
-} TV_LOGx;
+    uint16_t PinValueBefore : 15;                                     // scaled pin reading before the transition (0-273)
+    uint16_t Event : 1;                                               // 1=ON, 0=OFF, packed so one entry is 8 bytes instead of 16
+    uint16_t PinValueAtTrigger;                                       // scaled pin reading at the moment of trigger
+} TV_LOGx;                                                            // TV log entry type
 
 typedef struct TVx {                                                    // TV on/off detection subsystem's full state
     bool     ReadPin; bool Status; bool LastStatus;                    // raw debounced reading, committed status, previous raw reading
-    int      PinValue;                                                  // current scaled pin reading
-    int      PrevPinValue;                                              // previous scaled pin reading
+    int16_t  PinValue;                                                // current scaled pin reading
+    int16_t  PrevPinValue;                                            // previous scaled pin reading
     uint32_t LastDebounceTime;                                          // timestamp the debounce timer last restarted
     uint32_t LastReadStatus;                                            // timestamp of the last debounced evaluation
     uint32_t CountdownTimer;                                            // shared countdown timer for TV-off effects 4/5
     bool     Transitioning = false;                                     // true while an on/off sequence is in flight
     TV_LOGx  LOG[TV_LOG_INDEX_MAX];                                     // ring buffer of recent on/off events
-} TVx;
+} TVx;                                                                // TV state type
 
 typedef struct MOTION_LOGx {                                            // one entry in MOTION::State.LOG
     uint32_t epoch;                                                     // event timestamp, Unix epoch
     uint8_t  TriggerBy;                                                 // which sensor/source triggered this event
-} MOTION_LOGx;
+} MOTION_LOGx;                                                        // motion log entry type
 
 typedef struct MOTIONx {                                                // motion detection subsystem's full state
     uint8_t     Status        = motON;                                 // current motion status (motOFF/motON/motCOM/motBED/motAUTOOFF)
@@ -393,26 +398,22 @@ typedef struct MOTIONx {                                                // motio
     CRGB        Color;                                                  // currently active motion color
     bool        Transitioning = false;                                 // true while an on/off animation is in flight
     MOTION_LOGx LOG[MOTION_LOG_INDEX_MAX];                              // ring buffer of recent trigger events
-} MOTIONx;
+} MOTIONx;                                                            // motion state type
 
 typedef struct BME280x { float Temperature; float Humidity; } BME280x; // BME280 sensor subsystem's full state
 typedef struct NETx  { uint8_t ConnectTime[6]; } NETx;                  // last-saved WiFi connect timestamp, {HH,MI,SS,DD,MM,YY}
 typedef struct DATEx { uint8_t time[6]; } DATEx;                        // current date/time, {HH,MI,SS,DD,MM,YY}
 
-typedef struct APPx {                                                   // app-link protocol subsystem's full state
+#define APP_DEDUP_SLOTS 8                                             // commands remembered for the retransmit check (01_PROTOCOL.md section 2)
+typedef struct APP_SEQx { uint32_t time; uint8_t seq; uint8_t result; bool valid; } APP_SEQx; // one already-executed command
+
+typedef struct APPx {                                                 // app-link protocol subsystem's full state
     char     RecvBuff[APP_UDP_MAX_BUFFER_SIZE];                        // shared receive buffer for incoming app-link frames
     uint8_t  SelectedLedCache[LED_NUM];                                 // cached list of currently-selected LED indices
-    int      SelectedCount;                                             // number of valid entries in SelectedLedCache
+    uint8_t  SelectedCount;                                           // number of valid entries in SelectedLedCache
     bool     SelectedCacheDirty;                                        // true when SelectedLedCache needs rebuilding
-    uint8_t  CurSeq;                                                    // sequence id of the command currently being processed
-    bool     CurSeqValid;                                               // true while CurSeq holds a real value
-    uint8_t  LastResult;                                                // result code of the last processed command
-    uint8_t  LastSeq;                                                   // sequence id of the last processed command
-    bool     LastSeqValid;                                              // true while LastSeq holds a real value
-    uint8_t  LastSeqResult;                                             // cached result for LastSeq (for ACK dedup)
-    uint32_t LastSeqTime;                                               // timestamp LastSeq was last processed
-    uint8_t  LogSeq;                                                    // rolling sequence counter for outgoing LOG frames
-    uint16_t SessionId;                                                 // this boot's session id, embedded in the MQTT client id
+    APP_SEQx Seen[APP_DEDUP_SLOTS];                                   // ring of the last executed commands, a retransmit is re-acked but never re-run
+    uint8_t  SeenNext;                                                // ring slot the next command is written to
     bool     Suspended;                                                 // true while the app-link is suspended (app gone silent)
     SCHED::TaskId KeepAliveID;                                          // scheduler task id for the keep-alive ping task
     bool     SaveFailed;                                                // true if the last EEPROM save did not verify
@@ -420,19 +421,20 @@ typedef struct APPx {                                                   // app-l
     uint8_t  RxProtocol;                                                // transport the most recent frame arrived on
     bool     ColorSyncPending;                                          // true while a TELEM_COLOR_SYNC push is due
     uint32_t ColorSyncLast;                                             // timestamp of the last color-sync push
-} APPx;
+} APPx;                                                               // app-link state type
 
 typedef struct DIF_LOGx {                                               // one entry in DIF::State.LOG
     uint32_t epoch;                                                     // event timestamp, Unix epoch
     uint8_t  Mode;                                                      // dispense mode used
     uint8_t  Effect;                                                    // dispense effect used
     uint8_t  TriggerBy;                                                 // which source triggered this dispense
-} DIF_LOGx;
+} DIF_LOGx;                                                           // diffuser log entry type
 
 typedef struct DIF_Colorx { uint8_t r1, g1, b1, r2, g2, b2; } DIF_Colorx; // one/two RGB colors to hand off to the diffuser
 
 typedef struct DIFx {                                                   // diffuser link subsystem's full state
     uint8_t  Mode;                                                      // last reported diffuser dispense mode
+    bool     ForcedShutdown;                                            // last reported force-shutdown lock state (app's "shut down for this session" option)
     uint16_t ParfumMin;                                                 // last reported parfum-mode remaining minutes
     uint8_t  StripStatus;                                               // last reported diffuser strip status
     uint32_t LastStatusTime;                                            // timestamp of the last received status reply
@@ -450,7 +452,7 @@ typedef struct DIFx {                                                   // diffu
     uint16_t UsageAvgMin;                                               // rolling average completed-cycle minutes
     uint8_t  UsageRefillCount;                                          // refill history count, 0-10
     uint16_t UsageTotalRefills;                                         // lifetime refill count
-} DIFx;
+} DIFx;                                                               // diffuser link state type
 
 typedef struct ARDx { uint32_t LastReceive; uint32_t LastUdpReceive; } ARDx; // app-link liveness timestamps, any transport / UDP only
 typedef struct AMx  { bool Status = false; } AMx;                       // ambient-mode toggle state
@@ -468,13 +470,13 @@ typedef struct MQTTx {                                                  // MQTT 
     // keep re-firing every MQTT_RETRY_MS and starve loop() of time UDP/LED/
     // TV handling also needs. Reset to 0 on the next successful connect.
     uint8_t  FailStreak;                                                // consecutive Reconnect() failure count
-} MQTTx;
+} MQTTx;                                                              // MQTT state type
 
 typedef struct MQTTCREDx {                                              // MQTT credential provisioning subsystem's full state
     char user[MQTTCRED_USER_MAX + 1];                                  // currently cached MQTT username
     char pass[MQTTCRED_PASS_MAX + 1];                                  // currently cached MQTT password
     bool valid;                                                         // true once a verified pair has been loaded/saved
-} MQTTCREDx;
+} MQTTCREDx;                                                          // MQTT login type
 
 // HBx - a second, HB-specific scratch beyond the generic per-task
 // SCHED::Scratch. Both the 14 idle HB effects (Hb.cpp) AND the TV-on HB
