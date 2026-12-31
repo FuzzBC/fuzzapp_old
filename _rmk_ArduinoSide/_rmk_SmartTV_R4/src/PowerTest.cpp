@@ -59,6 +59,13 @@ static void drawWhite(uint8_t pct) {                                  // lights 
 }
 
 /**
+ * Shows a maximum-brightness setting that was changed during the test.
+ *
+ * @returns void - no-op unless the maximum load is on.
+ */
+void Redraw() { if (g_level != 0) drawWhite(g_level); }               // same step, new maximums
+
+/**
  * Leaves the maximum load: gives the LEDs back and restores the diffuser.
  *
  * @param reason Why, one of the Reason values.

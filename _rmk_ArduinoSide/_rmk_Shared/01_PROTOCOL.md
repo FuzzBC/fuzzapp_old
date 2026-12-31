@@ -391,4 +391,5 @@ is also a live, continuous correctness check on the codec itself.
   LAMP), 48 `DIF_MAX_BRIGHTNESS` (default 255). The board scales its output so that brightness 100 becomes this
   value. Id 48 is only a mirror: the board forwards it with `DIFFUSER_SET_MAX_BRIGHTNESS` (0x6D), the diffuser
   applies it and keeps it in its own EEPROM, and the board takes over whatever `TELEM_DIFFUSER_STATUS` reports.
-  Mode 2 of `SET_POWER_TEST` respects all three.
+  Mode 2 of `SET_POWER_TEST` respects all three. Writing one with `SETTINGS_WRITE` while that test runs takes
+  effect at once, and the value stays after the test.

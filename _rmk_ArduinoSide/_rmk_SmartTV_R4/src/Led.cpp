@@ -406,6 +406,7 @@ uint8_t Limit(uint8_t v, uint8_t maxSetting) {                        // scales 
  * @returns void - rewrites the pixels and flags a refresh.
  */
 void RedrawLimited(bool hb) {                                         // same colours, new maximum
+    if (PWRTEST::Locked()) { PWRTEST::Redraw(); return; }             // the supply test owns the LEDs: show it there, the end draws the rest
     const int first = hb ? LED_START_I_HB : 0;                        // first pixel
     const int end   = hb ? LED_NUM_TOTAL : LED_START_I_HB;            // one past the last pixel
     for (int p = first; p < end; p++) {                               // walk them

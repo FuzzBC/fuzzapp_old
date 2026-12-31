@@ -7,6 +7,8 @@
  *              ask the board to drive everything to its maximum ("All to
  *              max"). The board itself checks the limits and drops the load
  *              (PowerTest.cpp in the SmartTV sketch); this file only shows it.
+ *              Three sliders change the MAX BRIGHTNESS settings meanwhile;
+ *              these are the normal settings, so they stay after the test.
  *              Samples arrive outside any request's reply window, so the
  *              relay leaves them in a file (Net.powerTestSamples()).
  * Author: FuzzBC
@@ -18,6 +20,9 @@ var PowerTest = (function () {
   var SPEC = { opcode: 'SET_POWER_TEST', transport: 'udp' };            // what Engine.send() needs to know
   var REASON = { 1: 'current above the limit', 2: 'voltage below the limit', 3: 'current above the 3.2 A the sensor can measure', 4: 'the sensor stopped answering' }; // TELEM_POWER_TEST's reason field
   var C = { volt: '#3987e5', amp: '#d95926', limit: '#e66767', grid: '#2c2d33', axis: '#4a4b52', text: '#f0eee9', dim: '#9a978f', back: '#1b1c20' }; // line, limit, grid, text and background colours
+
+  var TOPS = [{ id: 46, name: 'HeartBeat', def: 80 }, { id: 47, name: 'TV strips', def: 100 }, { id: 48, name: 'Diffuser', def: 255 }]; // the MAX BRIGHTNESS settings
+  var TOP_LOW = 20, TOP_HIGH = 255, SEND_MS = 200;                      // their range; pause between two values while dragging
 
   var ui = null, isOpen = false, running = false, maxRun = false;       // elements; panel shown; samples expected; this run asked for the maximum
   var t0 = 0, lastSeen = 0, lastStamp = 0, nextRenew = 0;               // run start; last sample; newest sample taken; next renewal, all epoch ms
@@ -53,6 +58,11 @@ var PowerTest = (function () {
     });
     host.appendChild(row);
 
+    row = el('div', 'pt-tops');                                         // maximum brightness of each part
+    row.appendChild(el('span', 'pt-tops-title', 'Max brightness'));
+    TOPS.forEach(function (o) { topSlider(row, o); });
+    host.appendChild(row);
+
     ui.canvas = el('canvas', 'pt-canvas'); host.appendChild(ui.canvas); // the graph is drawn here
     ui.canvas.addEventListener('mousemove', function (e) { hover = e.clientX - ui.canvas.getBoundingClientRect().left; draw(); });
     ui.canvas.addEventListener('mouseleave', function () { hover = null; draw(); });
@@ -61,6 +71,54 @@ var PowerTest = (function () {
   function limitBox(host, label, unit, value) {                         // label + small number field
     var w = el('label', 'pt-limit', label + ' '), i = el('input', ''); i.type = 'text'; i.value = value;
     w.appendChild(i); w.appendChild(document.createTextNode(' ' + unit)); host.appendChild(w); return i;
+  }
+
+  /**
+   * Adds the slider of one MAX BRIGHTNESS setting. It stays disabled until
+   * the board has told its value.
+   * @param {Element} host - row to add it to.
+   * @param {Object} o - entry of TOPS; gets slider, shown, busy, timer and wanted.
+   * @returns {void}
+   */
+  function topSlider(host, o) {
+    var w = el('label', 'pt-top', o.name + ' '); w.title = 'Default ' + o.def + '. Kept by the board, also after the test.';
+    o.slider = el('input', ''); o.slider.type = 'range'; o.slider.min = TOP_LOW; o.slider.max = TOP_HIGH; o.slider.step = 1; o.slider.disabled = true;
+    o.shown = el('span', 'pt-top-val', '--');
+    w.appendChild(o.slider); w.appendChild(o.shown); host.appendChild(w);
+    function moved() {                                                  // Trident fires 'change' while dragging, others 'input'
+      var v = parseInt(o.slider.value, 10);
+      if (v === o.wanted) return;
+      o.wanted = v; o.shown.textContent = v;
+      if (!o.timer) o.timer = window.setTimeout(function () { o.timer = null; sendTop(o); }, SEND_MS);
+    }
+    o.slider.addEventListener('input', moved); o.slider.addEventListener('change', moved);
+  }
+  function sendTop(o) {                                                 // sends the newest value, one at a time
+    if (o.busy) return;                                                 // the answer to the previous one sends it
+    var v = o.wanted; o.busy = true;
+    Engine.send('smarttv', { opcode: 'SETTINGS_WRITE', transport: 'udp' }, String.fromCharCode(o.id, v), {}, function (r) {
+      o.busy = false;
+      if (o.wanted !== v) { sendTop(o); return; }                       // moved on meanwhile
+      if (r.ackKind !== 'ok') { say('bad', o.name + ' maximum was not set (' + r.ackKind + ').'); readTops([o]); } // show what the board really has
+    });
+  }
+  /**
+   * Reads the settings from the board, one after the other.
+   * @param {Object[]} list - entries of TOPS still to read.
+   * @returns {void}
+   */
+  function readTops(list) {
+    if (!list.length || !isOpen) return;
+    var o = list[0], before = o.wanted;
+    Engine.send('smarttv', { opcode: 'SETTINGS_READ_ONE', transport: 'udp', ack: false }, Proto.packSettingsReadOne(o.id), {}, function (r) {
+      var e = (r.entries || []).filter(function (x) { return x.parsed.ok && x.parsed.opcodeName === 'TELEM_SETTINGS_ONE'; })[0];
+      var d = e && Proto.unpackTelemSettingsOne(e.parsed.payload);
+      if (d && d.id === o.id && o.wanted === before && !o.busy) {       // not moved by the user meanwhile
+        o.slider.disabled = d.value < TOP_LOW;                          // an older sketch does not know it
+        if (!o.slider.disabled) { o.wanted = d.value; o.slider.value = d.value; o.shown.textContent = d.value; }
+      }
+      readTops(list.slice(1));
+    });
   }
   function say(kind, text) { ui.banner.className = 'pt-banner ' + kind; ui.banner.textContent = text; } // kind: '', 'ok', 'bad' or 'warn'
 
@@ -79,7 +137,7 @@ var PowerTest = (function () {
   function startMax() {                                                 // the "All to max" button
     if (!readLimits()) return;
     var last = samples[samples.length - 1], blind = !last || last.st === 0; // no sensor, as far as we know
-    if (!window.confirm('This drives the real hardware for 2 minutes:\n\n- all LEDs white, in steps up to full brightness\n- diffuser on, continuous, white light\n\n' +
+    if (!window.confirm('This drives the real hardware for 2 minutes:\n\n- all LEDs white, in steps up to the maximums set with the sliders\n- diffuser on, continuous, white light\n\n' +
       (blind ? 'WARNING: NO SENSOR. The board cannot see the current, so it will NOT stop on too much current or a voltage drop. ' +
         'Watch the 5 V output with a multimeter and press Stop if it drops below about 4.75 V. The test still ends after 2 minutes, or 6 s after the link to this PC is lost.\n'
         : 'The board stops it above ' + limits.a.toFixed(2) + ' A or below ' + limits.v.toFixed(2) + ' V, and then puts everything back.\n') +
@@ -109,6 +167,7 @@ var PowerTest = (function () {
       else say('bad', 'The board refused the test (' + k + ').');
       ui.run.textContent = running ? 'Stop' : 'Start 2 min';
       paint();
+      if (running) readTops(TOPS);                                      // the app may have changed them
     });
   }
 

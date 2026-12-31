@@ -32,5 +32,6 @@ Proto::AckResult Command(const Proto::SetPowerTestPayload &p);          // handl
 void Tick(uint32_t now);                                                // call every loop(), right after INA::Tick()
 bool Active();                                                          // true while the 0.5 s measuring runs
 bool Locked();                                                          // true while the test owns every LED, nobody else may draw
+void Redraw();                                                        // shows a changed maximum-brightness setting during the test
 
 } // namespace PWRTEST
