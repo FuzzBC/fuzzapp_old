@@ -7,7 +7,8 @@
  *              steps, starts the TV app when it is not running and tries once
  *              more. Tick() also watches the states that send a banner by
  *              themselves: diffuser low, out of water or offline, humidity, room
- *              temperature and the 12 V supply.
+ *              temperature and the 12 V supply; also a welcome when the TV
+ *              turns on and the end of the diffuser's perfume mode.
  * Author: FuzzBC
  * Date: 2026-12-31
  */

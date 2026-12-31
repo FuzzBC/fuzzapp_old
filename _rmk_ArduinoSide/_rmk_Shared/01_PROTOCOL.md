@@ -426,6 +426,16 @@ A banner is sent once when a state begins, and again only after it has been norm
 | Power supply, voltage | below 11 V or above 12.5 V | 3 s | 11.2 V / 12.3 V |
 | Power supply, current | above 3 A | 3 s | 2.8 A |
 
+"Normal again" sends its own banner ("Back online", "OK again: 45.2 %"), but only if the problem was shown before.
+Out of water has none: the Diffuser leaves mode 5 for every new attempt, even with an empty tank.
+
+Two more banners do not report a problem:
+
+- **Welcome**: time, room temperature and humidity, about 20 s after the TV was turned on (not after a board restart).
+- **Perfume mode has finished**: `parfum_min` in `TELEM_DIFFUSER_STATUS` dropped to 0 at the planned time (15 s
+  tolerance). An earlier end counts as cancelled and an end by empty tank as out of water; neither is announced. Dropped
+  if the TV stays off for 10 minutes.
+
 The water level is an estimate, not a measurement: `100 - usage_min * 100 / avg_min` from `TELEM_DIFFUSER_STATUS`, the
 same number the app shows. There is none before the first complete filling. If several levels were passed while the TV
 was off, only the present one is announced.

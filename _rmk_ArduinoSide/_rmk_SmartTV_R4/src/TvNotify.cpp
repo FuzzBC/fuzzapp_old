@@ -46,6 +46,8 @@ static const uint32_t CLIMATE_HOLD_MS  = 60000;                      // climate 
 static const uint32_t OFFLINE_HOLD_MS  = 30000;                      // diffuser must be silent this long
 static const uint32_t POWER_HOLD_MS    = 3000;                       // supply must stay outside this long
 static const uint8_t  WATER_LEVELS[]   = { 15, 10, 5, 3, 1 };         // estimated water left, percent; one banner at each of them
+static const uint32_t PERFUME_EARLY_MS = 15000;                      // an end this close to the planned time counts as finished, not as cancelled
+static const uint32_t PERFUME_KEEP_MS  = 600000;                     // "perfume finished" is old news after 10 minutes
 static const uint16_t SHOW_S           = 10;                         // how long these banners stay on the screen
 static const uint8_t  TV_READY_COUNT   = 20;                         // seconds the TV must be on, its network needs a moment
 
@@ -72,11 +74,16 @@ static uint32_t g_pause   = 0;                                       // pause af
 typedef struct Watch {                                               // memory of one watched state
     int8_t   zone;                                                   // accepted state: 0 = normal, -1 = too low, 1 = too high or fault
     int8_t   next;                                                   // state seen now, accepted after its hold time
-    bool     told;                                                   // the banner for this state was stored
+    bool     due;                                                    // the banner for this state is still to be stored
     uint32_t since;                                                  // when "next" was seen first
 } Watch;                                                             // type of one watched state
 static Watch   g_water, g_offline, g_hum, g_temp, g_volt, g_amp;     // one per event, all start as normal
 static uint8_t g_levels = 0;                                         // how many of WATER_LEVELS were announced since the last refill
+static bool     g_welcome = false;                                   // the TV was seen off, greet when it is on again
+static uint16_t g_perfume = 0;                                       // last remaining perfume minutes, 0 = not running
+static uint32_t g_perfumeEnd  = 0;                                   // when the perfume time should be over
+static uint32_t g_perfumeDone = 0;                                   // when it was over
+static bool     g_perfumeDue  = false;                               // its banner is still to be stored
 static uint8_t g_tvOn = 0;                                           // counts the seconds the TV is on, up to TV_READY_COUNT
 
 /**
@@ -275,39 +282,44 @@ static int8_t zoneOf(int32_t v, int32_t low, int32_t high, int32_t back, int8_t 
 }
 
 /**
- * Accepts a new state after its hold time.
+ * Accepts a new state after its hold time. A return to normal is worth a
+ * banner only if the problem was shown before.
  *
  * @param w    The watched state.
  * @param seen State seen now.
  * @param hold Time it must last, ms.
  * @param now  Current TimeNow snapshot.
- * @returns True while a banner for the accepted state is still to be sent.
+ * @returns True while a banner for the accepted state is still to be sent;
+ *          zone 0 then means "back to normal".
  */
 static bool changed(Watch &w, int8_t seen, uint32_t hold, uint32_t now) { // accepts a new state after its hold time
     if (seen != w.next) { w.next = seen; w.since = now; }             // something new, start its time
     if (w.next != w.zone && (uint32_t)(now - w.since) >= hold) {      // it lasted long enough
+        w.due  = (w.next != 0) || !w.due;                             // a problem always, normal only if the problem was shown
         w.zone = w.next;                                              // accept it
-        w.told = false;                                               // nobody was told yet
     }
-    return w.zone != 0 && !w.told && g_tvOn >= TV_READY_COUNT;        // hold the banner back while the TV is off
+    return w.due && g_tvOn >= TV_READY_COUNT;                         // hold the banner back while the TV is off
 }
 
 /**
- * Stores the banner for a value outside its limits.
+ * Stores the banner for a value outside its limits, or back inside.
  *
  * @param w     The watched state.
  * @param title Title.
- * @param what  Text in front of the value.
+ * @param low   Text in front of a value that is too low.
+ * @param high  Text in front of a value that is too high.
  * @param v     Value in tenths.
- * @param limit Limit in tenths.
+ * @param min   Lower limit in tenths.
+ * @param max   Upper limit in tenths.
  * @param unit  Unit.
  * @returns void.
  */
-static void tell(Watch &w, const char *title, const char *what, int32_t v, int32_t limit, const char *unit) { // stores the banner for a value
+static void tell(Watch &w, const char *title, const char *low, const char *high, int32_t v, int32_t min, int32_t max, const char *unit) { // stores the banner for a value
     char text[80];                                                    // the message
     const int32_t a = v < 0 ? -v : v;                                 // the sign is written separately
-    snprintf(text, sizeof(text), "%s: %s%ld.%ld %s (limit %ld %s)", what, v < 0 ? "-" : "", (long)(a / 10), (long)(a % 10), unit, (long)(limit / 10), unit); // build it
-    w.told = tvNotify(title, text, SHOW_S);                           // if there is no room, the next look tries again
+    if (w.zone == 0) snprintf(text, sizeof(text), "OK again: %s%ld.%ld %s", v < 0 ? "-" : "", (long)(a / 10), (long)(a % 10), unit); // back to normal
+    else snprintf(text, sizeof(text), "%s: %s%ld.%ld %s (limit %ld %s)", w.zone < 0 ? low : high, v < 0 ? "-" : "", (long)(a / 10), (long)(a % 10), unit, (long)((w.zone < 0 ? min : max) / 10), unit); // too low or too high
+    w.due = !tvNotify(title, text, SHOW_S);                           // if there is no room, the next look tries again
 }
 
 /**
@@ -334,6 +346,55 @@ static void waterLevel() {                                            // announc
 }
 
 /**
+ * Greets with the time, the room temperature and the humidity once the TV
+ * has been turned on. A restart of the board while the TV is on does not
+ * greet. Values that are not known are left out.
+ *
+ * @returns void.
+ */
+static void welcome() {                                               // greets when the TV was turned on
+    static uint8_t off = 0;                                           // seconds the TV is off, up to 5
+    if (g_tvOn != 0) off = 0;                                         // it is on, or was a moment ago
+    else if (off < 5) off++;                                          // count the seconds
+    else g_welcome = true;                                            // really off, greet next time
+    if (!g_welcome || g_tvOn < TV_READY_COUNT) return;                // nothing to do yet
+
+    char text[80] = "";                                               // the message
+    size_t n = 0;                                                     // its length
+    if (NET::Date.time[_YY] > 0) n += snprintf(text + n, sizeof(text) - n, "It is %02u:%02u. ", (unsigned)NET::Date.time[_HH], (unsigned)NET::Date.time[_MI]); // the clock is set
+    if (!isnan(BME::State.Temperature)) {                             // a real temperature
+        const int32_t v = lroundf(BME::State.Temperature * 10.0f), a = v < 0 ? -v : v; // in tenths, sign separate
+        n += snprintf(text + n, sizeof(text) - n, "Room: %s%ld.%ld \xC2\xB0" "C. ", v < 0 ? "-" : "", (long)(a / 10), (long)(a % 10)); // add it
+    }
+    if (!isnan(BME::State.Humidity)) n += snprintf(text + n, sizeof(text) - n, "Humidity: %ld %%.", lroundf(BME::State.Humidity)); // a real humidity
+    if (n == 0 || tvNotify("Welcome", text, SHOW_S)) g_welcome = false; // done; if there is no room, the next look tries again
+}
+
+/**
+ * Notices the end of the diffuser's perfume mode. The diffuser only reports
+ * the remaining minutes, so the planned end is worked out from them: an end
+ * near it is "finished", an earlier one was cancelled and stays quiet, and
+ * so does an end because the water ran out.
+ *
+ * @param now Current TimeNow snapshot.
+ * @returns void.
+ */
+static void perfume(uint32_t now) {                                   // notices the end of the perfume mode
+    if (DIF::State.Mode != DIF_MODE_NO_RESPONSE) {                    // while it is silent its minutes are not real
+        const uint16_t left = DIF::State.ParfumMin;                   // remaining minutes, rounded up
+        if (left > 0 && left != g_perfume) g_perfumeEnd = now + left * 60000UL; // started or one minute less, this is most exact
+        if (left > 0) g_perfumeDue = false;                           // running again, the last end does not matter any more
+        else if (g_perfume > 0 && DIF::State.Mode != DIF_MODE_OUT_OF_WATER && (int32_t)(now - (g_perfumeEnd - PERFUME_EARLY_MS)) >= 0) { // it ended on time
+            g_perfumeDue  = true;                                     // tell it
+            g_perfumeDone = now;                                      // but not much later
+        }
+        g_perfume = left;                                             // remember for the next look
+    }
+    if (g_perfumeDue && (uint32_t)(now - g_perfumeDone) > PERFUME_KEEP_MS) g_perfumeDue = false; // the TV was off too long
+    if (g_perfumeDue && g_tvOn >= TV_READY_COUNT && tvNotify("Diffuser", "Perfume mode has finished.", SHOW_S)) g_perfumeDue = false; // say so once
+}
+
+/**
  * Looks at every watched state once per second and stores a banner when one
  * has changed to a problem.
  *
@@ -350,12 +411,15 @@ static void watch(uint32_t now) {                                     // looks a
     if (analogRead(TV_PIN) / TV_ADC_DIVIDER < 15) { if (g_tvOn < TV_READY_COUNT) g_tvOn++; } // the TV is on
     else g_tvOn = (g_tvOn > 5) ? g_tvOn - 5 : 0;                      // off; a single wrong reading does not count much
 
+    welcome();                                                        // comes before the banners that waited for the TV
+    perfume(now);                                                     // end of the perfume mode
+
     // Diffuser. While it is silent nobody knows its water, so that stays as it was.
     const bool silent = DIF::State.Mode == DIF_MODE_NO_RESPONSE;      // it does not answer
     const int8_t water = silent ? g_water.zone : (DIF::State.Mode == DIF_MODE_OUT_OF_WATER ? 1 : 0); // 1 = empty
-    if (changed(g_water, water, 0, now)) g_water.told = tvNotify("Diffuser", "Out of water. Please refill it.", SHOW_S); // the diffuser has already checked twice
+    if (changed(g_water, water, 0, now)) g_water.due = g_water.zone != 0 && !tvNotify("Diffuser", "Out of water. Please refill it.", SHOW_S); // the diffuser has already checked twice; no "OK again", it may only be trying once more
     const int8_t offline = NET::Connected_Cached() ? (silent ? 1 : 0) : g_offline.zone; // without our own WiFi we cannot tell
-    if (changed(g_offline, offline, OFFLINE_HOLD_MS, now)) g_offline.told = tvNotify("Diffuser", "Offline. It does not answer over WiFi.", SHOW_S); // silent for long enough
+    if (changed(g_offline, offline, OFFLINE_HOLD_MS, now)) g_offline.due = !tvNotify("Diffuser", g_offline.zone ? "Offline. It does not answer over WiFi." : "Back online.", SHOW_S); // silent, or back, for long enough
 
     waterLevel();                                                     // 15, 10, 5, 3 and 1 percent left
 
@@ -364,12 +428,12 @@ static void watch(uint32_t now) {                                     // looks a
     if (!isnan(hum)) {                                                // a real humidity
         const int32_t v = lroundf(hum * 10.0f);                       // in tenths, as it is shown
         if (changed(g_hum, zoneOf(v, HUM_LOW, HUM_HIGH, HUM_BACK, g_hum.zone), CLIMATE_HOLD_MS, now)) // outside for long enough
-            tell(g_hum, "Humidity", g_hum.zone < 0 ? "Air too dry" : "Air too humid", v, g_hum.zone < 0 ? HUM_LOW : HUM_HIGH, "%"); // say so
+            tell(g_hum, "Humidity", "Air too dry", "Air too humid", v, HUM_LOW, HUM_HIGH, "%"); // say so
     }
     if (!isnan(temp)) {                                               // a real temperature
         const int32_t v = lroundf(temp * 10.0f);                      // in tenths, as it is shown
         if (changed(g_temp, zoneOf(v, TEMP_LOW, TEMP_HIGH, TEMP_BACK, g_temp.zone), CLIMATE_HOLD_MS, now)) // outside for long enough
-            tell(g_temp, "Room temperature", g_temp.zone < 0 ? "Too cold" : "Too warm", v, g_temp.zone < 0 ? TEMP_LOW : TEMP_HIGH, "\xC2\xB0" "C"); // say so
+            tell(g_temp, "Room temperature", "Too cold", "Too warm", v, TEMP_LOW, TEMP_HIGH, "\xC2\xB0" "C"); // say so
     }
 
     // Supply. No sensor is not a problem, and the stability test loads it on purpose.
@@ -377,13 +441,15 @@ static void watch(uint32_t now) {                                     // looks a
     const int32_t mv = INA::State.MilliVolts, ma = INA::State.MilliAmps; // last reading
     if (changed(g_volt, zoneOf(mv, VOLT_LOW, VOLT_HIGH, VOLT_BACK, g_volt.zone), POWER_HOLD_MS, now)) { // outside for long enough
         char text[64];                                                // the message
-        snprintf(text, sizeof(text), "Voltage too %s: %ld.%02ld V (limit %s V)", g_volt.zone < 0 ? "low" : "high", (long)(mv / 1000), (long)(mv % 1000 / 10), g_volt.zone < 0 ? "11" : "12.5"); // build it
-        g_volt.told = tvNotify("Power supply", text, SHOW_S);         // say so
+        if (g_volt.zone == 0) snprintf(text, sizeof(text), "Voltage OK again: %ld.%02ld V", (long)(mv / 1000), (long)(mv % 1000 / 10)); // back to normal
+        else snprintf(text, sizeof(text), "Voltage too %s: %ld.%02ld V (limit %s V)", g_volt.zone < 0 ? "low" : "high", (long)(mv / 1000), (long)(mv % 1000 / 10), g_volt.zone < 0 ? "11" : "12.5"); // build it
+        g_volt.due = !tvNotify("Power supply", text, SHOW_S);         // say so
     }
     if (changed(g_amp, zoneOf(ma, AMP_LOW, AMP_HIGH, AMP_BACK, g_amp.zone), POWER_HOLD_MS, now)) { // outside for long enough
         char text[64];                                                // the message
-        snprintf(text, sizeof(text), "Current too high: %ld.%02ld A (limit 3 A)", (long)(ma / 1000), (long)(ma % 1000 / 10)); // build it
-        g_amp.told = tvNotify("Power supply", text, SHOW_S);          // say so
+        if (g_amp.zone == 0) snprintf(text, sizeof(text), "Current OK again"); // back to normal
+        else snprintf(text, sizeof(text), "Current too high: %ld.%02ld A (limit 3 A)", (long)(ma / 1000), (long)(ma % 1000 / 10)); // build it
+        g_amp.due = !tvNotify("Power supply", text, SHOW_S);          // say so
     }
 }
 
