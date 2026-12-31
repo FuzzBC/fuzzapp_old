@@ -521,6 +521,11 @@ sub-project. All six sub-projects are now finished — see the summary below.
   - [x] `void Setup()` — probes I2C 0x76/0x77, inits sensor, first read, schedules Check
   - [x] `void Check(SCHED::TaskId taskId)` — periodic temp/humidity read, pushes app update on change
 
+### `_rmk_ArduinoSide/_rmk_SmartTV_R4/src/TvNotify.cpp`
+- [x] **File Status: Finished** — full Doxygen-style header + file header + line-by-line comments added
+  - [x] `bool tvNotify(const char*, const char*, uint16_t)` — stores a TV banner, returns at once
+  - [x] `void Tick(uint32_t)` — watches the states and sends the waiting banners step by step
+
 ### `_rmk_ArduinoSide/_rmk_SmartTV_R4/src/Mqtt.cpp`
 - [x] **File Status: Finished** — full Doxygen-style header + file header + line-by-line comments added
   - [x] `static void buildTopics()` — lazily builds c2d/d2c topic strings from device id

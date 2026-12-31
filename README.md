@@ -99,7 +99,7 @@ Two vendored/forked libraries live alongside it as their own Gradle modules
 A module-split rebuild (`src/*.cpp`/`.h`, one module per subsystem — `Tv`,
 `Motion`, `Hb`, `Led`, `Lisens` (light sensor), `AppLink`, `DifLink`, `Net`,
 `Mqtt`, `MqttCred`, `Telnet`, `Debug`/`DebugConfig`, `Eeprom`, `Udpraw`,
-`Bme`, `Scheduler`, `Profile`); `_rmk_SmartTV_R4.ino` just wires each
+`Bme`, `TvNotify` (text banners on the TV), `Scheduler`, `Profile`); `_rmk_SmartTV_R4.ino` just wires each
 module's `Setup()`/`Loop()` together. Owns every LED zone (TV backlight,
 com/uCom, bed, lamp, 178-LED heartbeat), reads the TV-on sensor / motion
 sensors / light sensor / BME280 climate sensor, drives the diffuser over a

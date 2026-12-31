@@ -1,0 +1,401 @@
+/**
+ * File:        TvNotify.cpp
+ * Description: Text banners on the Samsung TV ("HA Notify" app, HTTP).
+ *              Sending is a small state machine: every Tick() does at most
+ *              one step and all waiting is done with timestamps. The WiFi
+ *              library itself can only wait for its chip, so one connection
+ *              attempt still holds the loop, but never longer than
+ *              MODEM_WAIT_MS per question to the chip. A TV that is on and
+ *              answers takes milliseconds.
+ * Author:      FuzzBC
+ * Date:        2026-12-31
+ */
+#include "TvNotify.h"                                                // this file's own declarations
+#include "Globals.h"                                                 // module states, TV_PIN, WiFiClient
+#include "Net.h"                                                     // NET::Connected_Cached(), NET::SetModemWait()
+#include "Ina.h"                                                     // supply voltage and current
+#include "PowerTest.h"                                               // PWRTEST::Active()
+#include "AppLink.h"                                                 // APP::termMsgLog
+#include <stdio.h>                                                   // snprintf
+#include <string.h>                                                  // strlen, memcmp
+#include <math.h>                                                    // isnan, lroundf
+
+namespace TVNOTIFY {                                                 // TV banner namespace
+
+/* --- the TV --- */
+static const char     TV_HOST[]        = "192.168.1.249";            // fixed address of the TV
+static const uint16_t NOTIFY_PORT      = 8099;                       // HA Notify app
+static const char     NOTIFY_PATH[]    = "/notify";                  // shows a banner
+static const uint16_t START_PORT       = 8001;                       // Samsung's own service, starts apps
+static const char     START_PATH[]     = "/api/v2/applications/HAnotifyPC.HANotify"; // starts the HA Notify app
+
+/* --- times --- */
+static const int      CONNECT_MS       = 250;                        // longest connection attempt
+static const uint32_t MODEM_WAIT_MS    = 300;                        // longest wait for one answer of the WiFi chip; must be above CONNECT_MS
+static const uint32_t REPLY_MS         = 2000;                       // longest wait for the HTTP answer
+static const uint32_t POLL_MS          = 100;                        // pause between two looks for the answer
+static const uint32_t APP_START_MS     = 4000;                       // time the TV app needs to start
+static const uint32_t KEEP_MS          = 60000;                      // a banner that could not start by then is dropped
+
+/* --- limits of the watched states, in tenths or in mV / mA --- */
+static const int32_t  HUM_LOW   = 350,   HUM_HIGH  = 700,   HUM_BACK  = 20;  // 35 % and 70 %, normal again 2 % inside
+static const int32_t  TEMP_LOW  = 180,   TEMP_HIGH = 250,   TEMP_BACK = 5;   // 18 C and 25 C, normal again 0.5 C inside
+static const int32_t  VOLT_LOW  = 11000, VOLT_HIGH = 12500, VOLT_BACK = 200; // 11 V and 12.5 V, normal again 0.2 V inside
+static const int32_t  AMP_LOW   = -32000, AMP_HIGH = 3000,  AMP_BACK  = 200; // 3 A, no lower limit, normal again 0.2 A inside
+static const uint32_t CLIMATE_HOLD_MS  = 60000;                      // climate must stay outside this long
+static const uint32_t OFFLINE_HOLD_MS  = 30000;                      // diffuser must be silent this long
+static const uint32_t POWER_HOLD_MS    = 3000;                       // supply must stay outside this long
+static const uint16_t SHOW_S           = 10;                         // how long these banners stay on the screen
+static const uint8_t  TV_READY_COUNT   = 20;                         // seconds the TV must be on, its network needs a moment
+
+/* --- waiting banners --- */
+static const uint8_t  SLOTS      = 2;                                // banners that can wait
+static const size_t   BODY_SIZE  = 208;                              // longest finished JSON text with its terminator
+static const size_t   TAIL_SIZE  = 20;                               // room kept for the end of the JSON text
+static const size_t   TITLE_END  = 72;                               // the title is cut here, so the message keeps its room
+static char     g_body[SLOTS][BODY_SIZE];                            // the JSON texts, slot 0 is the next one
+static uint16_t g_show[SLOTS];                                       // seconds each one stays on the screen
+static uint32_t g_added[SLOTS];                                      // when each one was stored
+static uint8_t  g_count = 0;                                         // how many are waiting
+
+/* --- sending --- */
+enum Step : uint8_t { IDLE, REPLY, START, START_REPLY, APP_WAIT };   // what the next Tick() has to do
+static WiFiClient g_client;                                          // the connection to the TV
+static uint8_t  g_step    = IDLE;                                    // current step
+static bool     g_retried = false;                                   // the TV app was already started for this banner
+static uint32_t g_from    = 0;                                       // start of the current waiting time
+static uint32_t g_polled  = 0;                                       // last look for an answer
+static uint32_t g_pause   = 0;                                       // pause after the last banner, so that it can be read
+
+/* --- watching --- */
+typedef struct Watch {                                               // memory of one watched state
+    int8_t   zone;                                                   // accepted state: 0 = normal, -1 = too low, 1 = too high or fault
+    int8_t   next;                                                   // state seen now, accepted after its hold time
+    bool     told;                                                   // the banner for this state was stored
+    uint32_t since;                                                  // when "next" was seen first
+} Watch;                                                             // type of one watched state
+static Watch   g_water, g_offline, g_hum, g_temp, g_volt, g_amp;     // one per event, all start as normal
+static uint8_t g_tvOn = 0;                                           // counts the seconds the TV is on, up to TV_READY_COUNT
+
+/**
+ * Appends text to a JSON string. Quotes, backslashes and line breaks are
+ * escaped, other control characters become a space. A text that is too long
+ * is cut between two characters, never inside one.
+ *
+ * @param dst Buffer.
+ * @param pos Write position.
+ * @param end First position that must stay free.
+ * @param src Text (UTF-8), NULL counts as empty.
+ * @returns The new write position.
+ */
+static size_t addEscaped(char *dst, size_t pos, size_t end, const char *src) { // appends text to a JSON string
+    if (src == NULL) return pos;                                      // nothing to add
+    while (*src) {                                                    // every character
+        const uint8_t c = (uint8_t)*src;                              // its first byte
+        char esc = 0;                                                 // letter behind the backslash, 0 = none
+        if (c == '"' || c == '\\') esc = (char)c;                     // these two escape as themselves
+        else if (c == '\n') esc = 'n';                                // line feed
+        else if (c == '\r') esc = 'r';                                // carriage return
+        else if (c == '\t') esc = 't';                                // tab
+        if (esc) {                                                    // needs a backslash
+            if (pos + 2 > end) break;                                 // no room for both
+            dst[pos++] = '\\';                                        // the backslash
+            dst[pos++] = esc;                                         // and its letter
+            src++;                                                    // next character
+            continue;                                                 // done with this one
+        }
+        size_t len = 1;                                               // bytes of this character
+        while (((uint8_t)src[len] & 0xC0) == 0x80) len++;             // a UTF-8 character may have more of them
+        if (pos + len > end) break;                                   // does not fit any more
+        for (size_t i = 0; i < len; i++) dst[pos++] = (c < 0x20) ? ' ' : src[i]; // copy it, control characters as a space
+        src += len;                                                   // next character
+    }
+    return pos;                                                       // where the next text goes
+}
+
+/**
+ * Asks the TV for a connection. Holds the loop for CONNECT_MS at most when
+ * nobody answers.
+ *
+ * @param port TCP port on the TV.
+ * @returns True when connected.
+ */
+static bool open(uint16_t port) {                                     // connects to the TV
+    g_client.setConnectionTimeout(CONNECT_MS);                        // the library default would wait far longer
+    if (g_client.connect(TV_HOST, port)) return true;                 // connected
+    g_client.stop();                                                  // give the socket back
+    return false;                                                     // no connection
+}
+
+/**
+ * Sends one HTTP POST over the open connection.
+ *
+ * @param port Port, for the Host line.
+ * @param path Path on the TV.
+ * @param body JSON text, may be empty.
+ * @returns True when the WiFi chip accepted all of it.
+ */
+static bool post(uint16_t port, const char *path, const char *body) { // sends one HTTP POST
+    char head[192];                                                   // request line and headers
+    const size_t bodyLen = strlen(body);                              // size of the JSON text
+    const int n = snprintf(head, sizeof(head), "POST %s HTTP/1.1\r\nHost: %s:%u\r\nContent-Type: application/json\r\nContent-Length: %u\r\nConnection: close\r\n\r\n",
+        path, TV_HOST, (unsigned)port, (unsigned)bodyLen);            // build the headers
+    if (n <= 0 || (size_t)n >= sizeof(head)) return false;            // did not fit
+    if (g_client.write((const uint8_t *)head, (size_t)n) != (size_t)n) return false; // send the headers
+    return bodyLen == 0 || g_client.write((const uint8_t *)body, bodyLen) == bodyLen; // send the text
+}
+
+/**
+ * Looks for the HTTP answer without waiting for it.
+ *
+ * @param now Current TimeNow snapshot.
+ * @returns The HTTP status, 0 = nothing yet, -1 = no valid answer in time.
+ */
+static int reply(uint32_t now) {                                      // looks for the HTTP answer
+    if ((uint32_t)(now - g_polled) < POLL_MS) return 0;               // looked a moment ago
+    g_polled = now;                                                   // remember this look
+    char line[13] = "";                                               // "HTTP/1.1 200" and its terminator
+    if (g_client.available() < 12) return ((uint32_t)(now - g_from) >= REPLY_MS) ? -1 : 0; // not there yet
+    if (g_client.read((uint8_t *)line, 12) != 12) return -1;          // could not be read
+    if (memcmp(line, "HTTP/1.", 7) != 0) return -1;                   // not an HTTP answer
+    return atoi(line + 9);                                            // the status number
+}
+
+/**
+ * Ends the current banner, sent or not, and makes room for the next one.
+ *
+ * @param now   Current TimeNow snapshot.
+ * @param shown True when the TV accepted it.
+ * @param why   Short reason for the log.
+ * @param code  HTTP status, 0 if there is none.
+ * @returns void.
+ */
+static void finish(uint32_t now, bool shown, const char *why, int code) { // ends the current banner
+    APP::termMsgLog(shown ? APP_LOG_INF : APP_LOG_WRN, APP_SRC_SYS, "TVNOTIFY", __func__, "banner %s: %s [%d]", shown ? "shown" : "NOT shown", why, code); // log the result
+    g_pause = shown ? g_show[0] * 1000UL : 0;                         // leave it on the screen before the next one
+    for (uint8_t i = 1; i < g_count; i++) {                           // move the others up
+        memcpy(g_body[i - 1], g_body[i], BODY_SIZE);                  // text
+        g_show[i - 1]  = g_show[i];                                   // duration
+        g_added[i - 1] = g_added[i];                                  // age
+    }
+    g_count--;                                                        // one less
+    g_retried = false;                                                // the next one has its own second try
+    g_from = now;                                                     // the pause starts now
+    g_step = IDLE;                                                    // ready
+}
+
+/**
+ * Tries to hand the first waiting banner to the TV app.
+ *
+ * @param now Current TimeNow snapshot.
+ * @returns void.
+ */
+static void send(uint32_t now) {                                      // hands the banner to the TV app
+    if (!open(NOTIFY_PORT)) {                                         // the app does not answer
+        if (g_retried) finish(now, false, "app does not answer", 0);  // this was the second try
+        else g_step = START;                                          // start the app in the next pass
+        return;                                                       // nothing sent
+    }
+    if (!post(NOTIFY_PORT, NOTIFY_PATH, g_body[0])) {                 // the connection broke
+        g_client.stop();                                              // close it
+        finish(now, false, "sending failed", 0);                      // not repeated, it may have arrived
+        return;                                                       // done
+    }
+    g_from = g_polled = now;                                          // the answer has REPLY_MS from now on
+    g_step = REPLY;                                                   // wait for it
+}
+
+/**
+ * Does the next step of the current banner, if one is due.
+ *
+ * @param now Current TimeNow snapshot.
+ * @returns void.
+ */
+static void sendStep(uint32_t now) {                                  // does the next sending step
+    int code;                                                         // HTTP status
+    switch (g_step) {                                                 // where are we?
+        case IDLE:                                                    // a banner is waiting
+            if ((uint32_t)(now - g_from) < g_pause) return;           // the last one is still on the screen
+            g_pause = 0;                                              // the pause is over
+            if (!NET::Connected_Cached() || (LED::State.Enabled && TV::State.Transitioning)) { // no WiFi, or a TV on/off effect that must not stutter
+                if ((uint32_t)(now - g_added[0]) > KEEP_MS + g_show[0] * 1000UL) finish(now, false, "waited too long", 0); // old news
+                return;                                               // try again in the next pass
+            }
+            send(now);                                                // first try
+            return;                                                   // one step per pass
+
+        case REPLY:                                                   // the banner was sent
+            code = reply(now);                                        // is the answer there?
+            if (code == 0) return;                                    // not yet
+            g_client.stop();                                          // close the connection
+            finish(now, code == 200, code < 0 ? "no answer" : "HTTP status", code < 0 ? 0 : code); // 200 = shown
+            return;                                                   // done
+
+        case START:                                                   // the app is not running
+            g_retried = true;                                         // only once per banner
+            if (!open(START_PORT)) { finish(now, false, "TV does not answer", 0); return; } // the TV is off
+            if (!post(START_PORT, START_PATH, "")) { g_client.stop(); finish(now, false, "app start failed", 0); return; } // the connection broke
+            g_from = g_polled = now;                                  // the answer has REPLY_MS from now on
+            g_step = START_REPLY;                                     // wait for it
+            return;                                                   // one step per pass
+
+        case START_REPLY:                                             // the start was requested
+            code = reply(now);                                        // is the answer there?
+            if (code == 0) return;                                    // not yet
+            g_client.stop();                                          // close the connection
+            if (code != 200) APP::termMsgLog(APP_LOG_WRN, APP_SRC_SYS, "TVNOTIFY", __func__, "app start answered [%d]", code); // the second try will show if it runs
+            g_from = now;                                             // the app starts now
+            g_step = APP_WAIT;                                        // give it time
+            return;                                                   // one step per pass
+
+        case APP_WAIT:                                                // the app is starting
+            if ((uint32_t)(now - g_from) >= APP_START_MS) send(now);  // second and last try
+            return;                                                   // done for this pass
+    }
+}
+
+/**
+ * Compares a value with its limits. Once outside, it must come back by
+ * "back" before it counts as normal, so a value that hovers around a limit
+ * sends one banner and not many.
+ *
+ * @param v    Value.
+ * @param low  Below this is too low.
+ * @param high Above this is too high.
+ * @param back Distance to come back.
+ * @param was  The state accepted so far.
+ * @returns -1 too low, 0 normal, 1 too high.
+ */
+static int8_t zoneOf(int32_t v, int32_t low, int32_t high, int32_t back, int8_t was) { // compares a value with its limits
+    if (v < low  || (was < 0 && v < low + back))  return -1;          // too low, or not far enough back
+    if (v > high || (was > 0 && v > high - back)) return 1;           // too high, or not far enough back
+    return 0;                                                         // normal
+}
+
+/**
+ * Accepts a new state after its hold time.
+ *
+ * @param w    The watched state.
+ * @param seen State seen now.
+ * @param hold Time it must last, ms.
+ * @param now  Current TimeNow snapshot.
+ * @returns True while a banner for the accepted state is still to be sent.
+ */
+static bool changed(Watch &w, int8_t seen, uint32_t hold, uint32_t now) { // accepts a new state after its hold time
+    if (seen != w.next) { w.next = seen; w.since = now; }             // something new, start its time
+    if (w.next != w.zone && (uint32_t)(now - w.since) >= hold) {      // it lasted long enough
+        w.zone = w.next;                                              // accept it
+        w.told = false;                                               // nobody was told yet
+    }
+    return w.zone != 0 && !w.told && g_tvOn >= TV_READY_COUNT;        // hold the banner back while the TV is off
+}
+
+/**
+ * Stores the banner for a value outside its limits.
+ *
+ * @param w     The watched state.
+ * @param title Title.
+ * @param what  Text in front of the value.
+ * @param v     Value in tenths.
+ * @param limit Limit in tenths.
+ * @param unit  Unit.
+ * @returns void.
+ */
+static void tell(Watch &w, const char *title, const char *what, int32_t v, int32_t limit, const char *unit) { // stores the banner for a value
+    char text[80];                                                    // the message
+    const int32_t a = v < 0 ? -v : v;                                 // the sign is written separately
+    snprintf(text, sizeof(text), "%s: %s%ld.%ld %s (limit %ld %s)", what, v < 0 ? "-" : "", (long)(a / 10), (long)(a % 10), unit, (long)(limit / 10), unit); // build it
+    w.told = tvNotify(title, text, SHOW_S);                           // if there is no room, the next look tries again
+}
+
+/**
+ * Looks at every watched state once per second and stores a banner when one
+ * has changed to a problem.
+ *
+ * @param now Current TimeNow snapshot.
+ * @returns void.
+ */
+static void watch(uint32_t now) {                                     // looks at the watched states
+    static uint32_t last = 0;                                         // time of the last look
+    if ((uint32_t)(now - last) < 1000) return;                        // once per second is enough
+    last = now;                                                       // remember this one
+
+    // The pin is read here and not taken from TV::State, which stands still
+    // while the lights are switched off in the app. Same limit as TV::Status().
+    if (analogRead(TV_PIN) / TV_ADC_DIVIDER < 15) { if (g_tvOn < TV_READY_COUNT) g_tvOn++; } // the TV is on
+    else g_tvOn = (g_tvOn > 5) ? g_tvOn - 5 : 0;                      // off; a single wrong reading does not count much
+
+    // Diffuser. While it is silent nobody knows its water, so that stays as it was.
+    const bool silent = DIF::State.Mode == DIF_MODE_NO_RESPONSE;      // it does not answer
+    const int8_t water = silent ? g_water.zone : (DIF::State.Mode == DIF_MODE_OUT_OF_WATER ? 1 : 0); // 1 = empty
+    if (changed(g_water, water, 0, now)) g_water.told = tvNotify("Diffuser", "Out of water. Please refill it.", SHOW_S); // the diffuser has already checked twice
+    const int8_t offline = NET::Connected_Cached() ? (silent ? 1 : 0) : g_offline.zone; // without our own WiFi we cannot tell
+    if (changed(g_offline, offline, OFFLINE_HOLD_MS, now)) g_offline.told = tvNotify("Diffuser", "Offline. It does not answer over WiFi.", SHOW_S); // silent for long enough
+
+    // Climate. A missing sensor reads NaN and changes nothing.
+    const float hum = BME::State.Humidity, temp = BME::State.Temperature; // last readings
+    if (!isnan(hum)) {                                                // a real humidity
+        const int32_t v = lroundf(hum * 10.0f);                       // in tenths, as it is shown
+        if (changed(g_hum, zoneOf(v, HUM_LOW, HUM_HIGH, HUM_BACK, g_hum.zone), CLIMATE_HOLD_MS, now)) // outside for long enough
+            tell(g_hum, "Humidity", g_hum.zone < 0 ? "Air too dry" : "Air too humid", v, g_hum.zone < 0 ? HUM_LOW : HUM_HIGH, "%"); // say so
+    }
+    if (!isnan(temp)) {                                               // a real temperature
+        const int32_t v = lroundf(temp * 10.0f);                      // in tenths, as it is shown
+        if (changed(g_temp, zoneOf(v, TEMP_LOW, TEMP_HIGH, TEMP_BACK, g_temp.zone), CLIMATE_HOLD_MS, now)) // outside for long enough
+            tell(g_temp, "Room temperature", g_temp.zone < 0 ? "Too cold" : "Too warm", v, g_temp.zone < 0 ? TEMP_LOW : TEMP_HIGH, "\xC2\xB0" "C"); // say so
+    }
+
+    // Supply. No sensor is not a problem, and the stability test loads it on purpose.
+    if (INA::State.Status == INA::NO_SENSOR || PWRTEST::Active()) return; // nothing to judge
+    const int32_t mv = INA::State.MilliVolts, ma = INA::State.MilliAmps; // last reading
+    if (changed(g_volt, zoneOf(mv, VOLT_LOW, VOLT_HIGH, VOLT_BACK, g_volt.zone), POWER_HOLD_MS, now)) { // outside for long enough
+        char text[64];                                                // the message
+        snprintf(text, sizeof(text), "Voltage too %s: %ld.%02ld V (limit %s V)", g_volt.zone < 0 ? "low" : "high", (long)(mv / 1000), (long)(mv % 1000 / 10), g_volt.zone < 0 ? "11" : "12.5"); // build it
+        g_volt.told = tvNotify("Power supply", text, SHOW_S);         // say so
+    }
+    if (changed(g_amp, zoneOf(ma, AMP_LOW, AMP_HIGH, AMP_BACK, g_amp.zone), POWER_HOLD_MS, now)) { // outside for long enough
+        char text[64];                                                // the message
+        snprintf(text, sizeof(text), "Current too high: %ld.%02ld A (limit 3 A)", (long)(ma / 1000), (long)(ma % 1000 / 10)); // build it
+        g_amp.told = tvNotify("Power supply", text, SHOW_S);          // say so
+    }
+}
+
+/**
+ * Watches the states and sends the waiting banners, one small step per call.
+ *
+ * @param now Current TimeNow snapshot.
+ * @returns void.
+ */
+void Tick(uint32_t now) {                                             // call every loop()
+    watch(now);                                                       // may store a banner
+    if (g_count == 0) return;                                         // nothing to send
+    NET::SetModemWait(MODEM_WAIT_MS);                                 // a failed connection costs the full limit, so keep it short
+    sendStep(now);                                                    // one step
+    NET::SetModemWait(NET_MODEM_WAIT_MS);                             // back to the normal limit
+}
+
+} // namespace TVNOTIFY
+
+/**
+ * Shows a banner on the TV. Returns at once, TVNOTIFY::Tick() sends it. Call
+ * it when a state changes, not on every loop() pass.
+ *
+ * @param title   Title, long ones are cut.
+ * @param message Text, long ones are cut.
+ * @param seconds How long it stays on the screen.
+ * @returns False when two banners are already waiting and this one was not stored.
+ */
+bool tvNotify(const char *title, const char *message, uint16_t seconds) { // shows a banner on the TV
+    using namespace TVNOTIFY;                                         // the queue lives there
+    if (g_count >= SLOTS) return false;                               // no room
+    char *b = g_body[g_count];                                        // the free slot
+    size_t n = snprintf(b, BODY_SIZE, "{\"title\":\"");               // start of the JSON text
+    n = addEscaped(b, n, TITLE_END, title);                           // the title
+    n += snprintf(b + n, BODY_SIZE - n, "\",\"message\":\"");         // between the two
+    n = addEscaped(b, n, BODY_SIZE - TAIL_SIZE, message);             // the message
+    snprintf(b + n, BODY_SIZE - n, "\",\"timeout\":%u}", (unsigned)seconds); // the duration and the end
+    g_show[g_count]  = seconds;                                       // remember it for the pause afterwards
+    g_added[g_count] = millis();                                      // and when it was stored
+    g_count++;                                                        // one more is waiting
+    return true;                                                      // stored
+}

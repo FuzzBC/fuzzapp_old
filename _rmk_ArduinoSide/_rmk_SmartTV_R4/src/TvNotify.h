@@ -1,0 +1,22 @@
+#pragma once                                                          // include this header only once per source file
+/**
+ * File: TvNotify.h
+ * Description: Text banners on the Samsung TV, through the "HA Notify" app
+ *              that runs on it (HTTP, port 8099). tvNotify() only stores the
+ *              banner and returns at once; TVNOTIFY::Tick() sends it in small
+ *              steps, starts the TV app when it is not running and tries once
+ *              more. Tick() also watches the states that send a banner by
+ *              themselves: diffuser out of water or offline, humidity, room
+ *              temperature and the 12 V supply.
+ * Author: FuzzBC
+ * Date: 2026-12-31
+ */
+#include <Arduino.h>                                                    // core Arduino types
+
+bool tvNotify(const char *title, const char *message, uint16_t seconds); // shows a banner on the TV; false = two are already waiting, nothing was stored
+
+namespace TVNOTIFY {                                                    // TV banner namespace
+
+void Tick(uint32_t now);                                                // call every loop(): watches the states and sends the waiting banners
+
+} // namespace TVNOTIFY

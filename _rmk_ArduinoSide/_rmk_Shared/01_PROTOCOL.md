@@ -393,3 +393,38 @@ is also a live, continuous correctness check on the codec itself.
   applies it and keeps it in its own EEPROM, and the board takes over whatever `TELEM_DIFFUSER_STATUS` reports.
   Mode 2 of `SET_POWER_TEST` respects all three. Writing one with `SETTINGS_WRITE` while that test runs takes
   effect at once, and the value stays after the test.
+
+---
+
+## 10. TV banners (HTTP, SmartTV board → Samsung TV)
+
+Separate from the binary protocol: no opcode, no ACK tier, and nothing changes for the app or the Diffuser. The board
+(`src/TvNotify.cpp`) is an HTTP client of the "HA Notify" app on the TV at `192.168.1.249`.
+
+| Step | Request | Success |
+|---|---|---|
+| Show a banner | `POST :8099/notify`, `Content-Type: application/json`, `{"title":"...","message":"...","timeout":10}` | HTTP 200 |
+| Start the app | `POST :8001/api/v2/applications/HAnotifyPC.HANotify`, empty body | HTTP 200 |
+| Check the app (not used by the board) | `GET :8099/health` | `{"ok":true}` |
+
+- `tvNotify(title, message, seconds)` stores the banner and returns at once. Two can wait; it returns false when there
+  is no room. Quotes, backslashes and line breaks are escaped; long texts are cut (the whole JSON text is at most 207 bytes).
+- No connection on 8099: the board starts the app, waits 4 s and tries once more. A banner that was sent but not
+  answered with 200 within 2 s is not repeated, because it may already be on the screen.
+- One connection attempt can hold the loop for about 0.3 s when nobody answers, at most one attempt per pass. Banners
+  wait while a TV on/off effect runs, and are dropped if they cannot be started within about a minute.
+
+A banner is sent once when a state begins, and again only after it has been normal in between:
+
+| Banner | Sent when | Must last | Normal again |
+|---|---|---|---|
+| Diffuser out of water | Diffuser status mode 5 | - | any other mode, silence does not count |
+| Diffuser offline | status polls stay unanswered while the board has WiFi | 30 s | it answers |
+| Humidity | below 35 % or above 70 % | 60 s | 37 % / 68 % |
+| Room temperature | below 18 °C or above 25 °C | 60 s | 18.5 °C / 24.5 °C |
+| Power supply, voltage | below 11 V or above 12.5 V | 3 s | 11.2 V / 12.3 V |
+| Power supply, current | above 3 A | 3 s | 2.8 A |
+
+These banners are held back until the TV sense pin has shown "on" for about 20 s, and are sent then if the problem is
+still there. Without an INA219, and during `SET_POWER_TEST`, the supply is not judged. The states live in RAM, so a
+problem that is still there after a restart of the board is announced again.

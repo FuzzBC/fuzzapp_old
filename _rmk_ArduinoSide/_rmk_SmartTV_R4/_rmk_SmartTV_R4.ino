@@ -23,6 +23,7 @@
  *   UDP 8439   diffuser board, same frame format
  *   UDP 5568   ambilight colour stream from the PC
  *   TCP 23     Telnet console, output is off until the app enables it
+ *   HTTP       text banners on the TV, POST to its "HA Notify" app (port 8099)
  *   MQTT/TLS   cloud route for the phone when it is away from home; it is
  *              paused on purpose while an ambilight stream is running
  *
@@ -34,6 +35,7 @@
  *   AppLink    phone protocol, colour sync      DifLink   diffuser commands
  *   Net        WiFi and NTP clock               Mqtt      cloud link
  *   Eeprom     settings, colours                MqttCred  cloud login
+ *   TvNotify   text banners on the TV, tvNotify(), and what triggers them
  *   WifiFx     WiFi connecting effect (COM)     Telnet, Debug, Diag  console, log, reports
  *
  * HOW IT RUNS
@@ -58,6 +60,7 @@
 #include "src/Bme.h"                                                  // BME280 temperature and humidity
 #include "src/PowerTest.h"                                            // supply stability test
 #include "src/Ina.h"                                                  // INA219 supply voltage and current
+#include "src/TvNotify.h"                                             // text banners on the TV
 #include "src/Net.h"                                                  // WiFi link and NTP clock
 #include "src/WifiFx.h"                                               // WiFi connecting effect on the COM LEDs
 #include "src/AppLink.h"                                              // phone-app protocol
@@ -188,6 +191,7 @@ void loop() {                                                         // runs fo
 
     INA::Tick(TimeNow);                                               // read the supply voltage and current once per second
     PWRTEST::Tick(TimeNow);                                           // supply stability test, does nothing unless LEDsTools started it
+    TVNOTIFY::Tick(TimeNow);                                          // watch for problems and send the waiting TV banners, one small step per pass
 
     // Coalesced app colour sync: flush at most one TELEM_COLOR_SYNC frame
     // per FPS period, draining every LED marked dirty since the last flush.
