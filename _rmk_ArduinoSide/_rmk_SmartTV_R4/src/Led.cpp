@@ -1209,7 +1209,8 @@ void setDualColorMapping(uint8_t r1, uint8_t g1, uint8_t b1, uint8_t r2, uint8_t
         const uint8_t   br   = EE::Get(zone.brIdx);                     // this zone's configured brightness
         for (int i = 0; i < zone.count; i++) {                           // walk every pixel in this zone
             int n = (zone.start == LED_START_I_UCOM) ? UCOM(i) : (zone.start + i); // resolve via UCOM's reversed mapper, or direct offset
-            const bool left = (i < half);                                // whether this pixel is in the left half
+            // LAMP is mounted mirrored, so its first half shows the right colour.
+            const bool left = (i < half) != (zone.start == LED_START_I_LAMP); // whether this pixel takes the left colour
             LED::State.StoredColor[n]      = left ? CRGB(r1, g1, b1) : CRGB(r2, g2, b2); // store the matching half's colour
             LED::State.StoredBrightness[n] = br;                         // store the zone's configured brightness
             EE::MarkColorChanged(n);                                     // flag this LED's colour dirty for EEPROM
