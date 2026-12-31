@@ -45,6 +45,7 @@ static const int32_t  AMP_LOW   = -32000, AMP_HIGH = 3000,  AMP_BACK  = 200; // 
 static const uint32_t CLIMATE_HOLD_MS  = 60000;                      // climate must stay outside this long
 static const uint32_t OFFLINE_HOLD_MS  = 30000;                      // diffuser must be silent this long
 static const uint32_t POWER_HOLD_MS    = 3000;                       // supply must stay outside this long
+static const uint8_t  WATER_LEVELS[]   = { 15, 10, 5, 3, 1 };         // estimated water left, percent; one banner at each of them
 static const uint16_t SHOW_S           = 10;                         // how long these banners stay on the screen
 static const uint8_t  TV_READY_COUNT   = 20;                         // seconds the TV must be on, its network needs a moment
 
@@ -75,6 +76,7 @@ typedef struct Watch {                                               // memory o
     uint32_t since;                                                  // when "next" was seen first
 } Watch;                                                             // type of one watched state
 static Watch   g_water, g_offline, g_hum, g_temp, g_volt, g_amp;     // one per event, all start as normal
+static uint8_t g_levels = 0;                                         // how many of WATER_LEVELS were announced since the last refill
 static uint8_t g_tvOn = 0;                                           // counts the seconds the TV is on, up to TV_READY_COUNT
 
 /**
@@ -309,6 +311,29 @@ static void tell(Watch &w, const char *title, const char *what, int32_t v, int32
 }
 
 /**
+ * Announces the falling water level of the diffuser, once at each of
+ * WATER_LEVELS. The level is not measured: it is the usage since the last
+ * refill compared with the average of the earlier fillings, the same number
+ * the app shows. If several levels were passed while the TV was off, only
+ * the present one is announced.
+ *
+ * @returns void.
+ */
+static void waterLevel() {                                            // announces the falling water level
+    if (DIF::State.Mode == DIF_MODE_NO_RESPONSE || DIF::State.Mode == DIF_MODE_OUT_OF_WATER) return; // unknown, or empty, which has its own banner
+    int32_t pct = 100;                                                // no estimate before the first complete filling
+    if (DIF::State.UsageRefillCount > 0 && DIF::State.UsageAvgMin > 0) pct = 100 - (int32_t)DIF::State.UsageAccumMin * 100 / DIF::State.UsageAvgMin; // same formula as in the app
+    if (pct < 0) pct = 0;                                             // this filling lasts longer than the average
+    uint8_t passed = 0;                                               // levels reached now
+    while (passed < sizeof(WATER_LEVELS) && pct <= WATER_LEVELS[passed]) passed++; // count them
+    if (passed < g_levels) g_levels = passed;                         // refilled, all of them count again
+    if (passed == g_levels || g_tvOn < TV_READY_COUNT) return;        // nothing new, or nobody can see it
+    char text[64];                                                    // the message
+    snprintf(text, sizeof(text), "Water is low: about %ld %% left.", (long)pct); // build it
+    if (tvNotify("Diffuser", text, SHOW_S)) g_levels = passed;        // if there is no room, the next look tries again
+}
+
+/**
  * Looks at every watched state once per second and stores a banner when one
  * has changed to a problem.
  *
@@ -331,6 +356,8 @@ static void watch(uint32_t now) {                                     // looks a
     if (changed(g_water, water, 0, now)) g_water.told = tvNotify("Diffuser", "Out of water. Please refill it.", SHOW_S); // the diffuser has already checked twice
     const int8_t offline = NET::Connected_Cached() ? (silent ? 1 : 0) : g_offline.zone; // without our own WiFi we cannot tell
     if (changed(g_offline, offline, OFFLINE_HOLD_MS, now)) g_offline.told = tvNotify("Diffuser", "Offline. It does not answer over WiFi.", SHOW_S); // silent for long enough
+
+    waterLevel();                                                     // 15, 10, 5, 3 and 1 percent left
 
     // Climate. A missing sensor reads NaN and changes nothing.
     const float hum = BME::State.Humidity, temp = BME::State.Temperature; // last readings

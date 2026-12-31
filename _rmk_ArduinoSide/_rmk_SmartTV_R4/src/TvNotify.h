@@ -6,7 +6,7 @@
  *              banner and returns at once; TVNOTIFY::Tick() sends it in small
  *              steps, starts the TV app when it is not running and tries once
  *              more. Tick() also watches the states that send a banner by
- *              themselves: diffuser out of water or offline, humidity, room
+ *              themselves: diffuser low, out of water or offline, humidity, room
  *              temperature and the 12 V supply.
  * Author: FuzzBC
  * Date: 2026-12-31

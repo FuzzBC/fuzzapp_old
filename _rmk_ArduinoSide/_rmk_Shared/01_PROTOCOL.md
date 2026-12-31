@@ -419,11 +419,16 @@ A banner is sent once when a state begins, and again only after it has been norm
 | Banner | Sent when | Must last | Normal again |
 |---|---|---|---|
 | Diffuser out of water | Diffuser status mode 5 | - | any other mode, silence does not count |
+| Diffuser water low | estimate falls to 15, 10, 5, 3 or 1 %, one banner each | - | refilled |
 | Diffuser offline | status polls stay unanswered while the board has WiFi | 30 s | it answers |
 | Humidity | below 35 % or above 70 % | 60 s | 37 % / 68 % |
 | Room temperature | below 18 °C or above 25 °C | 60 s | 18.5 °C / 24.5 °C |
 | Power supply, voltage | below 11 V or above 12.5 V | 3 s | 11.2 V / 12.3 V |
 | Power supply, current | above 3 A | 3 s | 2.8 A |
+
+The water level is an estimate, not a measurement: `100 - usage_min * 100 / avg_min` from `TELEM_DIFFUSER_STATUS`, the
+same number the app shows. There is none before the first complete filling. If several levels were passed while the TV
+was off, only the present one is announced.
 
 These banners are held back until the TV sense pin has shown "on" for about 20 s, and are sent then if the problem is
 still there. Without an INA219, and during `SET_POWER_TEST`, the supply is not judged. The states live in RAM, so a
