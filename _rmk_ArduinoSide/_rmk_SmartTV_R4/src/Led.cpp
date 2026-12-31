@@ -417,6 +417,20 @@ void RedrawLimited(bool hb) {                                         // same co
 }
 
 /**
+ * Position on the back strip of a BED or LAMP LED. The LAMP strip is
+ * mounted the other way round, so its order is reversed here and only
+ * here: everywhere else (effects, app, LEDsTools) LAMP runs left to right
+ * like every other zone.
+ *
+ * @param gIdx Global LED index, in the BED or LAMP zone.
+ * @returns The pixel's position on stripBack.
+ */
+static inline uint16_t backStripPos(int gIdx) {                     // BED/LAMP LED -> pixel on the back strip
+    if (gIdx >= LED_START_I_LAMP) gIdx = LED_START_I_LAMP + (LED_START_I_HB - 1 - gIdx); // LAMP: count from the far end
+    return gIdx - LED_START_I_BED;                                     // the strip starts with BED
+}
+
+/**
  * Writes raw RGB directly to the correct physical strip buffer (no
  * gamma, no state tracking - the bare hardware write primitive). Writes to
  * the COM LEDs are dropped while the WiFi connecting effect owns them, and
@@ -436,7 +450,7 @@ void H_writeStripPixel(int gIdx, uint8_t r, uint8_t g, uint8_t b) { // writes ra
     if (gIdx < (LED_START_I_UCOM + LED_UCOM_NUM)) {                    // TV/COM/UCOM zones live on the front strip
         stripFront.setPixelColor(gIdx, stripFront.Color(r, g, b));     // write to the front strip
     } else if (gIdx < LED_START_I_HB) {                                 // BED/LAMP zones live on the back strip
-        stripBack.setPixelColor(gIdx - LED_START_I_BED, stripBack.Color(r, g, b)); // write to the back strip, offset-adjusted
+        stripBack.setPixelColor(backStripPos(gIdx), stripBack.Color(r, g, b)); // write to the back strip
     } else {                                                             // HB zone lives on its own dedicated strip
         stripHB.setPixelColor(gIdx - LED_START_I_HB, stripHB.Color(r, g, b)); // write to the HB strip, offset-adjusted
     }
@@ -451,7 +465,7 @@ void H_writeStripPixel(int gIdx, uint8_t r, uint8_t g, uint8_t b) { // writes ra
 CRGB H_readStripPixel(int gIdx) {                                   // reads raw RGB from the correct physical strip buffer
     uint32_t c;                                                         // packed colour read from the strip
     if (gIdx < (LED_START_I_UCOM + LED_UCOM_NUM)) c = stripFront.getPixelColor(gIdx); // read from the front strip
-    else if (gIdx < LED_START_I_HB)               c = stripBack.getPixelColor(gIdx - LED_START_I_BED); // read from the back strip, offset-adjusted
+    else if (gIdx < LED_START_I_HB)               c = stripBack.getPixelColor(backStripPos(gIdx)); // read from the back strip
     else                                          c = stripHB.getPixelColor(gIdx - LED_START_I_HB); // read from the HB strip, offset-adjusted
     return CRGB((uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);   // unpack into a CRGB struct
 }
@@ -1209,8 +1223,7 @@ void setDualColorMapping(uint8_t r1, uint8_t g1, uint8_t b1, uint8_t r2, uint8_t
         const uint8_t   br   = EE::Get(zone.brIdx);                     // this zone's configured brightness
         for (int i = 0; i < zone.count; i++) {                           // walk every pixel in this zone
             int n = (zone.start == LED_START_I_UCOM) ? UCOM(i) : (zone.start + i); // resolve via UCOM's reversed mapper, or direct offset
-            // LAMP is mounted mirrored, so its first half shows the right colour.
-            const bool left = (i < half) != (zone.start == LED_START_I_LAMP); // whether this pixel takes the left colour
+            const bool left = (i < half);                                // whether this pixel is in the left half
             LED::State.StoredColor[n]      = left ? CRGB(r1, g1, b1) : CRGB(r2, g2, b2); // store the matching half's colour
             LED::State.StoredBrightness[n] = br;                         // store the zone's configured brightness
             EE::MarkColorChanged(n);                                     // flag this LED's colour dirty for EEPROM
