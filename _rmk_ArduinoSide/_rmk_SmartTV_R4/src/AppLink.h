@@ -52,6 +52,8 @@ void updSettings();                                                     // pushe
 void updColors_Force();                                                 // pushes a full (non-delta) colour sync
 void updDeltaColors();                                                  // pushes only the LEDs flagged changed since the last sync
 bool updLux();                                                          // pushes the current lux reading if it changed
+void sendPowerTest(uint8_t state, uint8_t level, uint8_t reason, uint8_t diffuser); // sends one TELEM_POWER_TEST sample with the last supply reading
+bool updPower();                                                        // pushes the supply voltage/current if it changed enough
 void Notify_Saved(uint8_t result);                                     // notifies the app that a save/EEPROM write completed
 
 void termMsgLog(uint8_t level, uint8_t source, const char *ns, const char *func, const char *format, ...); // formats and sends one log line over the LOG opcode
@@ -62,6 +64,7 @@ Proto::AckResult SaveMqttCredentials(const char *user, const char *pass); // val
 // -- diffuser relay bridge (called from DifLink.cpp) --
 void RelayDiffuserAck(uint8_t appSeq, Proto::AckResult result);        // forwards a diffuser command's ACK result to the waiting app sequence id
 void RelayDiffuserHistory(const uint8_t *payload, size_t len);         // forwards a diffuser history payload to the app
+void SendSetting(uint8_t id);                                           // sends one setting value to the app
 void RelayDiffuserStatus(const uint8_t *payload, size_t len);          // forwards a diffuser status payload to the app (only on forced_shutdown change - see handleStatus())
 
 int getFreeRam();                                                       // returns the current free-RAM estimate, for diagnostics

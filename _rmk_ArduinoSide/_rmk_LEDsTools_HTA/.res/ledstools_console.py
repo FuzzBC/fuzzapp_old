@@ -106,6 +106,19 @@ COMPILER_STATUS_PATH = os.path.join(tempfile.gettempdir(), "ledstools_compiler_s
 # reasoning as COMPILER_STATUS_PATH just above, see that constant's comment.
 MONITOR_STATUS_PATH = os.path.join(tempfile.gettempdir(), "ledstools_monitor_status.txt") # on-disk live-monitor status dump
 
+# Last supply reading (TELEM_POWER) plus the time of the last valid frame from
+# the SmartTV - same %TEMP%/FileSystemObject-polling reasoning as above. The
+# board sends both on its own, outside any /udp request's reply window, so
+# this is how the SmartTV hero's Supply value stays live (see Console._note_power()).
+POWER_STATUS_PATH = os.path.join(tempfile.gettempdir(), "ledstools_power_status.txt") # on-disk supply-reading dump
+# The last samples of the supply stability test (TELEM_POWER_TEST), one per
+# line: epoch ms, state, level, reason, diffuser, mV, mA, status.
+POWER_TEST_PATH = os.path.join(tempfile.gettempdir(), "ledstools_power_test.txt") # read by net.js's powerTestSamples()
+POWER_TEST_KEEP = 40                                                    # samples kept in the file, 20 s
+OP_TELEM_POWER_TEST = 0x3E                                              # protocol_table.json's TELEM_POWER_TEST code
+OP_TELEM_POWER = 0x3C                                                   # protocol_table.json's TELEM_POWER code
+POWER_SILENCE_S = 31.0                                                  # board silent this long: forget the old reading (ui.js's SUPPLY_FRESH_MS)
+
 # Reconnect budgets/delays for MonitorManager.resume_after_flash() - copied
 # from _rmk_Compiler/FuZzAPP_FlashConsole.pyw's own
 # _reconnect_serial_with_retry()/_reconnect_telnet_with_retry() constants:
@@ -738,6 +751,9 @@ class Console:
         self._raw_log = []                                               # rolling log of every received datagram
         self._raw_log_lock = threading.Lock()                           # guards _raw_log against concurrent access
         self._raw_log_max = 2000                                        # cap on how many datagrams to retain
+        self._power = None                                               # last (millivolts, milliamps, status), or None if none since the link came up
+        self._power_test = []                                            # lines of POWER_TEST_PATH, oldest first
+        self._last_frame = 0.0                                           # monotonic time of the last valid frame, for _note_power()
         self.quiet = False   # relay mode sets this - skip per-frame printing # true when the relay owns display duties instead of this console
 
     def start(self):
@@ -825,8 +841,59 @@ class Console:
                 self._raw_log.append((time.monotonic(), data))         # record this datagram with its arrival time
                 if len(self._raw_log) > self._raw_log_max:             # cap exceeded
                     del self._raw_log[:len(self._raw_log) - self._raw_log_max] # drop the oldest excess entries
+            if self.quiet and self.port == DEFAULT_PORT:               # relay mode, SmartTV link only
+                self._note_power(data)                                  # keep the supply status file current
             if not self.quiet:                                          # relay mode handles display itself
                 self._handle_frame(data)                                # decode and print this frame
+
+    def _note_power(self, data):
+        """Publishes the supply reading and the time the board last spoke.
+
+        Args:
+            data (bytes): the raw received datagram.
+
+        Returns:
+            None: rewrites POWER_STATUS_PATH as a side effect (ignored on I/O failure).
+        """
+        if len(data) < 5 or data[0] != MAGIC or crc8(data[:-1]) != data[-1]: # not a valid frame
+            return                                                       # proves nothing about the board
+        if data[3] == OP_TELEM_POWER_TEST and len(data) >= 14:         # 4 header + 9 payload + 1 CRC bytes
+            self._power_test.append("%d %d %d %d %d %d %d %d" % (int(time.time() * 1000), data[4], data[5], data[6], data[7],
+                                    (data[8] << 8) | data[9], (data[10] << 8) | data[11], data[12])) # one line per sample
+            del self._power_test[:-POWER_TEST_KEEP]                     # drop the oldest ones
+            self._publish(POWER_TEST_PATH, "\r\n".join(self._power_test) + "\r\n") # hand them to the UI
+        now = time.monotonic()                                          # arrival time of this frame
+        silent = now - self._last_frame                                 # how long the board was quiet before it
+        is_power = data[3] == OP_TELEM_POWER and len(data) >= 10       # 4 header + 5 payload + 1 CRC bytes
+        if not is_power and silent < 1.0:                               # part of a burst, nothing new to say
+            return                                                       # skip a pointless file write
+        self._last_frame = now                                          # remember when the board last spoke
+        if silent > POWER_SILENCE_S:                                    # the link was lost in between
+            self._power = None                                          # never bring back the value from before that
+        if is_power:                                                     # a fresh reading
+            self._power = ((data[4] << 8) | data[5], (data[6] << 8) | data[7], data[8]) # mV, mA, status
+        fields = self._power if self._power else ("-", "-", "-")       # dashes until a reading arrives
+        text = "\r\n".join([str(int(time.time() * 1000))] + [str(v) for v in fields]) + "\r\n" # epoch ms, mV, mA, status
+        self._publish(POWER_STATUS_PATH, text)                          # hand it to the UI
+
+    @staticmethod
+    def _publish(path, text):
+        """Atomically replaces one small status file.
+
+        Args:
+            path (str): the file to replace.
+            text (str): its new content, ASCII only.
+
+        Returns:
+            None: a failure is ignored, the next frame writes it again.
+        """
+        try:                                                             # file I/O can fail (locked file, disk full, etc.)
+            part_path = path + ".part"                                 # write to a temp path first
+            with open(part_path, "w", encoding="ascii", newline="") as f: # plain digits only
+                f.write(text)                                            # write the whole file
+            os.replace(part_path, path)                                # atomically publish it under the real name
+        except OSError:                                                  # the UI may be reading it right now
+            pass                                                         # best-effort - the next frame writes it again
 
     def capture_window(self, payload_bytes, timeout_ms, idle_ms=80):
         """Sends payload_bytes as-is (already a full built frame, e.g. from
@@ -2068,7 +2135,7 @@ def run_relay(pool, telnet, host, port, default_ip, default_port):
     # class writes its own fresh file on its first real state change either
     # way) makes a fresh process self-correcting regardless of how the
     # previous one went away.
-    for _path in (COMPILER_STATUS_PATH, MONITOR_STATUS_PATH):        # both of this relay's persisted status files
+    for _path in (COMPILER_STATUS_PATH, MONITOR_STATUS_PATH, POWER_STATUS_PATH, POWER_TEST_PATH): # all of this relay's persisted status files
         try:                                                              # the file may not exist, or may be locked
             os.remove(_path)                                            # delete any stale file from a previous process
         except OSError:                                                  # missing or locked - either way, nothing more to do

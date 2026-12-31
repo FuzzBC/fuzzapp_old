@@ -126,6 +126,24 @@ a { color: inherit; }
    for the instant between first paint and boot() sizing it for real. */
 .dashboard-console { min-height: 160px; margin-bottom: 4px; }
 
+/* Supply graph (power-test.js), shown in place of the tiles and the console. */
+.hero-stat.click { cursor: pointer; }
+.hero-stat.click .lab { text-decoration: underline; }
+.hero-stat.click:hover .val { text-decoration: underline; }
+.power-test { display: none; }
+.pt-limit { font-size: 11px; color: #9a978f; margin-right: 6px; }
+.pt-limit input { width: 44px; background: #1b1c20; border: 1px solid #2c2d33; border-radius: 6px; color: #f0eee9; padding: 4px 6px; font-size: 12px; text-align: right; }
+.pill-btn.pt-max { background: #7a3b12; border-color: #d95926; color: #fff; }
+.pt-banner { font-size: 13px; color: #f0eee9; border-left: 3px solid #4a5568; padding: 6px 10px; margin: 4px 2px 10px; }
+.pt-banner.ok { border-color: #0ca30c; }
+.pt-banner.warn { border-color: #fab219; }
+.pt-banner.bad { border-color: #d03b3b; }
+.pt-stats { display: flex; flex-wrap: wrap; margin: 0 2px 8px; }
+.pt-stat { margin-right: 26px; margin-bottom: 6px; }
+.pt-stat .lab { font-size: 10px; color: #9a978f; }
+.pt-stat .val { font-size: 17px; font-weight: 700; color: #f0eee9; }
+.pt-canvas { display: block; border-radius: 12px; }
+
 .fab-wrap { position: fixed; right: 22px; bottom: 22px; width: 52px; height: 52px; z-index: 90; }
 .fab { position: absolute; left: 0; top: 0; width: 52px; height: 52px; border-radius: 50%; background: #4a5568; color: #fff; border: none; font-size: 18px; }
 .fab-badge { position: absolute; top: -4px; right: -4px; min-width: 8px; text-align: center; background: #e5484d; color: #fff; font-size: 10px; font-weight: 700; border-radius: 8px; padding: 1px 5px; border: 2px solid #121316; z-index: 91; }
@@ -168,6 +186,27 @@ a { color: inherit; }
 .dbgflag-banner.ok { background: rgba(78,207,138,.14); color: #4ecf8a; }
 .dbgflag-banner.fail { background: rgba(229,72,77,.14); color: #e5484d; }
 
+/* --- ui.js buildDiagCategories() - DiagHealth's pinned-Health + grouped
+   drill-down picker. .diag-group-row/.diag-cat-row deliberately echo
+   .dh-row's card shape (border+radius+padding) so this reads as the same
+   family of row as the refill-history list, not a one-off. Spacing is
+   margin-based, not flex `gap` - Trident doesn't support gap on flex
+   containers at all (same reason this file avoids CSS Grid/min()/max(),
+   see the file-header comment), so a gap rule here would silently render
+   with no spacing rather than erroring. */
+.diag-cats { margin-bottom: 4px; }
+.diag-cat-row { display: flex; align-items: center; background: #212226; border: 1px solid #2c2d33; border-radius: 9px; padding: 9px 12px; margin-bottom: 6px; cursor: pointer; }
+.diag-cat-row:hover { border-color: #4a5568; }
+.diag-cat-name { font-weight: 700; font-size: 12.5px; color: #f0eee9; }
+.diag-cat-sub { font-size: 10.5px; color: #7c7972; margin-left: 10px; }
+.diag-group-row { display: flex; align-items: center; background: #1b1c20; border: 1px solid #2c2d33; border-radius: 9px; padding: 10px 12px; margin-bottom: 6px; cursor: pointer; font-weight: 800; font-size: 12.5px; }
+.diag-group-row:hover { border-color: #4a5568; }
+.diag-group-name { flex: 1; }
+.diag-group-count { font-family: Consolas, monospace; font-size: 10.5px; color: #7c7972; margin-left: 8px; }
+.diag-group-chevron { font-size: 13px; margin-left: 8px; }
+.diag-back { font-family: Consolas, monospace; font-size: 11px; color: #7c7972; cursor: pointer; margin-bottom: 6px; }
+.diag-back:hover { color: #f0eee9; }
+
 .activity-panel { display: none; position: fixed; top: 0; right: 0; bottom: 0; width: 400px; background: #1b1c20; border-left: 1px solid #2c2d33; z-index: 120; flex-direction: column; }
 .activity-panel.open { display: flex; }
 .activity-log { flex: 1; overflow-y: auto; padding: 0 18px 18px; font-family: Consolas, monospace; font-size: 11.5px; }
@@ -203,13 +242,6 @@ a { color: inherit; }
 .tok-num { color: #d9b877; }
 .tok-ip { color: #6fa3d8; }
 .tok-color { font-weight: 600; }
-
-.raw-row { display: flex; align-items: center; padding: 12px 18px; border-top: 1px solid #2c2d33; }
-.raw-row > * { margin-right: 8px; }
-.raw-row > *:last-child { margin-right: 0; }
-.raw-row select, .raw-row input[type=text] { background: #212226; border: 1px solid #2c2d33; border-radius: 8px; padding: 6px 9px; font-size: 12px; }
-.raw-row input[type=text] { flex: 1; }
-.raw-row label { color: #7c7972; font-size: 11px; white-space: nowrap; }
 
 /* --- Controls.js generic classes --- */
 .ctl-row { display: flex; align-items: center; padding: 7px 0; flex-wrap: wrap; }
@@ -268,6 +300,33 @@ a { color: inherit; }
 .res-cell-label { font-size: 10px; color: #7c7972; text-transform: uppercase; }
 .res-cell-value { font-size: 13px; font-weight: 700; margin-top: 2px; }
 .res-raw { color: #7c7972; font-family: Consolas, monospace; font-size: 10.5px; margin-top: 8px; word-break: break-all; }
+
+/* Interval segmented control for buildLiveMonitorPanel() (ui.js) - same
+   look/pattern as .dbgflag-segs/.dbgflag-seg (the Log flags sheet's
+   Off/Normal/Verbose control), just with as many segments as there are
+   interval presets plus one fixed OFF segment. Clicking a segment takes
+   effect immediately, live, with no separate Start/Stop step. */
+.live-mon-presets { display: flex; flex-wrap: wrap; background: #1b1c20; border: 1px solid #2c2d33; border-radius: 8px; padding: 2px; margin-right: 10px; }
+.live-mon-preset { font-size: 10px; padding: 4px 9px; border-radius: 6px; color: #8a8880; cursor: pointer; }
+.live-mon-preset.active { background: rgba(78,207,138,.18); color: #4ecf8a; }       /* an interval is armed */
+.live-mon-preset.active-off { background: #33312c; color: #b7b4ac; }               /* OFF is active - same neutral treatment renderSegState() gives an active "Off" */
+
+/* Mini bar-meter display for buildLiveMonitorPanel() (ui.js) - numeric
+   fields (TV pin/light/RSSI/free RAM) get an actual proportional bar
+   instead of bare text (the generic .res-grid/.res-cell boxes above are
+   sized for an infrequent single-glance dump, not a stream refreshing a
+   few times a second); the two motion pins are binary, so a small
+   filled/hollow dot fits them better than a bar would. */
+.live-mon-meters { padding: 2px 0; }
+.live-mon-row { display: flex; align-items: center; margin-bottom: 7px; }
+.live-mon-row:last-child { margin-bottom: 0; }
+.live-mon-row-lbl { flex: none; width: 48px; font-size: 10px; color: #7c7972; text-transform: uppercase; letter-spacing: .02em; }
+.live-mon-bar { flex: 1; height: 6px; background: #212226; border-radius: 3px; overflow: hidden; margin-right: 8px; }
+.live-mon-bar-fill { height: 100%; }
+.live-mon-row-val { flex: none; width: 46px; text-align: right; font-family: Consolas, monospace; font-size: 11.5px; font-weight: 700; }
+.live-mon-toggle { display: inline-flex; align-items: center; font-size: 11px; color: #8b8a91; margin-right: 16px; }
+.live-mon-toggle-dot { width: 8px; height: 8px; border-radius: 50%; background: #3a3b40; display: inline-block; margin-right: 5px; }
+.live-mon-toggle-dot.on { background: #4ecf8a; box-shadow: 0 0 4px #4ecf8a; }
 .res-swatches { display: flex; flex-wrap: wrap; justify-content: center; column-gap: 16px; row-gap: 12px; }
 .res-swatch { margin: 0; }
 .res-swatch-box { width: 56px; height: 36px; border-radius: 8px; border: 1px solid #2c2d33; display: flex; align-items: center; justify-content: center; }

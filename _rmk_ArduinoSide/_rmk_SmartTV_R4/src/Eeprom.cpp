@@ -347,9 +347,9 @@ const EE_SettingDef EE_SETTINGS_TABLE[EE_MEM_X] PROGMEM = {          // metadata
     { EE_DIF_BRIGHTNESS, "DIF_BRIGHTNESS", EE_TYPE_NUMERIC, 43 },       // idx 43: diffuser brightness
     { EE_DIF_SPEED,      "DIF_SPEED",      EE_TYPE_NUMERIC, 44 },       // idx 44: diffuser effect speed
     { EE_HB_BRIGHTNESS, "HB_BRIGHTNESS", EE_TYPE_NUMERIC, 45 },         // idx 45: HB dual-colour brightness
-    { 46, "RESERVED_46", EE_TYPE_NUMERIC, 46 },                         // idx 46: reserved for future use
-    { 47, "RESERVED_47", EE_TYPE_NUMERIC, 47 },                         // idx 47: reserved for future use
-    { 48, "RESERVED_48", EE_TYPE_NUMERIC, 48 },                         // idx 48: reserved for future use
+    { EE_HB_MAX, "HB_MAX_BRIGHTNESS", EE_TYPE_NUMERIC, 46 },            // idx 46: HeartBeat maximum brightness
+    { EE_TV_MAX, "TV_MAX_BRIGHTNESS", EE_TYPE_NUMERIC, 47 },            // idx 47: maximum brightness of the 12 V strips
+    { EE_DIF_MAX, "DIF_MAX_BRIGHTNESS", EE_TYPE_NUMERIC, 48 },          // idx 48: diffuser maximum brightness
     { 49, "RESERVED_49", EE_TYPE_NUMERIC, 49 }                          // idx 49: reserved for future use
 };
 

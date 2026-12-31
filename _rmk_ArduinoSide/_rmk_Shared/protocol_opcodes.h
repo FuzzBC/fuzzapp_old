@@ -75,6 +75,9 @@ enum class Opcode : uint8_t {
     TELEM_WIDGET_STATUS        = 0x39,  // link=B dir=telem ack=NONE
     SET_LIVE_MONITOR           = 0x3A,  // link=B dir=cmd ack=FAST
     TELEM_LIVE_MONITOR         = 0x3B,  // link=B dir=telem ack=NONE
+    TELEM_POWER                = 0x3C,  // link=B dir=telem ack=NONE
+    SET_POWER_TEST             = 0x3D,  // link=B dir=cmd ack=FAST
+    TELEM_POWER_TEST           = 0x3E,  // link=B dir=telem ack=NONE
     SET_AMBIENT_MODE           = 0x40,  // link=B dir=cmd ack=FAST
     SET_TEST_MODE              = 0x41,  // link=B dir=cmd ack=FAST
     SET_TEST_DIFFUSER          = 0x42,  // link=B dir=cmd ack=RELAY
@@ -98,6 +101,7 @@ enum class Opcode : uint8_t {
     TELEM_DIFFUSER_HISTORY     = 0x6A,  // link=both dir=telem ack=NONE
     TELEM_DIFFUSER_USAGE       = 0x6B,  // link=both dir=telem ack=NONE
     TELEM_PARFUM_REMAINING     = 0x6C,  // link=both dir=telem ack=NONE
+    DIFFUSER_SET_MAX_BRIGHTNESS = 0x6D,  // link=A dir=cmd ack=FAST
 };
 const char* OpcodeName(Opcode op);
 
@@ -314,6 +318,37 @@ constexpr size_t TELEM_LIVE_MONITOR_SIZE = 2 + 1 + 1 + 1 + 2 + 1 + 1 + 2;
 size_t Pack(const TelemLiveMonitorPayload& p, uint8_t* out);
 bool Unpack(const uint8_t* in, size_t len, TelemLiveMonitorPayload& out);
 
+struct TelemPowerPayload {
+    uint16_t millivolts;
+    uint16_t milliamps;
+    uint8_t status;
+};
+constexpr size_t TELEM_POWER_SIZE = 2 + 2 + 1;
+size_t Pack(const TelemPowerPayload& p, uint8_t* out);
+bool Unpack(const uint8_t* in, size_t len, TelemPowerPayload& out);
+
+struct SetPowerTestPayload {
+    uint8_t mode;
+    uint16_t max_ma;
+    uint16_t min_mv;
+};
+constexpr size_t SET_POWER_TEST_SIZE = 1 + 2 + 2;
+size_t Pack(const SetPowerTestPayload& p, uint8_t* out);
+bool Unpack(const uint8_t* in, size_t len, SetPowerTestPayload& out);
+
+struct TelemPowerTestPayload {
+    uint8_t state;
+    uint8_t level_pct;
+    uint8_t reason;
+    uint8_t diffuser;
+    uint16_t millivolts;
+    uint16_t milliamps;
+    uint8_t status;
+};
+constexpr size_t TELEM_POWER_TEST_SIZE = 1 + 1 + 1 + 1 + 2 + 2 + 1;
+size_t Pack(const TelemPowerTestPayload& p, uint8_t* out);
+bool Unpack(const uint8_t* in, size_t len, TelemPowerTestPayload& out);
+
 struct SetAmbientModePayload {
     uint8_t on;
 };
@@ -403,8 +438,9 @@ struct TelemDiffuserStatusPayload {
     uint8_t refill_count;
     uint16_t lifetime_refills;
     uint8_t forced_shutdown;
+    uint8_t max_brightness;
 };
-constexpr size_t TELEM_DIFFUSER_STATUS_SIZE = 1 + 1 + 2 + 2 + 2 + 1 + 2 + 1;
+constexpr size_t TELEM_DIFFUSER_STATUS_SIZE = 1 + 1 + 2 + 2 + 2 + 1 + 2 + 1 + 1;
 size_t Pack(const TelemDiffuserStatusPayload& p, uint8_t* out);
 bool Unpack(const uint8_t* in, size_t len, TelemDiffuserStatusPayload& out);
 
@@ -424,5 +460,12 @@ struct TelemParfumRemainingPayload {
 constexpr size_t TELEM_PARFUM_REMAINING_SIZE = 2;
 size_t Pack(const TelemParfumRemainingPayload& p, uint8_t* out);
 bool Unpack(const uint8_t* in, size_t len, TelemParfumRemainingPayload& out);
+
+struct DiffuserSetMaxBrightnessPayload {
+    uint8_t level;
+};
+constexpr size_t DIFFUSER_SET_MAX_BRIGHTNESS_SIZE = 1;
+size_t Pack(const DiffuserSetMaxBrightnessPayload& p, uint8_t* out);
+bool Unpack(const uint8_t* in, size_t len, DiffuserSetMaxBrightnessPayload& out);
 
 } // namespace Proto

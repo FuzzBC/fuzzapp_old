@@ -607,6 +607,8 @@ public class DataReceive {                                            // shared 
             _recvLux(f.payload);                                        // handle it
         } else if (opcode == ProtocolOpcodes.Opcode.TELEM_LINK) {      // WiFi/RSSI link quality
             _recvLink(f.payload);                                       // handle it
+        } else if (opcode == ProtocolOpcodes.Opcode.TELEM_POWER) {     // supply voltage/current
+            _recvPower(f.payload);                                      // handle it
         } else if (opcode == ProtocolOpcodes.Opcode.TELEM_FAULTS) {    // fault bitmask
             _recvFaults(f.payload);                                     // handle it
         } else if (opcode == ProtocolOpcodes.Opcode.TELEM_TEST_MODE) { // forced test mode
@@ -623,6 +625,11 @@ public class DataReceive {                                            // shared 
             _recvKeepAlive();                                           // handle it
         } else if (opcode == ProtocolOpcodes.Opcode.TELEM_DEBUG_FLAGS) { // runtime debug/verbose masks
             _recvDebugFlags(f.payload);                                 // handle it
+        } else if (opcode == ProtocolOpcodes.Opcode.TELEM_POWER_TEST) { // 0.5 s supply reading for the graph
+            if (f.payload.length >= ProtocolOpcodes.TelemPowerTestPayload.SIZE)
+                Main.SupplyGraph.onSample(ProtocolOpcodes.TelemPowerTestPayload.unpack(f.payload, 0)); // ignored while it is closed
+        } else if (opcode == ProtocolOpcodes.Opcode.TELEM_LIVE_MONITOR) { // DBG > REALTIME popup's live dashboard frame
+            _recvLiveMonitor(f.payload);                                // handle it
         } else {                                                        // no handler matched this opcode
             recognized = false;                                         // mark as unrecognized
         }
@@ -757,6 +764,21 @@ public class DataReceive {                                            // shared 
         Log.v("DATA_R", "Link - rssi: " + rssi + " wifiState: " + wifiState); // verbose log of the reading
         Main.updateWifiSignal(l.rssi_bucket, wifiState);                // update the top-left status icon
         Log.i("DATA_R", "LINK rssi [" + rssi + "] wifi [" + wifiState + "]"); // log the reading
+    }
+
+    /**
+     * TELEM_POWER - supply voltage + current from the board's INA219. Read
+     * by the board every second, sent only when it changed. Not echoed to
+     * the Term console, it would fill it.
+     *
+     * @param payload millivolts + milliamps + status fields.
+     * @returns void — updates the supply pill in the TERM tab as a side effect.
+     */
+    private void _recvPower(byte[] payload) {                        // applies a supply voltage/current reading
+        if (payload.length < ProtocolOpcodes.TelemPowerPayload.SIZE) return; // malformed payload
+        ProtocolOpcodes.TelemPowerPayload p = ProtocolOpcodes.TelemPowerPayload.unpack(payload, 0); // decode the payload
+        Log.v("DATA_R", "Power - mV: " + p.millivolts + " mA: " + p.milliamps + " status: " + p.status); // verbose log of the reading
+        Main.updatePowerInfo(p.millivolts, p.milliamps, p.status);     // update the pill
     }
 
     /**
@@ -1114,6 +1136,30 @@ public class DataReceive {                                            // shared 
     }
 
     /**
+     * TELEM_LIVE_MONITOR - DBG > REALTIME popup's 4-channel live dashboard
+     * frame, pushed by the board every ~200ms while a SET_LIVE_MONITOR
+     * arm is active. Deliberately NOT routed through StatusManager (this
+     * is ephemeral live-debugging data, not persistent device state) -
+     * just decoded and forwarded to whichever popup is currently
+     * listening via LiveMonitorBridge, silently dropped if nobody is
+     * (expected for the few stray frames that can arrive right after a
+     * popup closes, before the board's own disarm takes effect).
+     *
+     * Called by: _parseFrame() only.
+     *
+     * @param payload tv_pin_raw/tv_pin_state/motion_com/motion_bed/light_raw/light_bracket/rssi_dbm/free_ram fields.
+     * @returns void — forwards the decoded frame to LiveMonitorBridge as a side effect.
+     */
+    private void _recvLiveMonitor(byte[] payload) {                   // decodes + forwards one live-monitor frame
+        if (payload.length < ProtocolOpcodes.TelemLiveMonitorPayload.SIZE) { // malformed/truncated payload
+            Log.i("DATA_R", "LIVE MONITOR PAYLOAD TOO SHORT [" + payload.length + "]"); // log the failure
+            return;                                                     // nothing to forward
+        }
+        ProtocolOpcodes.TelemLiveMonitorPayload p = ProtocolOpcodes.TelemLiveMonitorPayload.unpack(payload, 0); // decode the payload
+        LiveMonitorBridge.dispatch(p);                                  // forward to whichever popup is currently listening, if any
+    }
+
+    /**
      * TELEM_DIFFUSER_STATUS - broader status push (mode/strip/parfum/usage/
      * avg/refills all in one frame). Fans out to the same STS methods the
      * separate TELEM_PARFUM_REMAINING/TELEM_DIFFUSER_USAGE frames feed, so
@@ -1126,16 +1172,17 @@ public class DataReceive {                                            // shared 
      * @returns void — applies the broader diffuser status as a side effect.
      */
     private void _recvDiffuserStatus(byte[] payload) {               // applies a broader combined diffuser status push
-        if (payload.length < 11) {                                      // malformed payload
+        if (payload.length < ProtocolOpcodes.TelemDiffuserStatusPayload.SIZE) { // malformed payload
             Log.i("DATA_R", "DIFFUSER STATUS PAYLOAD TOO SHORT [" + payload.length + "]"); // log the failure
             return;                                                     // nothing to apply
         }
         ProtocolOpcodes.TelemDiffuserStatusPayload d = ProtocolOpcodes.TelemDiffuserStatusPayload.unpack(payload, 0); // decode the payload
         Log.i("DATA_R", "DIFFUSER STATUS [mode=" + d.mode + " strip=" + d.strip + " parfum=" + d.parfum_min
                 + "min usage=" + d.usage_min + "min avg=" + d.avg_min + "min refills=" + d.refill_count
-                + "/10 total=" + d.lifetime_refills + "]");             // log the full status
+                + "/10 total=" + d.lifetime_refills + " forced_shutdown=" + d.forced_shutdown + "]"); // log the full status
         STS.applyParfumRemaining(d.parfum_min);                         // fan out to the parfum-remaining handler
         STS.applyDiffuserUsage(d.usage_min, d.avg_min, d.refill_count, d.lifetime_refills); // fan out to the usage-stats handler
+        STS.applyDiffuserForceShutdown(d.forced_shutdown != 0);        // fan out to the force-shutdown lock handler
     }
 
     /**
@@ -1286,6 +1333,8 @@ public class DataReceive {                                            // shared 
         Main._NeonFlickerOFF(Main.TEXT_ConnectInfo);                    // stop the neon-flicker effect unconditionally
         Main._ScanlineOFF();                                            // stop the scanline effect unconditionally
         boolean reachable = (status == Status.Connected || status == Status.Cloud); // whether the new status counts as "reachable"
+        if (!reachable) Main.clearPowerInfo();                          // no link: dashes instead of an old supply reading
+        Main.updateWifiSignal(reachable ? -rssi : 0, wifiState);        // no link: icons show "down", back online: last known signal
         if (reachable) {                                                 // genuinely connected
             Main._NeonFlickerON(Main.TEXT_ConnectInfo);                 // start the neon-flicker effect
         } else {                                                         // not reachable

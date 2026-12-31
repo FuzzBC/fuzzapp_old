@@ -75,6 +75,11 @@ public final class ProtocolOpcodes {
         public static final byte TELEM_DEBUG_FLAGS = (byte) 0x37;  // link=B dir=telem ack=NONE
         public static final byte WIDGET_STATUS_QUERY = (byte) 0x38;  // link=B dir=cmd ack=NONE
         public static final byte TELEM_WIDGET_STATUS = (byte) 0x39;  // link=B dir=telem ack=NONE
+        public static final byte SET_LIVE_MONITOR = (byte) 0x3A;  // link=B dir=cmd ack=FAST
+        public static final byte TELEM_LIVE_MONITOR = (byte) 0x3B;  // link=B dir=telem ack=NONE
+        public static final byte TELEM_POWER = (byte) 0x3C;  // link=B dir=telem ack=NONE
+        public static final byte SET_POWER_TEST = (byte) 0x3D;  // link=B dir=cmd ack=FAST
+        public static final byte TELEM_POWER_TEST = (byte) 0x3E;  // link=B dir=telem ack=NONE
         public static final byte SET_AMBIENT_MODE = (byte) 0x40;  // link=B dir=cmd ack=FAST
         public static final byte SET_TEST_MODE = (byte) 0x41;  // link=B dir=cmd ack=FAST
         public static final byte SET_TEST_DIFFUSER = (byte) 0x42;  // link=B dir=cmd ack=RELAY
@@ -83,6 +88,7 @@ public final class ProtocolOpcodes {
         public static final byte SET_TELNET_VERBOSITY = (byte) 0x45;  // link=B dir=cmd ack=FAST
         public static final byte SET_DEBUG_FLAGS = (byte) 0x46;  // link=B dir=cmd ack=FAST
         public static final byte DEBUG_FLAGS_QUERY = (byte) 0x47;  // link=B dir=cmd ack=NONE
+        public static final byte SET_TEST_FAULTS = (byte) 0x48;  // link=B dir=cmd ack=FAST
         public static final byte SET_MQTT_CREDENTIALS = (byte) 0x50;  // link=B dir=cmd ack=SLOW
         public static final byte DIFFUSER_STATUS_QUERY = (byte) 0x60;  // link=both dir=cmd ack=RELAY
         public static final byte DIFFUSER_HISTORY_QUERY = (byte) 0x61;  // link=both dir=cmd ack=RELAY
@@ -92,10 +98,12 @@ public final class ProtocolOpcodes {
         public static final byte DIFFUSER_TURN_ON = (byte) 0x65;  // link=both dir=cmd ack=RELAY
         public static final byte DIFFUSER_PARFUM_START = (byte) 0x66;  // link=both dir=cmd ack=RELAY
         public static final byte DIFFUSER_PARFUM_CANCEL = (byte) 0x67;  // link=both dir=cmd ack=RELAY
+        public static final byte DIFFUSER_FORCE_SHUTDOWN = (byte) 0x68;  // link=both dir=cmd ack=RELAY
         public static final byte TELEM_DIFFUSER_STATUS = (byte) 0x69;  // link=both dir=telem ack=NONE
         public static final byte TELEM_DIFFUSER_HISTORY = (byte) 0x6A;  // link=both dir=telem ack=NONE
         public static final byte TELEM_DIFFUSER_USAGE = (byte) 0x6B;  // link=both dir=telem ack=NONE
         public static final byte TELEM_PARFUM_REMAINING = (byte) 0x6C;  // link=both dir=telem ack=NONE
+        public static final byte DIFFUSER_SET_MAX_BRIGHTNESS = (byte) 0x6D;  // link=A dir=cmd ack=FAST
     }
 
     public static String opcodeName(byte op) {
@@ -133,6 +141,11 @@ public final class ProtocolOpcodes {
             case Opcode.TELEM_DEBUG_FLAGS: return "TELEM_DEBUG_FLAGS";
             case Opcode.WIDGET_STATUS_QUERY: return "WIDGET_STATUS_QUERY";
             case Opcode.TELEM_WIDGET_STATUS: return "TELEM_WIDGET_STATUS";
+            case Opcode.SET_LIVE_MONITOR: return "SET_LIVE_MONITOR";
+            case Opcode.TELEM_LIVE_MONITOR: return "TELEM_LIVE_MONITOR";
+            case Opcode.TELEM_POWER: return "TELEM_POWER";
+            case Opcode.SET_POWER_TEST: return "SET_POWER_TEST";
+            case Opcode.TELEM_POWER_TEST: return "TELEM_POWER_TEST";
             case Opcode.SET_AMBIENT_MODE: return "SET_AMBIENT_MODE";
             case Opcode.SET_TEST_MODE: return "SET_TEST_MODE";
             case Opcode.SET_TEST_DIFFUSER: return "SET_TEST_DIFFUSER";
@@ -141,6 +154,7 @@ public final class ProtocolOpcodes {
             case Opcode.SET_TELNET_VERBOSITY: return "SET_TELNET_VERBOSITY";
             case Opcode.SET_DEBUG_FLAGS: return "SET_DEBUG_FLAGS";
             case Opcode.DEBUG_FLAGS_QUERY: return "DEBUG_FLAGS_QUERY";
+            case Opcode.SET_TEST_FAULTS: return "SET_TEST_FAULTS";
             case Opcode.SET_MQTT_CREDENTIALS: return "SET_MQTT_CREDENTIALS";
             case Opcode.DIFFUSER_STATUS_QUERY: return "DIFFUSER_STATUS_QUERY";
             case Opcode.DIFFUSER_HISTORY_QUERY: return "DIFFUSER_HISTORY_QUERY";
@@ -150,10 +164,12 @@ public final class ProtocolOpcodes {
             case Opcode.DIFFUSER_TURN_ON: return "DIFFUSER_TURN_ON";
             case Opcode.DIFFUSER_PARFUM_START: return "DIFFUSER_PARFUM_START";
             case Opcode.DIFFUSER_PARFUM_CANCEL: return "DIFFUSER_PARFUM_CANCEL";
+            case Opcode.DIFFUSER_FORCE_SHUTDOWN: return "DIFFUSER_FORCE_SHUTDOWN";
             case Opcode.TELEM_DIFFUSER_STATUS: return "TELEM_DIFFUSER_STATUS";
             case Opcode.TELEM_DIFFUSER_HISTORY: return "TELEM_DIFFUSER_HISTORY";
             case Opcode.TELEM_DIFFUSER_USAGE: return "TELEM_DIFFUSER_USAGE";
             case Opcode.TELEM_PARFUM_REMAINING: return "TELEM_PARFUM_REMAINING";
+            case Opcode.DIFFUSER_SET_MAX_BRIGHTNESS: return "DIFFUSER_SET_MAX_BRIGHTNESS";
             default: return "UNKNOWN";
         }
     }
@@ -610,6 +626,137 @@ public final class ProtocolOpcodes {
             return p;
         }
     }
+    public static final class SetLiveMonitorPayload {
+        public int on;
+        public static final int SIZE = 1;
+        public byte[] pack() {
+            byte[] out = new byte[SIZE];
+            int i = 0;
+            out[i++] = (byte) on;
+            return out;
+        }
+        public static SetLiveMonitorPayload unpack(byte[] in, int offset) {
+            SetLiveMonitorPayload p = new SetLiveMonitorPayload();
+            int i = offset;
+            p.on = in[i++] & 0xFF;
+            return p;
+        }
+    }
+    public static final class TelemLiveMonitorPayload {
+        public int tv_pin_raw;
+        public int tv_pin_state;
+        public int motion_com;
+        public int motion_bed;
+        public int light_raw;
+        public int light_bracket;
+        public int rssi_dbm;
+        public int free_ram;
+        public static final int SIZE = 2 + 1 + 1 + 1 + 2 + 1 + 1 + 2;
+        public byte[] pack() {
+            byte[] out = new byte[SIZE];
+            int i = 0;
+            out[i++] = (byte) ((tv_pin_raw >> 8) & 0xFF); out[i++] = (byte) (tv_pin_raw & 0xFF);
+            out[i++] = (byte) tv_pin_state;
+            out[i++] = (byte) motion_com;
+            out[i++] = (byte) motion_bed;
+            out[i++] = (byte) ((light_raw >> 8) & 0xFF); out[i++] = (byte) (light_raw & 0xFF);
+            out[i++] = (byte) light_bracket;
+            out[i++] = (byte) rssi_dbm;
+            out[i++] = (byte) ((free_ram >> 8) & 0xFF); out[i++] = (byte) (free_ram & 0xFF);
+            return out;
+        }
+        public static TelemLiveMonitorPayload unpack(byte[] in, int offset) {
+            TelemLiveMonitorPayload p = new TelemLiveMonitorPayload();
+            int i = offset;
+            p.tv_pin_raw = ((in[i] & 0xFF) << 8) | (in[i+1] & 0xFF); i += 2;
+            p.tv_pin_state = in[i++] & 0xFF;
+            p.motion_com = in[i++] & 0xFF;
+            p.motion_bed = in[i++] & 0xFF;
+            p.light_raw = ((in[i] & 0xFF) << 8) | (in[i+1] & 0xFF); i += 2;
+            p.light_bracket = in[i++] & 0xFF;
+            p.rssi_dbm = in[i++] & 0xFF;
+            p.free_ram = ((in[i] & 0xFF) << 8) | (in[i+1] & 0xFF); i += 2;
+            return p;
+        }
+    }
+    public static final class TelemPowerPayload {
+        public int millivolts;
+        public int milliamps;
+        public int status;
+        public static final int SIZE = 2 + 2 + 1;
+        public byte[] pack() {
+            byte[] out = new byte[SIZE];
+            int i = 0;
+            out[i++] = (byte) ((millivolts >> 8) & 0xFF); out[i++] = (byte) (millivolts & 0xFF);
+            out[i++] = (byte) ((milliamps >> 8) & 0xFF); out[i++] = (byte) (milliamps & 0xFF);
+            out[i++] = (byte) status;
+            return out;
+        }
+        public static TelemPowerPayload unpack(byte[] in, int offset) {
+            TelemPowerPayload p = new TelemPowerPayload();
+            int i = offset;
+            p.millivolts = ((in[i] & 0xFF) << 8) | (in[i+1] & 0xFF); i += 2;
+            p.milliamps = ((in[i] & 0xFF) << 8) | (in[i+1] & 0xFF); i += 2;
+            p.status = in[i++] & 0xFF;
+            return p;
+        }
+    }
+    public static final class SetPowerTestPayload {
+        public int mode;
+        public int max_ma;
+        public int min_mv;
+        public static final int SIZE = 1 + 2 + 2;
+        public byte[] pack() {
+            byte[] out = new byte[SIZE];
+            int i = 0;
+            out[i++] = (byte) mode;
+            out[i++] = (byte) ((max_ma >> 8) & 0xFF); out[i++] = (byte) (max_ma & 0xFF);
+            out[i++] = (byte) ((min_mv >> 8) & 0xFF); out[i++] = (byte) (min_mv & 0xFF);
+            return out;
+        }
+        public static SetPowerTestPayload unpack(byte[] in, int offset) {
+            SetPowerTestPayload p = new SetPowerTestPayload();
+            int i = offset;
+            p.mode = in[i++] & 0xFF;
+            p.max_ma = ((in[i] & 0xFF) << 8) | (in[i+1] & 0xFF); i += 2;
+            p.min_mv = ((in[i] & 0xFF) << 8) | (in[i+1] & 0xFF); i += 2;
+            return p;
+        }
+    }
+    public static final class TelemPowerTestPayload {
+        public int state;
+        public int level_pct;
+        public int reason;
+        public int diffuser;
+        public int millivolts;
+        public int milliamps;
+        public int status;
+        public static final int SIZE = 1 + 1 + 1 + 1 + 2 + 2 + 1;
+        public byte[] pack() {
+            byte[] out = new byte[SIZE];
+            int i = 0;
+            out[i++] = (byte) state;
+            out[i++] = (byte) level_pct;
+            out[i++] = (byte) reason;
+            out[i++] = (byte) diffuser;
+            out[i++] = (byte) ((millivolts >> 8) & 0xFF); out[i++] = (byte) (millivolts & 0xFF);
+            out[i++] = (byte) ((milliamps >> 8) & 0xFF); out[i++] = (byte) (milliamps & 0xFF);
+            out[i++] = (byte) status;
+            return out;
+        }
+        public static TelemPowerTestPayload unpack(byte[] in, int offset) {
+            TelemPowerTestPayload p = new TelemPowerTestPayload();
+            int i = offset;
+            p.state = in[i++] & 0xFF;
+            p.level_pct = in[i++] & 0xFF;
+            p.reason = in[i++] & 0xFF;
+            p.diffuser = in[i++] & 0xFF;
+            p.millivolts = ((in[i] & 0xFF) << 8) | (in[i+1] & 0xFF); i += 2;
+            p.milliamps = ((in[i] & 0xFF) << 8) | (in[i+1] & 0xFF); i += 2;
+            p.status = in[i++] & 0xFF;
+            return p;
+        }
+    }
     public static final class SetAmbientModePayload {
         public int on;
         public static final int SIZE = 1;
@@ -728,6 +875,22 @@ public final class ProtocolOpcodes {
             return p;
         }
     }
+    public static final class SetTestFaultsPayload {
+        public int mask;
+        public static final int SIZE = 2;
+        public byte[] pack() {
+            byte[] out = new byte[SIZE];
+            int i = 0;
+            out[i++] = (byte) ((mask >> 8) & 0xFF); out[i++] = (byte) (mask & 0xFF);
+            return out;
+        }
+        public static SetTestFaultsPayload unpack(byte[] in, int offset) {
+            SetTestFaultsPayload p = new SetTestFaultsPayload();
+            int i = offset;
+            p.mask = ((in[i] & 0xFF) << 8) | (in[i+1] & 0xFF); i += 2;
+            return p;
+        }
+    }
     public static final class DiffuserStatusQueryPayload {
         public int verbose;
         public static final int SIZE = 1;
@@ -787,7 +950,9 @@ public final class ProtocolOpcodes {
         public int avg_min;
         public int refill_count;
         public int lifetime_refills;
-        public static final int SIZE = 1 + 1 + 2 + 2 + 2 + 1 + 2;
+        public int forced_shutdown;
+        public int max_brightness;
+        public static final int SIZE = 1 + 1 + 2 + 2 + 2 + 1 + 2 + 1 + 1;
         public byte[] pack() {
             byte[] out = new byte[SIZE];
             int i = 0;
@@ -798,6 +963,8 @@ public final class ProtocolOpcodes {
             out[i++] = (byte) ((avg_min >> 8) & 0xFF); out[i++] = (byte) (avg_min & 0xFF);
             out[i++] = (byte) refill_count;
             out[i++] = (byte) ((lifetime_refills >> 8) & 0xFF); out[i++] = (byte) (lifetime_refills & 0xFF);
+            out[i++] = (byte) forced_shutdown;
+            out[i++] = (byte) max_brightness;
             return out;
         }
         public static TelemDiffuserStatusPayload unpack(byte[] in, int offset) {
@@ -810,6 +977,8 @@ public final class ProtocolOpcodes {
             p.avg_min = ((in[i] & 0xFF) << 8) | (in[i+1] & 0xFF); i += 2;
             p.refill_count = in[i++] & 0xFF;
             p.lifetime_refills = ((in[i] & 0xFF) << 8) | (in[i+1] & 0xFF); i += 2;
+            p.forced_shutdown = in[i++] & 0xFF;
+            p.max_brightness = in[i++] & 0xFF;
             return p;
         }
     }
@@ -851,6 +1020,22 @@ public final class ProtocolOpcodes {
             TelemParfumRemainingPayload p = new TelemParfumRemainingPayload();
             int i = offset;
             p.minutes = ((in[i] & 0xFF) << 8) | (in[i+1] & 0xFF); i += 2;
+            return p;
+        }
+    }
+    public static final class DiffuserSetMaxBrightnessPayload {
+        public int level;
+        public static final int SIZE = 1;
+        public byte[] pack() {
+            byte[] out = new byte[SIZE];
+            int i = 0;
+            out[i++] = (byte) level;
+            return out;
+        }
+        public static DiffuserSetMaxBrightnessPayload unpack(byte[] in, int offset) {
+            DiffuserSetMaxBrightnessPayload p = new DiffuserSetMaxBrightnessPayload();
+            int i = offset;
+            p.level = in[i++] & 0xFF;
             return p;
         }
     }

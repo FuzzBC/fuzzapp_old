@@ -25,6 +25,8 @@
 #include "Hb.h"                                                       // HB::EndTask/StartEffect
 #include "Motion.h"                                                   // MOTION::State
 #include "Tv.h"                                                       // TV::State
+#include "PowerTest.h"                                                // PWRTEST::Locked()
+#include "WifiFx.h"                                                   // WIFIFX::Locked()
 #include "Debug.h"                                                    // DLOG_LED/DLOGV_LED macros
 #include <string.h>                                                   // strcmp (Debug())
 #include <stdio.h>                                                    // snprintf (Debug())
@@ -367,8 +369,57 @@ static bool stepColorProportional(CRGB &cur, int r, int g, int b, int callerInc)
 }
 
 /**
+ * Gives the maximum-brightness settings their default if they hold no valid
+ * value (never set, or the EEPROM was rejected at boot). In RAM only.
+ *
+ * @returns void - may change EE_SET entries as a side effect.
+ */
+void LoadLimits() {                                                   // makes the three settings valid
+    static const uint8_t ids[]      = { EE_HB_MAX, EE_TV_MAX, EE_DIF_MAX }; // the settings
+    static const uint8_t defaults[] = { LED_HB_MAX_DEFAULT, LED_TV_MAX_DEFAULT, DIF_MAX_DEFAULT }; // their defaults
+    for (uint8_t i = 0; i < sizeof(ids); i++) {                       // check each one
+        const uint8_t v = EE::Get(ids[i]);                            // stored value
+        if (v < LED_MAX_LOWEST) EE_SET[ids[i]] = defaults[i]; // not valid, use the default
+    }
+}
+
+/**
+ * Scales a value by one of the maximum-brightness settings. For the strips
+ * it is applied on the way out only, so effects and fades keep working with
+ * the full 0-LED_BRIGHTNESS_MAX range and just come out dimmer.
+ *
+ * @param v          Value to scale.
+ * @param maxSetting EE_HB_MAX or EE_TV_MAX.
+ * @returns The scaled value, never 0 for a nonzero input.
+ */
+uint8_t Limit(uint8_t v, uint8_t maxSetting) {                        // scales one value
+    if (v == 0) return 0;                                             // off stays off
+    const uint16_t out = ((uint16_t)v * EE::Get(maxSetting) + LED_BRIGHTNESS_MAX / 2) / LED_BRIGHTNESS_MAX; // scale, rounded
+    if (out > 255) return 255;                                        // an ambilight value can lie above LED_BRIGHTNESS_MAX
+    return out ? (uint8_t)out : 1;                                    // keep the dimmest colours visible
+}
+
+/**
+ * Draws HeartBeat or the 12 V strips again after their maximum changed.
+ *
+ * @param hb True for HeartBeat, false for the 12 V strips.
+ * @returns void - rewrites the pixels and flags a refresh.
+ */
+void RedrawLimited(bool hb) {                                         // same colours, new maximum
+    const int first = hb ? LED_START_I_HB : 0;                        // first pixel
+    const int end   = hb ? LED_NUM_TOTAL : LED_START_I_HB;            // one past the last pixel
+    for (int p = first; p < end; p++) {                               // walk them
+        const CRGB c = LED::State.CurrentColor[p];                    // colour now
+        setPixel(p, c.r, c.g, c.b, LED::State.CurrentBrightness[p], false); // write it again
+    }
+    Show();                                                           // and refresh
+}
+
+/**
  * Writes raw RGB directly to the correct physical strip buffer (no
- * gamma, no state tracking - the bare hardware write primitive).
+ * gamma, no state tracking - the bare hardware write primitive). Writes to
+ * the COM LEDs are dropped while the WiFi connecting effect owns them, and
+ * all writes while the supply stability test runs at maximum load.
  *
  * @param gIdx Global LED index.
  * @param r    Red channel.
@@ -377,6 +428,10 @@ static bool stepColorProportional(CRGB &cur, int r, int g, int b, int callerInc)
  * @returns void — writes to the matching strip buffer as a side effect.
  */
 void H_writeStripPixel(int gIdx, uint8_t r, uint8_t g, uint8_t b) { // writes raw RGB to the correct physical strip buffer
+    if (PWRTEST::Locked()) return;                                     // the supply test owns every LED
+    if (WIFIFX::Locked(gIdx)) return;                                  // the WiFi connecting effect owns this LED
+    const uint8_t top = (gIdx < LED_START_I_HB) ? EE_TV_MAX : EE_HB_MAX; // the maximum that applies here
+    r = Limit(r, top); g = Limit(g, top); b = Limit(b, top);           // scale to it
     if (gIdx < (LED_START_I_UCOM + LED_UCOM_NUM)) {                    // TV/COM/UCOM zones live on the front strip
         stripFront.setPixelColor(gIdx, stripFront.Color(r, g, b));     // write to the front strip
     } else if (gIdx < LED_START_I_HB) {                                 // BED/LAMP zones live on the back strip

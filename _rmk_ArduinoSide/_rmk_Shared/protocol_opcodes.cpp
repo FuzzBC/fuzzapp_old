@@ -80,6 +80,9 @@ const char* OpcodeName(Opcode op) {
         case Opcode::TELEM_WIDGET_STATUS: return "TELEM_WIDGET_STATUS";
         case Opcode::SET_LIVE_MONITOR: return "SET_LIVE_MONITOR";
         case Opcode::TELEM_LIVE_MONITOR: return "TELEM_LIVE_MONITOR";
+        case Opcode::TELEM_POWER: return "TELEM_POWER";
+        case Opcode::SET_POWER_TEST: return "SET_POWER_TEST";
+        case Opcode::TELEM_POWER_TEST: return "TELEM_POWER_TEST";
         case Opcode::SET_AMBIENT_MODE: return "SET_AMBIENT_MODE";
         case Opcode::SET_TEST_MODE: return "SET_TEST_MODE";
         case Opcode::SET_TEST_DIFFUSER: return "SET_TEST_DIFFUSER";
@@ -103,6 +106,7 @@ const char* OpcodeName(Opcode op) {
         case Opcode::TELEM_DIFFUSER_HISTORY: return "TELEM_DIFFUSER_HISTORY";
         case Opcode::TELEM_DIFFUSER_USAGE: return "TELEM_DIFFUSER_USAGE";
         case Opcode::TELEM_PARFUM_REMAINING: return "TELEM_PARFUM_REMAINING";
+        case Opcode::DIFFUSER_SET_MAX_BRIGHTNESS: return "DIFFUSER_SET_MAX_BRIGHTNESS";
         default: return "UNKNOWN";
     }
 }
@@ -469,6 +473,62 @@ bool Unpack(const uint8_t* in, size_t len, TelemLiveMonitorPayload& out) {
     return true;
 }
 
+size_t Pack(const TelemPowerPayload& p, uint8_t* out) {
+    size_t i = 0;
+    out[i++] = (uint8_t)(p.millivolts >> 8); out[i++] = (uint8_t)(p.millivolts & 0xFF);
+    out[i++] = (uint8_t)(p.milliamps >> 8); out[i++] = (uint8_t)(p.milliamps & 0xFF);
+    out[i++] = (uint8_t)p.status;
+    return i;
+}
+bool Unpack(const uint8_t* in, size_t len, TelemPowerPayload& out) {
+    if (len < TELEM_POWER_SIZE) return false;
+    size_t i = 0;
+    out.millivolts = (uint16_t)((in[i] << 8) | in[i+1]); i += 2;
+    out.milliamps = (uint16_t)((in[i] << 8) | in[i+1]); i += 2;
+    out.status = in[i++];
+    return true;
+}
+
+size_t Pack(const SetPowerTestPayload& p, uint8_t* out) {
+    size_t i = 0;
+    out[i++] = (uint8_t)p.mode;
+    out[i++] = (uint8_t)(p.max_ma >> 8); out[i++] = (uint8_t)(p.max_ma & 0xFF);
+    out[i++] = (uint8_t)(p.min_mv >> 8); out[i++] = (uint8_t)(p.min_mv & 0xFF);
+    return i;
+}
+bool Unpack(const uint8_t* in, size_t len, SetPowerTestPayload& out) {
+    if (len < SET_POWER_TEST_SIZE) return false;
+    size_t i = 0;
+    out.mode = in[i++];
+    out.max_ma = (uint16_t)((in[i] << 8) | in[i+1]); i += 2;
+    out.min_mv = (uint16_t)((in[i] << 8) | in[i+1]); i += 2;
+    return true;
+}
+
+size_t Pack(const TelemPowerTestPayload& p, uint8_t* out) {
+    size_t i = 0;
+    out[i++] = (uint8_t)p.state;
+    out[i++] = (uint8_t)p.level_pct;
+    out[i++] = (uint8_t)p.reason;
+    out[i++] = (uint8_t)p.diffuser;
+    out[i++] = (uint8_t)(p.millivolts >> 8); out[i++] = (uint8_t)(p.millivolts & 0xFF);
+    out[i++] = (uint8_t)(p.milliamps >> 8); out[i++] = (uint8_t)(p.milliamps & 0xFF);
+    out[i++] = (uint8_t)p.status;
+    return i;
+}
+bool Unpack(const uint8_t* in, size_t len, TelemPowerTestPayload& out) {
+    if (len < TELEM_POWER_TEST_SIZE) return false;
+    size_t i = 0;
+    out.state = in[i++];
+    out.level_pct = in[i++];
+    out.reason = in[i++];
+    out.diffuser = in[i++];
+    out.millivolts = (uint16_t)((in[i] << 8) | in[i+1]); i += 2;
+    out.milliamps = (uint16_t)((in[i] << 8) | in[i+1]); i += 2;
+    out.status = in[i++];
+    return true;
+}
+
 size_t Pack(const SetAmbientModePayload& p, uint8_t* out) {
     size_t i = 0;
     out[i++] = (uint8_t)p.on;
@@ -617,6 +677,7 @@ size_t Pack(const TelemDiffuserStatusPayload& p, uint8_t* out) {
     out[i++] = (uint8_t)p.refill_count;
     out[i++] = (uint8_t)(p.lifetime_refills >> 8); out[i++] = (uint8_t)(p.lifetime_refills & 0xFF);
     out[i++] = (uint8_t)p.forced_shutdown;
+    out[i++] = (uint8_t)p.max_brightness;
     return i;
 }
 bool Unpack(const uint8_t* in, size_t len, TelemDiffuserStatusPayload& out) {
@@ -630,6 +691,7 @@ bool Unpack(const uint8_t* in, size_t len, TelemDiffuserStatusPayload& out) {
     out.refill_count = in[i++];
     out.lifetime_refills = (uint16_t)((in[i] << 8) | in[i+1]); i += 2;
     out.forced_shutdown = in[i++];
+    out.max_brightness = in[i++];
     return true;
 }
 
@@ -660,6 +722,18 @@ bool Unpack(const uint8_t* in, size_t len, TelemParfumRemainingPayload& out) {
     if (len < TELEM_PARFUM_REMAINING_SIZE) return false;
     size_t i = 0;
     out.minutes = (uint16_t)((in[i] << 8) | in[i+1]); i += 2;
+    return true;
+}
+
+size_t Pack(const DiffuserSetMaxBrightnessPayload& p, uint8_t* out) {
+    size_t i = 0;
+    out[i++] = (uint8_t)p.level;
+    return i;
+}
+bool Unpack(const uint8_t* in, size_t len, DiffuserSetMaxBrightnessPayload& out) {
+    if (len < DIFFUSER_SET_MAX_BRIGHTNESS_SIZE) return false;
+    size_t i = 0;
+    out.level = in[i++];
     return true;
 }
 

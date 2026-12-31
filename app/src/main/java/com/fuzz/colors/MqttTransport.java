@@ -130,8 +130,22 @@ public class MqttTransport {                                          // HiveMQ 
      * id is ever in flight at a time; a genuinely newer request just waits
      * its turn. connectGeneration lets a request that queued up behind the
      * lock notice a newer one already superseded it, so it can skip
-     * dialing the broker entirely. */
-    private final Object connectLock = new Object();                 // serializes the dial-the-broker section of tryConnect()
+     * dialing the broker entirely.
+     *
+     * STATIC and package-visible, not instance-private, since it turned out
+     * to need to guard more than just this class: confirmed live that
+     * WidgetStatusFetcher's completely separate short-lived MQTT client
+     * (different client id, same account credentials) dialing the broker
+     * at the same time as THIS class's own connect was exactly what caused
+     * the widget's repeatable reasonCode=32109 "connection dropped after
+     * being established" failure - a background reconnect from here
+     * succeeded within seconds of two back-to-back widget attempts
+     * failing, timestamps consistent with the broker (or something in
+     * front of it) only tolerating one connection attempt in flight per
+     * account at a time, regardless of client id. WidgetStatusFetcher now
+     * synchronizes its own dial-the-broker section on this exact object
+     * too - see its _mqttAttempt(). */
+    static final Object connectLock = new Object();                  // serializes EVERY dial-the-broker section in the app, not just this class's own
     private int connectGeneration = 0;                                // bumped per tryConnect() call to detect superseded attempts
     /** Detail from the most recent tryConnect() failure (reason code +
      * message for an MqttException, exception class + message otherwise) -
@@ -210,7 +224,37 @@ public class MqttTransport {                                          // HiveMQ 
      *          that retroactively, with no need to clear app data.
      */
     public String getDeviceId() {                                   // returns cached/default device id, strips NUL padding
-        String id = _prefs().getString(KEY_DEVICE_ID, DEFAULT_DEVICE_ID); // cached device id, default to the fixed value
+        return sharedDeviceId(Main);                                    // delegate to the static, context-parameterised form
+    }
+
+    /**
+     * Context-parameterised, static form of getDeviceId() - so
+     * WidgetStatusFetcher's background fetch reads the SAME cleaned-up
+     * device id this class's own live connection does, instead of the raw
+     * (possibly NUL-padded) pref value directly. Same pattern as
+     * sharedClientId() above, for the same reason.
+     *
+     * PROVEN to matter, not just a defensive nicety: this was the actual
+     * root cause of the widget's repeatable reasonCode=32109 "connection
+     * dropped after being established" failure. WidgetStatusFetcher used
+     * to read the KEY_DEVICE_ID pref raw (no stripping) to build its
+     * topicC2D/topicD2C strings; a NUL-padded cached id (see this method's
+     * class doc for how that padding gets there) put a literal NUL byte
+     * into the topic string. The MQTT spec forbids NUL in UTF-8 strings -
+     * Paho's own client-side encoder rejects that and kills the connection
+     * itself, locally, before any network round-trip even happens -
+     * confirmed live via the full cause chain: "MqttException: Connection
+     * lost <- IllegalArgumentException: Invalid UTF-8 char: [0]", firing
+     * 5-10ms after connect() succeeded (far too fast to be the broker).
+     * MqttTransport's own connect always used getDeviceId() (this method),
+     * which is exactly why it never hit this.
+     *
+     * @param ctx Context used to resolve the cached device id pref.
+     * @returns The cached device id, or DEFAULT_DEVICE_ID if never overridden, NUL-stripped either way.
+     */
+    static String sharedDeviceId(Context ctx) {                     // returns cached/default device id, strips NUL padding
+        String id = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_DEVICE_ID, DEFAULT_DEVICE_ID);          // cached device id, default to the fixed value
         int nul = id.indexOf('\0');                                    // check for embedded NUL padding
         return (nul >= 0) ? id.substring(0, nul) : id;                 // truncate at the first NUL, if any
     }

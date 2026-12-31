@@ -6,7 +6,7 @@
     android:layout_height="wrap_content"
     android:orientation="vertical"
     android:background="@drawable/_stroke_line"
-    android:padding="4dp">
+    android:padding="10dp">
 
     <!-- Header row: traffic-light dots + "DEBUG" label -->
     <LinearLayout
@@ -47,7 +47,141 @@
 
     </LinearLayout>
 
-    <!-- 2-column grid of debug items -->
+    <!-- Pinned HEALTH row - one-line-per-module summary (DIAG::CAT_HEALTH),
+         not grouped under any tab since it isn't owned by one module.
+         Colors/background set in code (MainActivity._Debug()), same
+         "never touched by applyThemeColors(), paint on every open" reasoning
+         as the rest of this dialog. -->
+    <LinearLayout
+        android:id="@+id/dbg_health_pin"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:layout_marginBottom="6dp"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp"
+        android:clickable="true"
+        android:focusable="true">
+
+        <TextView
+            android:id="@+id/dbg_health_icon"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:gravity="center"
+            android:textSize="15sp"
+            android:text="📋" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:layout_marginStart="8dp">
+
+            <TextView
+                android:id="@+id/dbg_health_name"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="HEALTH SUMMARY"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/dbg_health_sub"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="one line per module - open this first"
+                android:textSize="9sp" />
+
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/dbg_health_chevron"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="›"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+    </LinearLayout>
+
+    <!-- Pinned REALTIME row - opens the live-monitor dashboard popup
+         (TV sense pin, motion pins, light sensor, WiFi+free RAM, streamed
+         from the board a few times a second while the popup is open - see
+         MainActivity._openRealtimeMonitor() and LiveMonitorBridge). Same
+         structure/paint-on-open pattern as dbg_health_pin above. -->
+    <LinearLayout
+        android:id="@+id/dbg_realtime_pin"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:layout_marginBottom="6dp"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp"
+        android:clickable="true"
+        android:focusable="true">
+
+        <TextView
+            android:id="@+id/dbg_realtime_icon"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:gravity="center"
+            android:textSize="15sp"
+            android:text="📡" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:layout_marginStart="8dp">
+
+            <TextView
+                android:id="@+id/dbg_realtime_name"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="REALTIME"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/dbg_realtime_sub"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="watch a live sensor value update, ms by ms"
+                android:textSize="9sp" />
+
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/dbg_realtime_chevron"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="›"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+    </LinearLayout>
+
+    <!-- Tab strip - 5 pills (NETWORK / VISUAL / SENSOR / SYSTEM / TOOLS)
+         built in code (MainActivity._Debug()), same pattern as
+         _showDebugFlagsPopup()'s group headers. -->
+    <LinearLayout
+        android:id="@+id/dbg_tab_strip"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:paddingStart="4dp"
+        android:paddingEnd="4dp"
+        android:paddingBottom="6dp" />
+
+    <!-- 2-column grid of debug items for the active tab -->
     <GridView
         android:id="@+id/grid_debug_item"
         android:layout_width="match_parent"

@@ -302,6 +302,39 @@ public class ThemeManager {                                           // static-
     }
 
     /**
+     * Repaints a view's panel background to a plain, single solid color at
+     * a given opacity, replacing whatever gradient fill the underlying
+     * drawable (e.g. @drawable/_stroke_line) originally drew. That shared
+     * drawable's own gradient starts around 29% opacity in one corner
+     * (panel_gradient_start) - fine for most dialogs, but some want far
+     * less see-through than that. GradientDrawable.setColor() disables
+     * the gradient and switches it to a flat fill, which is exactly what
+     * this needs - it does NOT touch the shared drawable's XML (only this
+     * one already-mutated instance), so every other dialog reusing the
+     * same drawable resource keeps its original gradient look untouched.
+     *
+     * @param ctx            Android context, needed to resolve the base color.
+     * @param view           View whose background fill should be repainted; no-op if null or not backed by a GradientDrawable. Call AFTER tintFrameStroke() if using both - order doesn't matter functionally, but that's the existing call-site convention.
+     * @param baseColorResId Color resource whose RGB is kept; its own alpha is discarded in favor of alphaPercent.
+     * @param alphaPercent   0 (fully transparent) - 100 (fully opaque).
+     * @returns void — mutates the view's background drawable in place.
+     */
+    public static void paintPanelFill(Context ctx, View view, int baseColorResId, int alphaPercent) { // repaints a dialog panel's fill to a flat solid color/opacity
+        if (view == null) return;                                       // nothing to paint
+        android.graphics.drawable.Drawable d = view.getBackground();    // read the view's current background drawable
+        if (d == null) return;                                          // no background to paint
+
+        d = d.mutate();                                                 // ensure we're not mutating a shared drawable constant state
+        android.graphics.drawable.GradientDrawable g = _findGradient(d); // unwrap to the underlying GradientDrawable, if any
+        if (g == null) return;                                          // background isn't (or doesn't wrap) a GradientDrawable
+
+        int base = getColor(ctx, baseColorResId);                       // theme-resolved base color (its RGB is what's kept)
+        int alpha = Math.round(255 * (Math.max(0, Math.min(100, alphaPercent)) / 100f)); // clamp 0-100, convert to a 0-255 alpha byte
+        g.setColor(android.graphics.Color.argb(alpha,
+                android.graphics.Color.red(base), android.graphics.Color.green(base), android.graphics.Color.blue(base))); // flat fill at the requested opacity, disables the gradient
+    }
+
+    /**
      * Recursively unwraps an InsetDrawable to find the GradientDrawable it
      * wraps, if any.
      *

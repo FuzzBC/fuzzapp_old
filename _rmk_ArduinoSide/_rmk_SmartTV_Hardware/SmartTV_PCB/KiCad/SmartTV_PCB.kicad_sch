@@ -1,0 +1,2139 @@
+(kicad_sch (version 20250114) (generator "eeschema") (generator_version "9.0") (uuid "3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976") (paper "A3") (title_block (title "SmartTV PCB") (date "2026-12-30") (rev "F")) (lib_symbols (symbol "Connector_Generic:Conn_01x04"
+		(pin_names
+			(offset 1.016)
+			(hide yes)
+		)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(property "Reference" "J"
+			(at 0 5.08 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "Conn_01x04"
+			(at 0 -7.62 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "Generic connector, single row, 01x04, script generated (kicad-library-utils/schlib/autogen/connector/)"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "ki_keywords" "connector"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "ki_fp_filters" "Connector*:*_1x??_*"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(symbol "Conn_01x04_1_1"
+			(rectangle
+				(start -1.27 3.81)
+				(end 1.27 -6.35)
+				(stroke
+					(width 0.254)
+					(type default)
+				)
+				(fill
+					(type background)
+				)
+			)
+			(rectangle
+				(start -1.27 2.667)
+				(end 0 2.413)
+				(stroke
+					(width 0.1524)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(rectangle
+				(start -1.27 0.127)
+				(end 0 -0.127)
+				(stroke
+					(width 0.1524)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(rectangle
+				(start -1.27 -2.413)
+				(end 0 -2.667)
+				(stroke
+					(width 0.1524)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(rectangle
+				(start -1.27 -4.953)
+				(end 0 -5.207)
+				(stroke
+					(width 0.1524)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(pin passive line
+				(at -5.08 2.54 0)
+				(length 3.81)
+				(name "Pin_1"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "1"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+			(pin passive line
+				(at -5.08 0 0)
+				(length 3.81)
+				(name "Pin_2"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "2"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+			(pin passive line
+				(at -5.08 -2.54 0)
+				(length 3.81)
+				(name "Pin_3"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "3"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+			(pin passive line
+				(at -5.08 -5.08 0)
+				(length 3.81)
+				(name "Pin_4"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "4"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+		)
+		(embedded_fonts no)
+	)
+(symbol "Connector_Generic:Conn_01x02"
+		(pin_names
+			(offset 1.016)
+			(hide yes)
+		)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(property "Reference" "J"
+			(at 0 2.54 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "Conn_01x02"
+			(at 0 -5.08 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "Generic connector, single row, 01x02, script generated (kicad-library-utils/schlib/autogen/connector/)"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "ki_keywords" "connector"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "ki_fp_filters" "Connector*:*_1x??_*"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(symbol "Conn_01x02_1_1"
+			(rectangle
+				(start -1.27 1.27)
+				(end 1.27 -3.81)
+				(stroke
+					(width 0.254)
+					(type default)
+				)
+				(fill
+					(type background)
+				)
+			)
+			(rectangle
+				(start -1.27 0.127)
+				(end 0 -0.127)
+				(stroke
+					(width 0.1524)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(rectangle
+				(start -1.27 -2.413)
+				(end 0 -2.667)
+				(stroke
+					(width 0.1524)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(pin passive line
+				(at -5.08 0 0)
+				(length 3.81)
+				(name "Pin_1"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "1"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+			(pin passive line
+				(at -5.08 -2.54 0)
+				(length 3.81)
+				(name "Pin_2"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "2"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+		)
+		(embedded_fonts no)
+	)
+(symbol "Connector_Generic:Conn_01x05"
+		(pin_names
+			(offset 1.016)
+			(hide yes)
+		)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(property "Reference" "J"
+			(at 0 7.62 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "Conn_01x05"
+			(at 0 -7.62 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "Generic connector, single row, 01x05, script generated (kicad-library-utils/schlib/autogen/connector/)"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "ki_keywords" "connector"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "ki_fp_filters" "Connector*:*_1x??_*"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(symbol "Conn_01x05_1_1"
+			(rectangle
+				(start -1.27 6.35)
+				(end 1.27 -6.35)
+				(stroke
+					(width 0.254)
+					(type default)
+				)
+				(fill
+					(type background)
+				)
+			)
+			(rectangle
+				(start -1.27 5.207)
+				(end 0 4.953)
+				(stroke
+					(width 0.1524)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(rectangle
+				(start -1.27 2.667)
+				(end 0 2.413)
+				(stroke
+					(width 0.1524)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(rectangle
+				(start -1.27 0.127)
+				(end 0 -0.127)
+				(stroke
+					(width 0.1524)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(rectangle
+				(start -1.27 -2.413)
+				(end 0 -2.667)
+				(stroke
+					(width 0.1524)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(rectangle
+				(start -1.27 -4.953)
+				(end 0 -5.207)
+				(stroke
+					(width 0.1524)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(pin passive line
+				(at -5.08 5.08 0)
+				(length 3.81)
+				(name "Pin_1"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "1"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+			(pin passive line
+				(at -5.08 2.54 0)
+				(length 3.81)
+				(name "Pin_2"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "2"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+			(pin passive line
+				(at -5.08 0 0)
+				(length 3.81)
+				(name "Pin_3"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "3"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+			(pin passive line
+				(at -5.08 -2.54 0)
+				(length 3.81)
+				(name "Pin_4"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "4"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+			(pin passive line
+				(at -5.08 -5.08 0)
+				(length 3.81)
+				(name "Pin_5"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "5"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+		)
+		(embedded_fonts no)
+	)
+(symbol "Connector_Generic:Conn_01x03"
+		(pin_names
+			(offset 1.016)
+			(hide yes)
+		)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(property "Reference" "J"
+			(at 0 5.08 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "Conn_01x03"
+			(at 0 -5.08 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "Generic connector, single row, 01x03, script generated (kicad-library-utils/schlib/autogen/connector/)"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "ki_keywords" "connector"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "ki_fp_filters" "Connector*:*_1x??_*"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(symbol "Conn_01x03_1_1"
+			(rectangle
+				(start -1.27 3.81)
+				(end 1.27 -3.81)
+				(stroke
+					(width 0.254)
+					(type default)
+				)
+				(fill
+					(type background)
+				)
+			)
+			(rectangle
+				(start -1.27 2.667)
+				(end 0 2.413)
+				(stroke
+					(width 0.1524)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(rectangle
+				(start -1.27 0.127)
+				(end 0 -0.127)
+				(stroke
+					(width 0.1524)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(rectangle
+				(start -1.27 -2.413)
+				(end 0 -2.667)
+				(stroke
+					(width 0.1524)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(pin passive line
+				(at -5.08 2.54 0)
+				(length 3.81)
+				(name "Pin_1"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "1"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+			(pin passive line
+				(at -5.08 0 0)
+				(length 3.81)
+				(name "Pin_2"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "2"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+			(pin passive line
+				(at -5.08 -2.54 0)
+				(length 3.81)
+				(name "Pin_3"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "3"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+		)
+		(embedded_fonts no)
+	)
+(symbol "Connector_Generic:Conn_01x01"
+		(pin_names
+			(offset 1.016)
+			(hide yes)
+		)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(property "Reference" "J"
+			(at 0 2.54 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "Conn_01x01"
+			(at 0 -2.54 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "Generic connector, single row, 01x01, script generated (kicad-library-utils/schlib/autogen/connector/)"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "ki_keywords" "connector"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "ki_fp_filters" "Connector*:*_1x??_*"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(symbol "Conn_01x01_1_1"
+			(rectangle
+				(start -1.27 1.27)
+				(end 1.27 -1.27)
+				(stroke
+					(width 0.254)
+					(type default)
+				)
+				(fill
+					(type background)
+				)
+			)
+			(rectangle
+				(start -1.27 0.127)
+				(end 0 -0.127)
+				(stroke
+					(width 0.1524)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(pin passive line
+				(at -5.08 0 0)
+				(length 3.81)
+				(name "Pin_1"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "1"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+		)
+		(embedded_fonts no)
+	)
+(symbol "Device:C_Polarized"
+		(pin_numbers
+			(hide yes)
+		)
+		(pin_names
+			(offset 0.254)
+		)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(property "Reference" "C"
+			(at 0.635 2.54 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Value" "C_Polarized"
+			(at 0.635 -2.54 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Footprint" ""
+			(at 0.9652 -3.81 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "Polarized capacitor"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "ki_keywords" "cap capacitor"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "ki_fp_filters" "CP_*"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(symbol "C_Polarized_0_1"
+			(rectangle
+				(start -2.286 0.508)
+				(end 2.286 1.016)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(polyline
+				(pts
+					(xy -1.778 2.286) (xy -0.762 2.286)
+				)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(polyline
+				(pts
+					(xy -1.27 2.794) (xy -1.27 1.778)
+				)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(rectangle
+				(start 2.286 -0.508)
+				(end -2.286 -1.016)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type outline)
+				)
+			)
+		)
+		(symbol "C_Polarized_1_1"
+			(pin passive line
+				(at 0 3.81 270)
+				(length 2.794)
+				(name "~"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "1"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+			(pin passive line
+				(at 0 -3.81 90)
+				(length 2.794)
+				(name "~"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "2"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+		)
+		(embedded_fonts no)
+	)
+(symbol "Device:R"
+		(pin_numbers
+			(hide yes)
+		)
+		(pin_names
+			(offset 0)
+		)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(property "Reference" "R"
+			(at 2.032 0 90)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "R"
+			(at 0 0 90)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at -1.778 0 90)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "Resistor"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "ki_keywords" "R res resistor"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "ki_fp_filters" "R_*"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(symbol "R_0_1"
+			(rectangle
+				(start -1.016 -2.54)
+				(end 1.016 2.54)
+				(stroke
+					(width 0.254)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+		)
+		(symbol "R_1_1"
+			(pin passive line
+				(at 0 3.81 270)
+				(length 1.27)
+				(name "~"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "1"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+			(pin passive line
+				(at 0 -3.81 90)
+				(length 1.27)
+				(name "~"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "2"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+		)
+		(embedded_fonts no)
+	)
+(symbol "Device:LED"
+		(pin_numbers
+			(hide yes)
+		)
+		(pin_names
+			(offset 1.016)
+			(hide yes)
+		)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(property "Reference" "D"
+			(at 0 2.54 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "LED"
+			(at 0 -2.54 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "Light emitting diode"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Sim.Pins" "1=K 2=A"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "ki_keywords" "LED diode"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "ki_fp_filters" "LED* LED_SMD:* LED_THT:*"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(symbol "LED_0_1"
+			(polyline
+				(pts
+					(xy -3.048 -0.762) (xy -4.572 -2.286) (xy -3.81 -2.286) (xy -4.572 -2.286) (xy -4.572 -1.524)
+				)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(polyline
+				(pts
+					(xy -1.778 -0.762) (xy -3.302 -2.286) (xy -2.54 -2.286) (xy -3.302 -2.286) (xy -3.302 -1.524)
+				)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(polyline
+				(pts
+					(xy -1.27 0) (xy 1.27 0)
+				)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(polyline
+				(pts
+					(xy -1.27 -1.27) (xy -1.27 1.27)
+				)
+				(stroke
+					(width 0.254)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(polyline
+				(pts
+					(xy 1.27 -1.27) (xy 1.27 1.27) (xy -1.27 0) (xy 1.27 -1.27)
+				)
+				(stroke
+					(width 0.254)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+		)
+		(symbol "LED_1_1"
+			(pin passive line
+				(at -3.81 0 0)
+				(length 2.54)
+				(name "K"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "1"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+			(pin passive line
+				(at 3.81 0 180)
+				(length 2.54)
+				(name "A"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "2"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+		)
+		(embedded_fonts no)
+	)
+(symbol "Jumper:SolderJumper_2_Bridged"
+		(pin_numbers
+			(hide yes)
+		)
+		(pin_names
+			(offset 0)
+			(hide yes)
+		)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board yes)
+		(property "Reference" "JP"
+			(at 0 2.032 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "SolderJumper_2_Bridged"
+			(at 0 -2.54 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "Solder Jumper, 2-pole, closed/bridged"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "ki_keywords" "solder jumper SPST"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "ki_fp_filters" "SolderJumper*Bridged*"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(symbol "SolderJumper_2_Bridged_0_1"
+			(rectangle
+				(start -0.508 0.508)
+				(end 0.508 -0.508)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type outline)
+				)
+			)
+			(polyline
+				(pts
+					(xy -0.254 1.016) (xy -0.254 -1.016)
+				)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(arc
+				(start -0.254 -1.016)
+				(mid -1.2656 0)
+				(end -0.254 1.016)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(arc
+				(start -0.254 -1.016)
+				(mid -1.2656 0)
+				(end -0.254 1.016)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type outline)
+				)
+			)
+			(arc
+				(start 0.254 1.016)
+				(mid 1.2656 0)
+				(end 0.254 -1.016)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(arc
+				(start 0.254 1.016)
+				(mid 1.2656 0)
+				(end 0.254 -1.016)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type outline)
+				)
+			)
+			(polyline
+				(pts
+					(xy 0.254 1.016) (xy 0.254 -1.016)
+				)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+		)
+		(symbol "SolderJumper_2_Bridged_1_1"
+			(pin passive line
+				(at -3.81 0 0)
+				(length 2.54)
+				(name "A"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "1"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+			(pin passive line
+				(at 3.81 0 180)
+				(length 2.54)
+				(name "B"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "2"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+		)
+		(embedded_fonts no)
+	)
+(symbol "Jumper:SolderJumper_3_Open"
+		(pin_names
+			(offset 0)
+			(hide yes)
+		)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board yes)
+		(property "Reference" "JP"
+			(at -2.54 -2.54 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "SolderJumper_3_Open"
+			(at 0 2.794 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "Solder Jumper, 3-pole, open"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "ki_keywords" "Solder Jumper SPDT"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "ki_fp_filters" "SolderJumper*Open*"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(symbol "SolderJumper_3_Open_0_1"
+			(polyline
+				(pts
+					(xy -2.54 0) (xy -2.032 0)
+				)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(polyline
+				(pts
+					(xy -1.016 1.016) (xy -1.016 -1.016)
+				)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(arc
+				(start -1.016 -1.016)
+				(mid -2.0276 0)
+				(end -1.016 1.016)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(arc
+				(start -1.016 -1.016)
+				(mid -2.0276 0)
+				(end -1.016 1.016)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type outline)
+				)
+			)
+			(rectangle
+				(start -0.508 1.016)
+				(end 0.508 -1.016)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type outline)
+				)
+			)
+			(polyline
+				(pts
+					(xy 0 -1.27) (xy 0 -1.016)
+				)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(arc
+				(start 1.016 1.016)
+				(mid 2.0276 0)
+				(end 1.016 -1.016)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(arc
+				(start 1.016 1.016)
+				(mid 2.0276 0)
+				(end 1.016 -1.016)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type outline)
+				)
+			)
+			(polyline
+				(pts
+					(xy 1.016 1.016) (xy 1.016 -1.016)
+				)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(polyline
+				(pts
+					(xy 2.54 0) (xy 2.032 0)
+				)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+		)
+		(symbol "SolderJumper_3_Open_1_1"
+			(pin passive line
+				(at -5.08 0 0)
+				(length 2.54)
+				(name "A"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "1"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+			(pin passive line
+				(at 0 -3.81 90)
+				(length 2.54)
+				(name "C"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "2"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+			(pin passive line
+				(at 5.08 0 180)
+				(length 2.54)
+				(name "B"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "3"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+		)
+		(embedded_fonts no)
+	)
+(symbol "power:PWR_FLAG"
+		(power)
+		(pin_numbers
+			(hide yes)
+		)
+		(pin_names
+			(offset 0)
+			(hide yes)
+		)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(property "Reference" "#FLG"
+			(at 0 1.905 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Value" "PWR_FLAG"
+			(at 0 3.81 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "Special symbol for telling ERC where power comes from"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "ki_keywords" "flag power"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(symbol "PWR_FLAG_0_0"
+			(pin power_out line
+				(at 0 0 90)
+				(length 0)
+				(name "~"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "1"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+		)
+		(symbol "PWR_FLAG_0_1"
+			(polyline
+				(pts
+					(xy 0 0) (xy 0 1.27) (xy -1.016 1.905) (xy 0 2.54) (xy 1.016 1.905) (xy 0 1.27)
+				)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+		)
+		(embedded_fonts no)
+	))
+(text "CABLE PLUGS (J) AND TEST PINS (X)" (exclude_from_sim no) (at 20 22 0) (effects (font (size 2.5 2.5) bold) (justify left)) (uuid "4c98efe2-0032-52a5-ac4a-b43397844d3e"))
+(text "ARDUINO SCREW TERMINALS" (exclude_from_sim no) (at 20 112 0) (effects (font (size 2.5 2.5) bold) (justify left)) (uuid "d15c5e3e-6744-584b-8b7b-15e8f7dacdc1"))
+(text "POWER" (exclude_from_sim no) (at 20 186 0) (effects (font (size 2.5 2.5) bold) (justify left)) (uuid "df5eca0f-f50d-56c8-a69d-b344a9f3951d"))
+(text "SERIES (RS, JS) AND PULL (RP, JP), ONE COLUMN PER SIGNAL" (exclude_from_sim no) (at 195 22 0) (effects (font (size 2.5 2.5) bold) (justify left)) (uuid "9b10f99c-76dc-5687-a8b4-68abee99aedc"))
+(symbol (lib_id "Connector_Generic:Conn_01x04") (at 39.37 38.1 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid "acaab1b5-c1f4-515a-b9a5-8c488920855d")(property "Reference" "J1" (at 39.37 28.52 0) (effects (font (size 1.27 1.27))))(property "Value" "WJ2EDGRC-5.08-4P" (at 39.37 30.52 0) (effects (font (size 1.27 1.27))))(property "Footprint" "SmartTV:WJ2EDGRC-5.08-4P" (at 39.37 38.10 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "Datasheet" "" (at 39.37 38.10 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "LCSC" "C8446" (at 39.37 38.10 0) (effects (font (size 1.27 1.27)) (hide yes)))(pin "1" (uuid "4a77593a-dce5-545d-aefb-97849924c7b6"))(pin "2" (uuid "3afa3412-6336-5873-942c-b93e60ef771a"))(pin "3" (uuid "5e6993cd-5a16-5082-b4c1-2bd93a937aca"))(pin "4" (uuid "ab46b3b0-7162-535f-b582-e71f45f94e61"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "J1") (unit 1)))))
+(global_label "EXT_3V3" (shape passive) (at 34.29 35.56 180) (effects (font (size 1 1)) (justify right)) (uuid "cae0fd0f-1e84-5f5b-9703-5c8f5ccb0f6f"))
+(global_label "+5V" (shape passive) (at 34.29 38.1 180) (effects (font (size 1 1)) (justify right)) (uuid "22daf0f6-43f7-56a2-9c75-9044ed521773"))
+(global_label "GND" (shape passive) (at 34.29 40.64 180) (effects (font (size 1 1)) (justify right)) (uuid "bd19ad9c-3695-5450-8eba-bc2cb42c36de"))
+(global_label "+12V" (shape passive) (at 34.29 43.18 180) (effects (font (size 1 1)) (justify right)) (uuid "877a87de-8dd5-5776-852f-aff0f0a370e6"))
+(symbol (lib_id "Connector_Generic:Conn_01x02") (at 95.25 38.1 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid "d7189e83-618a-544a-b8f7-504eddfb7e51")(property "Reference" "J2" (at 95.25 31.06 0) (effects (font (size 1.27 1.27))))(property "Value" "B02B-PASK" (at 95.25 33.06 0) (effects (font (size 1.27 1.27))))(property "Footprint" "SmartTV:JST_PA_B02B-PASK" (at 95.25 38.10 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "Datasheet" "" (at 95.25 38.10 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "LCSC" "C158050" (at 95.25 38.10 0) (effects (font (size 1.27 1.27)) (hide yes)))(pin "2" (uuid "daea645f-2be4-5eae-a3d2-9aa3f0a10427"))(pin "1" (uuid "260733b8-229d-535b-8883-2e13169e09f7"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "J2") (unit 1)))))
+(global_label "GND" (shape passive) (at 90.17 40.64 180) (effects (font (size 1 1)) (justify right)) (uuid "a634563c-da86-5856-9063-7dfdb9e69846"))
+(global_label "J_TV" (shape passive) (at 90.17 38.1 180) (effects (font (size 1 1)) (justify right)) (uuid "df1f94e7-3b15-56d1-9974-e725a4c12fa7"))
+(symbol (lib_id "Connector_Generic:Conn_01x02") (at 149.86 38.1 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid "7634977d-35e4-507b-976b-05eab858b615")(property "Reference" "J3" (at 149.86 31.06 0) (effects (font (size 1.27 1.27))))(property "Value" "LUMINA" (at 149.86 33.06 0) (effects (font (size 1.27 1.27))))(property "Footprint" "JST_XA_B02B-XASK-1_1x02_P2.50mm_Vertical" (at 149.86 38.10 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "Datasheet" "" (at 149.86 38.10 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "LCSC" "C263753" (at 149.86 38.10 0) (effects (font (size 1.27 1.27)) (hide yes)))(pin "1" (uuid "421cb3ce-6dc1-51d7-b77a-0cb83285bb66"))(pin "2" (uuid "a2c1a7c6-2358-5c6d-8480-8288bab8666e"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "J3") (unit 1)))))
+(global_label "+3V3" (shape passive) (at 144.78 38.1 180) (effects (font (size 1 1)) (justify right)) (uuid "1b74caea-2772-5dfa-954e-27b5c1f42feb"))
+(global_label "J_LUM" (shape passive) (at 144.78 40.64 180) (effects (font (size 1 1)) (justify right)) (uuid "d3b526aa-6100-5408-a088-490118f953d4"))
+(symbol (lib_id "Connector_Generic:Conn_01x04") (at 39.37 73.66 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid "f52194b1-7507-568f-b205-4e0105597bf5")(property "Reference" "J4" (at 39.37 64.08 0) (effects (font (size 1.27 1.27))))(property "Value" "PIR BED" (at 39.37 66.08 0) (effects (font (size 1.27 1.27))))(property "Footprint" "JST_XA_B04B-XASK-1_1x04_P2.50mm_Vertical" (at 39.37 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "Datasheet" "" (at 39.37 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "LCSC" "C264994" (at 39.37 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))(pin "1" (uuid "3b072ec6-e133-5a6b-8fde-7a5e691bfc4b"))(pin "2" (uuid "a2476010-982c-5d0f-a011-01249107dd48"))(pin "3" (uuid "0a3c8e06-6bb1-5579-a008-15a344584c25"))(pin "4" (uuid "21e753d3-80c8-57e8-a880-ef5132f25c35"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "J4") (unit 1)))))
+(global_label "+5V" (shape passive) (at 34.29 71.12 180) (effects (font (size 1 1)) (justify right)) (uuid "bd42dea3-3ae9-500d-87b2-421fa43763d2"))
+(global_label "GND" (shape passive) (at 34.29 73.66 180) (effects (font (size 1 1)) (justify right)) (uuid "a1c742ab-496c-5a7d-b0b2-6008674c738d"))
+(global_label "J_BED" (shape passive) (at 34.29 76.2 180) (effects (font (size 1 1)) (justify right)) (uuid "e386d7ce-42d7-5f4f-95c9-b39f9d3ee313"))
+(global_label "+3V3" (shape passive) (at 34.29 78.74 180) (effects (font (size 1 1)) (justify right)) (uuid "88cb5db3-df49-51c2-a8fc-7726c4c1e06e"))
+(symbol (lib_id "Connector_Generic:Conn_01x05") (at 95.25 73.66 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid "91393511-332e-5edf-9325-9a9f53c04aaf")(property "Reference" "J5" (at 95.25 64.08 0) (effects (font (size 1.27 1.27))))(property "Value" "COM + BME" (at 95.25 66.08 0) (effects (font (size 1.27 1.27))))(property "Footprint" "JST_XA_B05B-XASK-1_1x05_P2.50mm_Vertical" (at 95.25 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "Datasheet" "" (at 95.25 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "LCSC" "C265079" (at 95.25 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))(pin "1" (uuid "cfdec5ad-40f3-5b83-bf99-1735c5fcec72"))(pin "2" (uuid "8a7d06a2-29e6-539f-a060-17fa8bfd8467"))(pin "3" (uuid "149f7004-9aea-5c95-b69d-bd4b6b3dc8dc"))(pin "4" (uuid "167eb390-79d4-59ad-949a-6f72230f7754"))(pin "5" (uuid "f0a227ee-51fa-5678-b472-f76bb3599a89"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "J5") (unit 1)))))
+(global_label "+5V" (shape passive) (at 90.17 68.58 180) (effects (font (size 1 1)) (justify right)) (uuid "f805790d-7457-5a63-a777-9719656ca03a"))
+(global_label "GND" (shape passive) (at 90.17 71.12 180) (effects (font (size 1 1)) (justify right)) (uuid "25bd29e3-a974-554d-8790-5e4ed3e43f4b"))
+(global_label "J_COM" (shape passive) (at 90.17 73.66 180) (effects (font (size 1 1)) (justify right)) (uuid "4201f77a-a255-572a-95bd-be1bfaa41b1d"))
+(global_label "J_SCL" (shape passive) (at 90.17 76.2 180) (effects (font (size 1 1)) (justify right)) (uuid "674d9bf2-baf4-5c2c-9c0a-ffefd5611352"))
+(global_label "J_SDA" (shape passive) (at 90.17 78.74 180) (effects (font (size 1 1)) (justify right)) (uuid "36be31a0-56f8-5e79-85d4-f191f7806240"))
+(symbol (lib_id "Connector_Generic:Conn_01x03") (at 149.86 73.66 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid "a2f80945-5d59-5921-a9d8-99c8943e773d")(property "Reference" "J6" (at 149.86 66.62 0) (effects (font (size 1.27 1.27))))(property "Value" "LED" (at 149.86 68.62 0) (effects (font (size 1.27 1.27))))(property "Footprint" "JST_XA_B03B-XASK-1_1x03_P2.50mm_Vertical" (at 149.86 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "Datasheet" "" (at 149.86 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "LCSC" "C265055" (at 149.86 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))(pin "1" (uuid "a8be0679-54ea-5c03-8ecb-51848e56ad6a"))(pin "2" (uuid "c46ac724-3812-52c1-bca8-75d10b41c094"))(pin "3" (uuid "fce23aa5-ad5d-54c0-97ea-0e8f8fc932df"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "J6") (unit 1)))))
+(global_label "J_SPATE" (shape passive) (at 144.78 71.12 180) (effects (font (size 1 1)) (justify right)) (uuid "a830a5a3-7d1c-54b5-8f42-b21b84f2b55f"))
+(global_label "J_FATA" (shape passive) (at 144.78 73.66 180) (effects (font (size 1 1)) (justify right)) (uuid "64684594-a5dc-56e2-8ddc-a7ad3b246505"))
+(global_label "J_HB" (shape passive) (at 144.78 76.2 180) (effects (font (size 1 1)) (justify right)) (uuid "b74296ce-fae7-55ef-9c05-e4a8c88bae3b"))
+(symbol (lib_id "Connector_Generic:Conn_01x01") (at 62.23 38.1 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid "ec6f1287-ba80-5f42-8bee-3857a182fc78")(property "Reference" "X1" (at 62.23 33.60 0) (effects (font (size 1.27 1.27))))(property "Value" "TEST" (at 62.23 35.60 0) (effects (font (size 1.27 1.27))))(property "Footprint" "PinHeader_1x01_P2.54mm_Vertical" (at 62.23 38.10 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "Datasheet" "" (at 62.23 38.10 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "LCSC" "C2337" (at 62.23 38.10 0) (effects (font (size 1.27 1.27)) (hide yes)))(pin "1" (uuid "7a575b02-65cd-531f-a293-29a6c75a557d"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "X1") (unit 1)))))
+(global_label "EXT_3V3" (shape passive) (at 57.15 38.1 180) (effects (font (size 1 1)) (justify right)) (uuid "81ef323c-2adb-5d32-b163-be09dc58c2c9"))
+(symbol (lib_id "Connector_Generic:Conn_01x02") (at 116.84 38.1 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid "142bb054-ecca-563c-918a-26fa93ef6813")(property "Reference" "X2" (at 116.84 31.06 0) (effects (font (size 1.27 1.27))))(property "Value" "TEST" (at 116.84 33.06 0) (effects (font (size 1.27 1.27))))(property "Footprint" "PinHeader_1x02_P2.54mm_Vertical" (at 116.84 38.10 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "Datasheet" "" (at 116.84 38.10 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "LCSC" "C2337" (at 116.84 38.10 0) (effects (font (size 1.27 1.27)) (hide yes)))(pin "1" (uuid "eb86015d-dbe2-5a03-b568-5ea465801b54"))(pin "2" (uuid "7ecb75a6-f807-58b1-a7ca-3978fc13dc5e"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "X2") (unit 1)))))
+(global_label "J_TV" (shape passive) (at 111.76 38.1 180) (effects (font (size 1 1)) (justify right)) (uuid "938655af-b1fc-596b-8c10-013779899119"))
+(global_label "GND" (shape passive) (at 111.76 40.64 180) (effects (font (size 1 1)) (justify right)) (uuid "0bdd975f-7819-5cf9-acde-91bcf32b7876"))
+(symbol (lib_id "Connector_Generic:Conn_01x02") (at 171.45 38.1 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid "39ae92db-ca0a-5b70-bc98-2e96b47895c3")(property "Reference" "X3" (at 171.45 31.06 0) (effects (font (size 1.27 1.27))))(property "Value" "TEST" (at 171.45 33.06 0) (effects (font (size 1.27 1.27))))(property "Footprint" "PinHeader_1x02_P2.54mm_Vertical" (at 171.45 38.10 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "Datasheet" "" (at 171.45 38.10 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "LCSC" "C2337" (at 171.45 38.10 0) (effects (font (size 1.27 1.27)) (hide yes)))(pin "1" (uuid "6fd8b6da-baa5-589a-b372-da9eb9ece400"))(pin "2" (uuid "9fcddf28-aefb-567e-a2ef-85e53bb0c546"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "X3") (unit 1)))))
+(global_label "+3V3" (shape passive) (at 166.37 38.1 180) (effects (font (size 1 1)) (justify right)) (uuid "daf3e72e-8473-57be-b04d-c4d75bfe9bfb"))
+(global_label "J_LUM" (shape passive) (at 166.37 40.64 180) (effects (font (size 1 1)) (justify right)) (uuid "78e89182-0330-5368-ae82-fbd92bcad731"))
+(symbol (lib_id "Connector_Generic:Conn_01x04") (at 62.23 73.66 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid "dbb02b6b-ef6f-55cf-b5d7-216270fb31c4")(property "Reference" "X4" (at 62.23 64.08 0) (effects (font (size 1.27 1.27))))(property "Value" "TEST" (at 62.23 66.08 0) (effects (font (size 1.27 1.27))))(property "Footprint" "PinHeader_1x04_P2.54mm_Vertical" (at 62.23 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "Datasheet" "" (at 62.23 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "LCSC" "C2337" (at 62.23 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))(pin "1" (uuid "35c4b177-486e-5739-8644-19ee6621e073"))(pin "2" (uuid "c96bd004-8a32-58c2-a70c-477eef07cb99"))(pin "3" (uuid "2deb86d1-b7c5-57ff-929f-2841fc06820d"))(pin "4" (uuid "7dbfcfed-8a6e-590b-982e-aa1f3c0ac55f"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "X4") (unit 1)))))
+(global_label "+5V" (shape passive) (at 57.15 71.12 180) (effects (font (size 1 1)) (justify right)) (uuid "1db76aaa-6313-5eff-b216-171fb8173de9"))
+(global_label "GND" (shape passive) (at 57.15 73.66 180) (effects (font (size 1 1)) (justify right)) (uuid "3d764a60-1c90-5522-9194-47880fcc353e"))
+(global_label "J_BED" (shape passive) (at 57.15 76.2 180) (effects (font (size 1 1)) (justify right)) (uuid "f2aa1c71-2eae-5348-aee1-7e51be34ff5a"))
+(global_label "+3V3" (shape passive) (at 57.15 78.74 180) (effects (font (size 1 1)) (justify right)) (uuid "5dd926e9-5752-5140-81b3-d171ee12e270"))
+(symbol (lib_id "Connector_Generic:Conn_01x05") (at 116.84 73.66 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid "8e4fa115-f23b-59b6-80a5-c3a61e9df20a")(property "Reference" "X5" (at 116.84 64.08 0) (effects (font (size 1.27 1.27))))(property "Value" "TEST" (at 116.84 66.08 0) (effects (font (size 1.27 1.27))))(property "Footprint" "PinHeader_1x05_P2.54mm_Vertical" (at 116.84 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "Datasheet" "" (at 116.84 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "LCSC" "C2337" (at 116.84 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))(pin "1" (uuid "98ad6f20-b872-516e-8106-24bc251ab9fe"))(pin "2" (uuid "fe4371f7-b3a8-51c0-b9b2-088cd7a21cc8"))(pin "3" (uuid "a38becbb-258c-59e9-bff2-7fe7a7130191"))(pin "4" (uuid "a13cf6d7-d646-5d94-a495-cb01cb5df06f"))(pin "5" (uuid "af65f76e-aced-5ffd-885a-7a8fbccb4b43"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "X5") (unit 1)))))
+(global_label "+5V" (shape passive) (at 111.76 68.58 180) (effects (font (size 1 1)) (justify right)) (uuid "56adb4ea-25b5-53ad-b037-c4b193d2a457"))
+(global_label "GND" (shape passive) (at 111.76 71.12 180) (effects (font (size 1 1)) (justify right)) (uuid "8e79e724-622c-5c24-a834-03da43a8c26e"))
+(global_label "J_COM" (shape passive) (at 111.76 73.66 180) (effects (font (size 1 1)) (justify right)) (uuid "26f80b45-12c5-5b91-a959-4b9cde30a372"))
+(global_label "J_SCL" (shape passive) (at 111.76 76.2 180) (effects (font (size 1 1)) (justify right)) (uuid "2cb0527a-c932-518f-be42-143a03f55d7e"))
+(global_label "J_SDA" (shape passive) (at 111.76 78.74 180) (effects (font (size 1 1)) (justify right)) (uuid "80df9109-ae41-5f42-9dd0-c9c65d13d93b"))
+(symbol (lib_id "Connector_Generic:Conn_01x03") (at 171.45 73.66 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid "c4877598-4a68-5716-9124-cf991d0bb246")(property "Reference" "X6" (at 171.45 66.62 0) (effects (font (size 1.27 1.27))))(property "Value" "TEST" (at 171.45 68.62 0) (effects (font (size 1.27 1.27))))(property "Footprint" "PinHeader_1x03_P2.54mm_Vertical" (at 171.45 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "Datasheet" "" (at 171.45 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "LCSC" "C2337" (at 171.45 73.66 0) (effects (font (size 1.27 1.27)) (hide yes)))(pin "1" (uuid "11f80e09-c17c-5720-b323-e384b91f2b15"))(pin "2" (uuid "cb05a8f5-9f2c-5932-a0e6-7dcbbbd134de"))(pin "3" (uuid "f3fe441d-3b2b-5580-b1dc-209bef9693f5"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "X6") (unit 1)))))
+(global_label "J_SPATE" (shape passive) (at 166.37 71.12 180) (effects (font (size 1 1)) (justify right)) (uuid "44d134eb-afa3-5c27-b182-11a0c8495467"))
+(global_label "J_FATA" (shape passive) (at 166.37 73.66 180) (effects (font (size 1 1)) (justify right)) (uuid "4494f960-c7f3-5a9f-a493-d6d4d7a55ec7"))
+(global_label "J_HB" (shape passive) (at 166.37 76.2 180) (effects (font (size 1 1)) (justify right)) (uuid "c56e4317-67a9-5864-bd2d-55c8e480b538"))
+(symbol (lib_id "Connector_Generic:Conn_01x01") (at 90.17 87.63 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid "2abb5a3f-690c-5ff4-b028-7c3f457e14ca")(property "Reference" "X7" (at 90.17 83.13 0) (effects (font (size 1.27 1.27))))(property "Value" "TEST" (at 90.17 85.13 0) (effects (font (size 1.27 1.27))))(property "Footprint" "PinHeader_1x01_P2.54mm_Vertical" (at 90.17 87.63 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "Datasheet" "" (at 90.17 87.63 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "LCSC" "C2337" (at 90.17 87.63 0) (effects (font (size 1.27 1.27)) (hide yes)))(pin "1" (uuid "182bd078-01af-5889-b6ec-d393cf629eeb"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "X7") (unit 1)))))
+(global_label "+5V" (shape passive) (at 85.09 87.63 180) (effects (font (size 1 1)) (justify right)) (uuid "3733210c-6079-542f-b70b-a90b5e30bb43"))
+(symbol (lib_id "Connector_Generic:Conn_01x01") (at 110.49 87.63 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid "a3d73251-98ae-52c4-8a76-30545d4736ed")(property "Reference" "X8" (at 110.49 83.13 0) (effects (font (size 1.27 1.27))))(property "Value" "TEST" (at 110.49 85.13 0) (effects (font (size 1.27 1.27))))(property "Footprint" "PinHeader_1x01_P2.54mm_Vertical" (at 110.49 87.63 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "Datasheet" "" (at 110.49 87.63 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "LCSC" "C2337" (at 110.49 87.63 0) (effects (font (size 1.27 1.27)) (hide yes)))(pin "1" (uuid "eb95f14d-484b-58c1-8162-8f22750e7cff"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "X8") (unit 1)))))
+(global_label "GND" (shape passive) (at 105.41 87.63 180) (effects (font (size 1 1)) (justify right)) (uuid "3e492b91-3017-5f4b-b317-c3534e971511"))
+(symbol (lib_id "Connector_Generic:Conn_01x01") (at 129.54 87.63 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid "63abe1f5-bb47-579f-9cba-2ce719dfe5cd")(property "Reference" "X9" (at 129.54 83.13 0) (effects (font (size 1.27 1.27))))(property "Value" "TEST" (at 129.54 85.13 0) (effects (font (size 1.27 1.27))))(property "Footprint" "PinHeader_1x01_P2.54mm_Vertical" (at 129.54 87.63 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "Datasheet" "" (at 129.54 87.63 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "LCSC" "C2337" (at 129.54 87.63 0) (effects (font (size 1.27 1.27)) (hide yes)))(pin "1" (uuid "dc5e012b-d6bd-51b5-b3d9-02ba31d36988"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "X9") (unit 1)))))
+(global_label "+12V" (shape passive) (at 124.46 87.63 180) (effects (font (size 1 1)) (justify right)) (uuid "868a1a2f-38f1-5e51-96c5-26158d24299e"))
+(symbol (lib_id "Connector_Generic:Conn_01x02") (at 39.37 128.27 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid "4a77593a-dce5-545d-aefb-97849924c7b6")(property "Reference" "J11" (at 39.37 121.23 0) (effects (font (size 1.27 1.27))))(property "Value" "KF350-3.5-2P" (at 39.37 123.23 0) (effects (font (size 1.27 1.27))))(property "Footprint" "SmartTV:KF350-3.5-2P" (at 39.37 128.27 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "Datasheet" "" (at 39.37 128.27 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "LCSC" "C474892" (at 39.37 128.27 0) (effects (font (size 1.27 1.27)) (hide yes)))(pin "1" (uuid "86d5f5a8-e5c7-5045-bdd3-2f7e9574e4cf"))(pin "2" (uuid "b5d2af66-487f-5780-96ff-77842f6ba6f6"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "J11") (unit 1)))))
+(global_label "A3" (shape passive) (at 34.29 128.27 180) (effects (font (size 1 1)) (justify right)) (uuid "485a58fe-937f-50bc-bb42-fbccc3830764"))
+(global_label "A1" (shape passive) (at 34.29 130.81 180) (effects (font (size 1 1)) (justify right)) (uuid "56eb79d4-7854-5ccf-907b-103f170ae740"))
+(symbol (lib_id "Connector_Generic:Conn_01x02") (at 82.55 128.27 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid "3afa3412-6336-5873-942c-b93e60ef771a")(property "Reference" "J12" (at 82.55 121.23 0) (effects (font (size 1.27 1.27))))(property "Value" "KF350-3.5-2P" (at 82.55 123.23 0) (effects (font (size 1.27 1.27))))(property "Footprint" "SmartTV:KF350-3.5-2P" (at 82.55 128.27 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "Datasheet" "" (at 82.55 128.27 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "LCSC" "C474892" (at 82.55 128.27 0) (effects (font (size 1.27 1.27)) (hide yes)))(pin "1" (uuid "771afd01-a99b-5015-890c-47c8ae2a0060"))(pin "2" (uuid "2e6b9ca9-26d3-579d-ba50-5c6facd6b50e"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "J12") (unit 1)))))
+(global_label "D8" (shape passive) (at 77.47 128.27 180) (effects (font (size 1 1)) (justify right)) (uuid "45dbe57b-7d48-53ef-ab24-e44071e76452"))
+(global_label "D4" (shape passive) (at 77.47 130.81 180) (effects (font (size 1 1)) (justify right)) (uuid "03f9a0dd-46ae-51ea-98b6-0b95964417e3"))
+(symbol (lib_id "Connector_Generic:Conn_01x02") (at 124.46 128.27 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid "5e6993cd-5a16-5082-b4c1-2bd93a937aca")(property "Reference" "J13" (at 124.46 121.23 0) (effects (font (size 1.27 1.27))))(property "Value" "KF350-3.5-2P" (at 124.46 123.23 0) (effects (font (size 1.27 1.27))))(property "Footprint" "SmartTV:KF350-3.5-2P" (at 124.46 128.27 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "Datasheet" "" (at 124.46 128.27 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "LCSC" "C474892" (at 124.46 128.27 0) (effects (font (size 1.27 1.27)) (hide yes)))(pin "1" (uuid "22769e2f-43e9-5f84-93f3-3f0c76128f96"))(pin "2" (uuid "308b3af1-4bf1-5aee-acf0-01b68290d82a"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "J13") (unit 1)))))
+(global_label "SCL" (shape passive) (at 119.38 128.27 180) (effects (font (size 1 1)) (justify right)) (uuid "3d6af87e-e014-50d4-bc2a-c0d04050b857"))
+(global_label "SDA" (shape passive) (at 119.38 130.81 180) (effects (font (size 1 1)) (justify right)) (uuid "188deef9-5953-5af9-86dd-b271a541c6b0"))
+(symbol (lib_id "Connector_Generic:Conn_01x02") (at 166.37 128.27 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid "ab46b3b0-7162-535f-b582-e71f45f94e61")(property "Reference" "J14" (at 166.37 121.23 0) (effects (font (size 1.27 1.27))))(property "Value" "KF350-3.5-2P" (at 166.37 123.23 0) (effects (font (size 1.27 1.27))))(property "Footprint" "SmartTV:KF350-3.5-2P" (at 166.37 128.27 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "Datasheet" "" (at 166.37 128.27 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "LCSC" "C474892" (at 166.37 128.27 0) (effects (font (size 1.27 1.27)) (hide yes)))(pin "1" (uuid "ae331e24-2ec9-5448-ac5a-f7defd81e8e0"))(pin "2" (uuid "13c7f6c8-c517-5471-9eb6-3857c5c93b64"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "J14") (unit 1)))))
+(global_label "D11" (shape passive) (at 161.29 128.27 180) (effects (font (size 1 1)) (justify right)) (uuid "a9d0f709-6cf6-52f6-b17f-a12b7d2779fe"))
+(global_label "D10" (shape passive) (at 161.29 130.81 180) (effects (font (size 1 1)) (justify right)) (uuid "31ac70e7-acae-55c2-81ac-3a41bef730dc"))
+(symbol (lib_id "Connector_Generic:Conn_01x02") (at 39.37 153.67 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid "1d340705-d226-5615-99a9-da17231b908d")(property "Reference" "J15" (at 39.37 146.63 0) (effects (font (size 1.27 1.27))))(property "Value" "KF350-3.5-2P" (at 39.37 148.63 0) (effects (font (size 1.27 1.27))))(property "Footprint" "SmartTV:KF350-3.5-2P" (at 39.37 153.67 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "Datasheet" "" (at 39.37 153.67 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "LCSC" "C474892" (at 39.37 153.67 0) (effects (font (size 1.27 1.27)) (hide yes)))(pin "1" (uuid "9492f4ab-b8da-5667-8613-8964b21d20e4"))(pin "2" (uuid "c849cea9-1cce-5873-b533-d8e588cd67b3"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "J15") (unit 1)))))
+(global_label "D7" (shape passive) (at 34.29 153.67 180) (effects (font (size 1 1)) (justify right)) (uuid "abd565c4-81ab-5795-907d-944d7133ae01"))
+(global_label "D5" (shape passive) (at 34.29 156.21 180) (effects (font (size 1 1)) (justify right)) (uuid "224f933f-edc7-5244-a358-f6dfeb0b71cb"))
+(symbol (lib_id "Connector_Generic:Conn_01x02") (at 82.55 153.67 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid "75cf2273-510e-54b2-b280-a4fd2c004c7d")(property "Reference" "J16" (at 82.55 146.63 0) (effects (font (size 1.27 1.27))))(property "Value" "KF350-3.5-2P" (at 82.55 148.63 0) (effects (font (size 1.27 1.27))))(property "Footprint" "SmartTV:KF350-3.5-2P" (at 82.55 153.67 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "Datasheet" "" (at 82.55 153.67 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "LCSC" "C474892" (at 82.55 153.67 0) (effects (font (size 1.27 1.27)) (hide yes)))(pin "1" (uuid "c8639d41-c926-53b4-aa82-95068c8337d4"))(pin "2" (uuid "a1b946e0-91bd-577c-b6b8-8edab1c32c02"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "J16") (unit 1)))))
+(global_label "D6" (shape passive) (at 77.47 153.67 180) (effects (font (size 1 1)) (justify right)) (uuid "8a469a52-65b6-5a65-92ec-a1082480ee03"))
+(global_label "D9" (shape passive) (at 77.47 156.21 180) (effects (font (size 1 1)) (justify right)) (uuid "a13dfa8e-b7dc-57d2-9081-38a907fb47ad"))
+(symbol (lib_id "Connector_Generic:Conn_01x02") (at 124.46 153.67 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid "28382841-bb82-5ca8-8900-6e9195ae9ddc")(property "Reference" "J17" (at 124.46 146.63 0) (effects (font (size 1.27 1.27))))(property "Value" "KF350-3.5-2P" (at 124.46 148.63 0) (effects (font (size 1.27 1.27))))(property "Footprint" "SmartTV:KF350-3.5-2P" (at 124.46 153.67 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "Datasheet" "" (at 124.46 153.67 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "LCSC" "C474892" (at 124.46 153.67 0) (effects (font (size 1.27 1.27)) (hide yes)))(pin "1" (uuid "fefc521e-b896-53ef-ab06-f0b03472cd55"))(pin "2" (uuid "3943231d-1538-5b9a-97dd-b96d131931f2"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "J17") (unit 1)))))
+(global_label "A2" (shape passive) (at 119.38 153.67 180) (effects (font (size 1 1)) (justify right)) (uuid "122f3a14-d72b-501a-8a30-6655559dafda"))
+(global_label "ARD_3V3" (shape passive) (at 119.38 156.21 180) (effects (font (size 1 1)) (justify right)) (uuid "54a58d99-d551-595c-9756-20962aa91083"))
+(symbol (lib_id "Connector_Generic:Conn_01x03") (at 166.37 153.67 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid "5c179fe4-4a28-5622-847a-15ef60ab6108")(property "Reference" "J18" (at 166.37 146.63 0) (effects (font (size 1.27 1.27))))(property "Value" "KF350-3.5-3P" (at 166.37 148.63 0) (effects (font (size 1.27 1.27))))(property "Footprint" "SmartTV:KF350-3.5-3P" (at 166.37 153.67 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "Datasheet" "" (at 166.37 153.67 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "LCSC" "C474893" (at 166.37 153.67 0) (effects (font (size 1.27 1.27)) (hide yes)))(pin "1" (uuid "12cdaf03-d535-51f5-8a32-be93988f4fdb"))(pin "2" (uuid "0b0bed69-774d-55c6-a896-363ec1c24e9a"))(pin "3" (uuid "177577ef-80e1-5d84-b276-3aac974d19b8"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "J18") (unit 1)))))
+(global_label "+5V" (shape passive) (at 161.29 151.13 180) (effects (font (size 1 1)) (justify right)) (uuid "ca2e2551-c9fc-5029-99b6-0e31bd242aa5"))
+(global_label "GND" (shape passive) (at 161.29 153.67 180) (effects (font (size 1 1)) (justify right)) (uuid "e14271ec-305b-5f49-b209-90d4b41b6858"))
+(global_label "+12V" (shape passive) (at 161.29 156.21 180) (effects (font (size 1 1)) (justify right)) (uuid "203441ec-3fa8-5264-a0f8-8b978f0f5d9c"))
+(symbol (lib_id "Connector_Generic:Conn_01x03") (at 39.37 204.47 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid "e1efa2c7-af6c-50a3-ad90-4610f5a39959")(property "Reference" "JP14" (at 39.37 197.43 0) (effects (font (size 1.27 1.27))))(property "Value" "3V3 SEL" (at 39.37 199.43 0) (effects (font (size 1.27 1.27))))(property "Footprint" "PinHeader_1x03_P2.54mm_Vertical" (at 39.37 204.47 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "Datasheet" "" (at 39.37 204.47 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "LCSC" "C2337" (at 39.37 204.47 0) (effects (font (size 1.27 1.27)) (hide yes)))(pin "1" (uuid "26c973e6-7bc9-5d7c-afb8-331dd854c5b6"))(pin "2" (uuid "50586b00-deba-5f23-b512-06771801f57b"))(pin "3" (uuid "4e144069-e800-539e-ac58-730ecc6e82e6"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "JP14") (unit 1)))))
+(global_label "ARD_3V3" (shape passive) (at 34.29 201.93 180) (effects (font (size 1 1)) (justify right)) (uuid "50df4768-53ba-56e9-8692-39b344c58e97"))
+(global_label "+3V3" (shape passive) (at 34.29 204.47 180) (effects (font (size 1 1)) (justify right)) (uuid "88ac9c27-0dd4-5fef-8eed-cdaa97c85f82"))
+(global_label "EXT_3V3" (shape passive) (at 34.29 207.01 180) (effects (font (size 1 1)) (justify right)) (uuid "7e48e71c-9917-584e-a4f3-ed3fe01f9c81"))
+(symbol (lib_id "Device:C_Polarized") (at 77.47 204.47 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid "9182aeeb-145f-5adc-92b8-d2ad17691b0b")(property "Reference" "C1" (at 80.47 199.36 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "1000uF 10V" (at 80.47 201.96 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "CP_Radial_D10.0mm_P5.00mm" (at 77.47 204.47 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 77.47 204.47 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "LCSC" "C1587372" (at 77.47 204.47 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "51a05724-c49c-5a70-9dae-5fbd97ef569e"))(pin "2" (uuid "0fab7f90-9a4b-5058-8b92-112f4c4cc326"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "C1") (unit 1)))))
+(global_label "+5V" (shape passive) (at 77.47 200.66 90) (effects (font (size 1 1)) (justify left)) (uuid "28485b20-b93d-5664-b3a4-bc893c7ee712"))
+(global_label "GND" (shape passive) (at 77.47 208.28 270) (effects (font (size 1 1)) (justify right)) (uuid "281409a5-0e80-5405-9587-68e514b874b2"))
+(symbol (lib_id "Device:R") (at 110.49 199.39 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid "03a9bd13-7a02-51a9-9777-f7b009fe8d74")(property "Reference" "R1" (at 113.49 194.28 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "1k" (at 113.49 196.88 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal" (at 110.49 199.39 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 110.49 199.39 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "LCSC" "C172978" (at 110.49 199.39 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "719d3830-7330-561b-b1cf-279e1e5920df"))(pin "2" (uuid "d77afa5c-b4d2-5dc2-b853-e91ad5a6c719"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "R1") (unit 1)))))
+(global_label "+5V" (shape passive) (at 110.49 195.58 90) (effects (font (size 1 1)) (justify left)) (uuid "7259dc22-5cf7-53bf-b1b9-cabf0c31e6e3"))
+(global_label "LEDA" (shape passive) (at 110.49 203.2 270) (effects (font (size 1 1)) (justify right)) (uuid "963c3299-de0f-5941-9eca-f2f983ce5dc4"))
+(symbol (lib_id "Device:LED") (at 149.86 204.47 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid "24365251-533c-563e-8855-9108ea70b8fc")(property "Reference" "D1" (at 146.86 200.27 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "red LED" (at 146.86 202.27 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "LED_D3.0mm" (at 149.86 204.47 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 149.86 204.47 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "LCSC" "C2895470" (at 149.86 204.47 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "3372b2a3-01e5-5d2b-a8f0-88ae5e865b28"))(pin "2" (uuid "9d1c323b-4835-535b-b9db-b9ad6a4fc22d"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "D1") (unit 1)))))
+(global_label "GND" (shape passive) (at 146.05 204.47 180) (effects (font (size 1 1)) (justify right)) (uuid "aa3ae617-edf6-5dcc-bf4d-0c7a97145798"))
+(global_label "LEDA" (shape passive) (at 153.67 204.47 0) (effects (font (size 1 1)) (justify left)) (uuid "d19fb410-af01-546d-a9f9-e443aca0773e"))
+(symbol (lib_id "Device:R") (at 204.47 44.45 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp yes) (uuid "907f7bad-ad7a-571e-a8d4-351dffad9ae8")(property "Reference" "RS1" (at 207.47 39.34 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "optional" (at 207.47 41.94 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal" (at 204.47 44.45 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 204.47 44.45 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "e60b4385-ef99-5102-a1d3-59a13b43bc04"))(pin "2" (uuid "521549b7-c11f-5f06-bc5b-e90d3a70a25f"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "RS1") (unit 1)))))
+(global_label "A3" (shape passive) (at 204.47 40.64 90) (effects (font (size 1 1)) (justify left)) (uuid "9f1f6507-56ca-5899-bf37-1df55a2c5adf"))
+(global_label "J_TV" (shape passive) (at 204.47 48.26 270) (effects (font (size 1 1)) (justify right)) (uuid "b4b8db95-caba-5980-9208-6f2aa2b6dab7"))
+(symbol (lib_id "Device:R") (at 204.47 93.98 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp yes) (uuid "5e7f7691-c05d-5114-b2dc-08fdc0571b9d")(property "Reference" "RP1" (at 207.47 88.87 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "optional" (at 207.47 91.47 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal" (at 204.47 93.98 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 204.47 93.98 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "7ce996d8-97f8-5de1-bd7a-5a81c298d657"))(pin "2" (uuid "a91aff5b-381d-503c-a221-64112ee35c28"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "RP1") (unit 1)))))
+(global_label "PULL1" (shape passive) (at 204.47 90.17 90) (effects (font (size 1 1)) (justify left)) (uuid "be072350-f4c9-5bba-88d5-92bca5003815"))
+(global_label "A3" (shape passive) (at 204.47 97.79 270) (effects (font (size 1 1)) (justify right)) (uuid "d4864693-4e91-5c1c-8fbe-f3b7c4e8a700"))
+(symbol (lib_id "Jumper:SolderJumper_2_Bridged") (at 204.47 68.58 0) (unit 1) (exclude_from_sim no) (in_bom no) (on_board yes) (dnp no) (uuid "2a5694a5-981c-53f8-bda8-a09800d398f7")(property "Reference" "JS1" (at 201.47 64.38 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "cut to use RS" (at 201.47 66.38 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "SolderJumper-2_P1.3mm_Bridged_RoundedPad1.0x1.5mm" (at 204.47 68.58 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 204.47 68.58 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "29485fd0-9c7b-5b2a-893f-019dc5ba360e"))(pin "2" (uuid "59429319-34a3-54ba-a15b-f7583e036461"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "JS1") (unit 1)))))
+(global_label "A3" (shape passive) (at 200.66 68.58 180) (effects (font (size 1 1)) (justify right)) (uuid "dd6cf7cd-68ff-59f5-85e3-a3b238f391b3"))
+(global_label "J_TV" (shape passive) (at 208.28 68.58 0) (effects (font (size 1 1)) (justify left)) (uuid "c0a07ba9-24e2-5759-8c10-2bc65c45a524"))
+(symbol (lib_id "Jumper:SolderJumper_3_Open") (at 204.47 119.38 0) (unit 1) (exclude_from_sim no) (in_bom no) (on_board yes) (dnp no) (uuid "99dfe578-2524-5fa4-a531-a7c3cf87987c")(property "Reference" "JP1" (at 201.47 115.18 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "+3V3 / GND" (at 201.47 117.18 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "SolderJumper-3_P1.3mm_Open_RoundedPad1.0x1.5mm" (at 204.47 119.38 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 204.47 119.38 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "4db1b793-ecae-58cc-b7be-489cc4a3d62e"))(pin "2" (uuid "dc72c31d-8648-5262-8ec9-ea26c7c0021e"))(pin "3" (uuid "4eeb65f4-58dc-555a-a154-64e62bb042f2"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "JP1") (unit 1)))))
+(global_label "GND" (shape passive) (at 199.39 119.38 180) (effects (font (size 1 1)) (justify right)) (uuid "d77c81d3-4224-5c05-8877-8417811109ca"))
+(global_label "PULL1" (shape passive) (at 204.47 123.19 270) (effects (font (size 1 1)) (justify right)) (uuid "d8651afe-fb95-552d-8c0d-9518e37595e7"))
+(global_label "+3V3" (shape passive) (at 209.55 119.38 0) (effects (font (size 1 1)) (justify left)) (uuid "7bf3b64e-cd80-5a02-9908-5fa2e28bf64a"))
+(symbol (lib_id "Device:R") (at 232.41 44.45 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp yes) (uuid "3acfca6f-4f59-5d12-bb40-397fddbf1599")(property "Reference" "RS2" (at 235.41 39.34 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "optional" (at 235.41 41.94 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal" (at 232.41 44.45 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 232.41 44.45 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "12764ddc-1cfa-533a-8af2-a5474bbdefc2"))(pin "2" (uuid "6e6e9611-d84c-5b52-859a-8e94f293c742"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "RS2") (unit 1)))))
+(global_label "A1" (shape passive) (at 232.41 40.64 90) (effects (font (size 1 1)) (justify left)) (uuid "045f0c8f-dd82-55d1-b716-e4811108ff53"))
+(global_label "J_LUM" (shape passive) (at 232.41 48.26 270) (effects (font (size 1 1)) (justify right)) (uuid "ed24a478-d47e-547e-9000-fed64991507c"))
+(symbol (lib_id "Device:R") (at 232.41 93.98 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp yes) (uuid "bc620ab0-4473-5755-9dcb-430e926c1aad")(property "Reference" "RP2" (at 235.41 88.87 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "optional" (at 235.41 91.47 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal" (at 232.41 93.98 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 232.41 93.98 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "24baecc6-b5a4-551e-8ee5-2176c7f9f2d4"))(pin "2" (uuid "e50f8405-8ddc-5960-a784-3e2c77054318"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "RP2") (unit 1)))))
+(global_label "PULL2" (shape passive) (at 232.41 90.17 90) (effects (font (size 1 1)) (justify left)) (uuid "c46626e4-fcbb-50f8-b681-03337f4da150"))
+(global_label "A1" (shape passive) (at 232.41 97.79 270) (effects (font (size 1 1)) (justify right)) (uuid "13aecf1b-8eca-5a24-a73f-0a80f7a96539"))
+(symbol (lib_id "Jumper:SolderJumper_2_Bridged") (at 232.41 68.58 0) (unit 1) (exclude_from_sim no) (in_bom no) (on_board yes) (dnp no) (uuid "ba704e85-76ba-582c-b2a9-17abd9d7c6a5")(property "Reference" "JS2" (at 229.41 64.38 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "cut to use RS" (at 229.41 66.38 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "SolderJumper-2_P1.3mm_Bridged_RoundedPad1.0x1.5mm" (at 232.41 68.58 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 232.41 68.58 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "42d3e6b2-5024-55f9-9c52-0f0dd97d485f"))(pin "2" (uuid "c1551a2d-73ae-5c8b-bc9f-7e6847bc032f"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "JS2") (unit 1)))))
+(global_label "A1" (shape passive) (at 228.6 68.58 180) (effects (font (size 1 1)) (justify right)) (uuid "6c1f6bfd-4236-578c-980d-be977377bec9"))
+(global_label "J_LUM" (shape passive) (at 236.22 68.58 0) (effects (font (size 1 1)) (justify left)) (uuid "8f8a7712-5cea-5ff5-a0a4-bd2d8c1f6834"))
+(symbol (lib_id "Jumper:SolderJumper_3_Open") (at 232.41 119.38 0) (unit 1) (exclude_from_sim no) (in_bom no) (on_board yes) (dnp no) (uuid "848acea2-7c2b-5a3a-be8e-6e5a05b9c632")(property "Reference" "JP2" (at 229.41 115.18 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "+3V3 / GND" (at 229.41 117.18 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "SolderJumper-3_P1.3mm_Open_RoundedPad1.0x1.5mm" (at 232.41 119.38 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 232.41 119.38 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "b355ecee-5917-55d0-99b8-50e6d371c4d7"))(pin "2" (uuid "77896a83-3172-52eb-948a-03df257f1ed5"))(pin "3" (uuid "a80bc167-6214-51e0-9b2a-21a831556af8"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "JP2") (unit 1)))))
+(global_label "GND" (shape passive) (at 227.33 119.38 180) (effects (font (size 1 1)) (justify right)) (uuid "03436e98-f0b7-50eb-9e57-ed2740d34201"))
+(global_label "PULL2" (shape passive) (at 232.41 123.19 270) (effects (font (size 1 1)) (justify right)) (uuid "c37d33e7-6726-55cc-9c57-8934cb9143e1"))
+(global_label "+3V3" (shape passive) (at 237.49 119.38 0) (effects (font (size 1 1)) (justify left)) (uuid "c28358f9-9032-5d9d-b6cd-68e47587e388"))
+(symbol (lib_id "Device:R") (at 261.62 44.45 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp yes) (uuid "c8f33ca7-1502-59f3-9abe-f2fa4bb21671")(property "Reference" "RS3" (at 264.62 39.34 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "optional" (at 264.62 41.94 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal" (at 261.62 44.45 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 261.62 44.45 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "84bd0d2c-2ecf-500b-9554-2f9758ef2705"))(pin "2" (uuid "0716eeef-ac5c-5565-a757-626918cba435"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "RS3") (unit 1)))))
+(global_label "D8" (shape passive) (at 261.62 40.64 90) (effects (font (size 1 1)) (justify left)) (uuid "24c8a00a-59bd-5f78-9633-ea7588986932"))
+(global_label "J_BED" (shape passive) (at 261.62 48.26 270) (effects (font (size 1 1)) (justify right)) (uuid "42416444-3989-5cfa-8710-17592e573cc0"))
+(symbol (lib_id "Device:R") (at 261.62 93.98 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp yes) (uuid "f3bbf902-8000-5155-a37c-1f127580f86e")(property "Reference" "RP3" (at 264.62 88.87 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "optional" (at 264.62 91.47 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal" (at 261.62 93.98 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 261.62 93.98 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "bd3911ee-7fc9-524a-9775-1d9f7495ec7c"))(pin "2" (uuid "0665e701-17c8-5a3f-b7a0-c1a34139e43a"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "RP3") (unit 1)))))
+(global_label "PULL3" (shape passive) (at 261.62 90.17 90) (effects (font (size 1 1)) (justify left)) (uuid "6191ca8c-af92-5d83-a36e-2c1d6a0eaf25"))
+(global_label "D8" (shape passive) (at 261.62 97.79 270) (effects (font (size 1 1)) (justify right)) (uuid "317f7b83-0970-567b-a1a5-9496fa9a8f7f"))
+(symbol (lib_id "Jumper:SolderJumper_2_Bridged") (at 261.62 68.58 0) (unit 1) (exclude_from_sim no) (in_bom no) (on_board yes) (dnp no) (uuid "4985b9aa-a172-511f-b4af-d8afc7baa5f5")(property "Reference" "JS3" (at 258.62 64.38 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "cut to use RS" (at 258.62 66.38 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "SolderJumper-2_P1.3mm_Bridged_RoundedPad1.0x1.5mm" (at 261.62 68.58 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 261.62 68.58 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "0ba558ed-db06-501d-b5dc-b66f7e9f07aa"))(pin "2" (uuid "0388a399-f3c8-5824-b12e-ba78f9c72c85"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "JS3") (unit 1)))))
+(global_label "D8" (shape passive) (at 257.81 68.58 180) (effects (font (size 1 1)) (justify right)) (uuid "af316ec4-1bce-53a9-b2a1-ad8f16934c7f"))
+(global_label "J_BED" (shape passive) (at 265.43 68.58 0) (effects (font (size 1 1)) (justify left)) (uuid "8fdf0b0e-cbe1-5e92-870a-52abf3b22d03"))
+(symbol (lib_id "Jumper:SolderJumper_3_Open") (at 261.62 119.38 0) (unit 1) (exclude_from_sim no) (in_bom no) (on_board yes) (dnp no) (uuid "b910d155-907c-5ab6-9beb-dfbea5e28a50")(property "Reference" "JP3" (at 258.62 115.18 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "+3V3 / GND" (at 258.62 117.18 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "SolderJumper-3_P1.3mm_Open_RoundedPad1.0x1.5mm" (at 261.62 119.38 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 261.62 119.38 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "20498255-173f-5a77-9043-aa4c352a51e2"))(pin "2" (uuid "5faecdf2-7550-504f-bcf6-5c5d259bb1fa"))(pin "3" (uuid "2cbd3b39-957f-5317-8417-3097d1b4a677"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "JP3") (unit 1)))))
+(global_label "GND" (shape passive) (at 256.54 119.38 180) (effects (font (size 1 1)) (justify right)) (uuid "39a42376-a340-5472-a330-e76960c0992e"))
+(global_label "PULL3" (shape passive) (at 261.62 123.19 270) (effects (font (size 1 1)) (justify right)) (uuid "817262a9-bb6d-5eb1-af24-e4bc594d0eea"))
+(global_label "+3V3" (shape passive) (at 266.7 119.38 0) (effects (font (size 1 1)) (justify left)) (uuid "47c445ee-dcb1-5a27-8d2f-13f3512d7601"))
+(symbol (lib_id "Device:R") (at 289.56 44.45 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp yes) (uuid "eaac0bd1-8164-5f5c-b045-be863bc17842")(property "Reference" "RS4" (at 292.56 39.34 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "optional" (at 292.56 41.94 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal" (at 289.56 44.45 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 289.56 44.45 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "ff9b3a07-618a-5c99-992a-9c8b7a98fa9d"))(pin "2" (uuid "30196082-3780-50a2-98a2-ec5d0d58d225"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "RS4") (unit 1)))))
+(global_label "D4" (shape passive) (at 289.56 40.64 90) (effects (font (size 1 1)) (justify left)) (uuid "4b60b965-071d-588a-81de-03fae5fb2a2e"))
+(global_label "J_COM" (shape passive) (at 289.56 48.26 270) (effects (font (size 1 1)) (justify right)) (uuid "9bceb478-cb82-53d9-917f-2a06b755cf6c"))
+(symbol (lib_id "Device:R") (at 289.56 93.98 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp yes) (uuid "e6e23ace-b058-5764-bfe2-559d40322e2b")(property "Reference" "RP4" (at 292.56 88.87 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "optional" (at 292.56 91.47 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal" (at 289.56 93.98 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 289.56 93.98 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "598c8eac-d731-5344-8436-0e487d4062e1"))(pin "2" (uuid "d8121f9d-e505-5c96-95a0-1c42341df94e"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "RP4") (unit 1)))))
+(global_label "PULL4" (shape passive) (at 289.56 90.17 90) (effects (font (size 1 1)) (justify left)) (uuid "8a624d87-dbe0-5140-b0bb-1837423b9d49"))
+(global_label "D4" (shape passive) (at 289.56 97.79 270) (effects (font (size 1 1)) (justify right)) (uuid "a3b5bb4b-1063-51e8-a450-2bb0c1747f72"))
+(symbol (lib_id "Jumper:SolderJumper_2_Bridged") (at 289.56 68.58 0) (unit 1) (exclude_from_sim no) (in_bom no) (on_board yes) (dnp no) (uuid "3f97b407-9d28-5154-a6c0-b943e581d9e5")(property "Reference" "JS4" (at 286.56 64.38 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "cut to use RS" (at 286.56 66.38 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "SolderJumper-2_P1.3mm_Bridged_RoundedPad1.0x1.5mm" (at 289.56 68.58 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 289.56 68.58 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "d92f0145-e312-5de1-b56a-8cc781d16221"))(pin "2" (uuid "f6fbfab1-ab48-57d4-b2d3-44849851c697"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "JS4") (unit 1)))))
+(global_label "D4" (shape passive) (at 285.75 68.58 180) (effects (font (size 1 1)) (justify right)) (uuid "6401e8cd-d1b3-5cfc-9ca9-dbafefc9416c"))
+(global_label "J_COM" (shape passive) (at 293.37 68.58 0) (effects (font (size 1 1)) (justify left)) (uuid "6d552fb1-717e-5838-93a7-1be49de02e74"))
+(symbol (lib_id "Jumper:SolderJumper_3_Open") (at 289.56 119.38 0) (unit 1) (exclude_from_sim no) (in_bom no) (on_board yes) (dnp no) (uuid "f83ab33a-0d65-5e6e-a71d-3d9ea0a3d257")(property "Reference" "JP4" (at 286.56 115.18 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "+3V3 / GND" (at 286.56 117.18 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "SolderJumper-3_P1.3mm_Open_RoundedPad1.0x1.5mm" (at 289.56 119.38 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 289.56 119.38 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "a1ebd1c8-531f-5d91-9634-098424700e12"))(pin "2" (uuid "f2be0901-cc1c-5395-b223-27cffae78089"))(pin "3" (uuid "cdaa76c8-1590-5d64-bd21-cea665c80b23"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "JP4") (unit 1)))))
+(global_label "GND" (shape passive) (at 284.48 119.38 180) (effects (font (size 1 1)) (justify right)) (uuid "b296e708-4eed-5428-bfe7-41b9511421cb"))
+(global_label "PULL4" (shape passive) (at 289.56 123.19 270) (effects (font (size 1 1)) (justify right)) (uuid "ef9ed11a-46a4-5b3f-8107-461f9f371549"))
+(global_label "+3V3" (shape passive) (at 294.64 119.38 0) (effects (font (size 1 1)) (justify left)) (uuid "31a46ba3-3340-547d-876c-75ed90264ae5"))
+(symbol (lib_id "Device:R") (at 317.5 44.45 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp yes) (uuid "e13c41de-b5a4-5123-b21a-e6ef6e61ac3a")(property "Reference" "RS5" (at 320.50 39.34 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "optional" (at 320.50 41.94 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal" (at 317.50 44.45 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 317.50 44.45 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "03c4c827-afa6-5bc0-b997-21462b010523"))(pin "2" (uuid "85eebd0e-0dbe-5edd-96b0-6c4628fcc48c"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "RS5") (unit 1)))))
+(global_label "SCL" (shape passive) (at 317.5 40.64 90) (effects (font (size 1 1)) (justify left)) (uuid "d3527397-907d-5331-a90a-1d13c7c09086"))
+(global_label "J_SCL" (shape passive) (at 317.5 48.26 270) (effects (font (size 1 1)) (justify right)) (uuid "369cd881-4703-50f1-9116-495540ff8fa5"))
+(symbol (lib_id "Device:R") (at 317.5 93.98 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp yes) (uuid "308fc5a9-fef5-5187-b815-945ebab3789f")(property "Reference" "RP5" (at 320.50 88.87 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "optional" (at 320.50 91.47 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal" (at 317.50 93.98 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 317.50 93.98 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "c325924e-1252-5373-bcc9-c10195dbb775"))(pin "2" (uuid "0dd3c270-f953-523b-9222-4979ea259421"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "RP5") (unit 1)))))
+(global_label "PULL5" (shape passive) (at 317.5 90.17 90) (effects (font (size 1 1)) (justify left)) (uuid "1b740a12-b331-540b-9df9-17861e41b863"))
+(global_label "SCL" (shape passive) (at 317.5 97.79 270) (effects (font (size 1 1)) (justify right)) (uuid "171378eb-1887-5cfb-b958-2455fca7d58f"))
+(symbol (lib_id "Jumper:SolderJumper_2_Bridged") (at 317.5 68.58 0) (unit 1) (exclude_from_sim no) (in_bom no) (on_board yes) (dnp no) (uuid "d5691898-76e1-5139-ac8a-5139826de1b8")(property "Reference" "JS5" (at 314.50 64.38 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "cut to use RS" (at 314.50 66.38 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "SolderJumper-2_P1.3mm_Bridged_RoundedPad1.0x1.5mm" (at 317.50 68.58 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 317.50 68.58 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "cd03be26-c59d-5270-827a-947414302fac"))(pin "2" (uuid "6b1768cb-f09f-54fb-92b1-2e33273bd3bd"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "JS5") (unit 1)))))
+(global_label "SCL" (shape passive) (at 313.69 68.58 180) (effects (font (size 1 1)) (justify right)) (uuid "127e3f18-4923-533c-9afc-37a00abdd301"))
+(global_label "J_SCL" (shape passive) (at 321.31 68.58 0) (effects (font (size 1 1)) (justify left)) (uuid "4c7227f5-4c51-5934-b3cc-e719e50283f6"))
+(symbol (lib_id "Jumper:SolderJumper_3_Open") (at 317.5 119.38 0) (unit 1) (exclude_from_sim no) (in_bom no) (on_board yes) (dnp no) (uuid "4043034a-3903-5c9c-b266-43e6f628388b")(property "Reference" "JP5" (at 314.50 115.18 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "+3V3 / GND" (at 314.50 117.18 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "SolderJumper-3_P1.3mm_Open_RoundedPad1.0x1.5mm" (at 317.50 119.38 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 317.50 119.38 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "ad8e5c35-176f-548b-8de5-c56182ccc3fb"))(pin "2" (uuid "9e413898-e2f8-5c00-b0db-e1cca767fce4"))(pin "3" (uuid "64dfca24-c28e-5451-b40e-5a819a17c6bb"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "JP5") (unit 1)))))
+(global_label "GND" (shape passive) (at 312.42 119.38 180) (effects (font (size 1 1)) (justify right)) (uuid "57b4c9f3-a8c4-536a-a064-d34a60278d5c"))
+(global_label "PULL5" (shape passive) (at 317.5 123.19 270) (effects (font (size 1 1)) (justify right)) (uuid "91a82a8e-96b4-5cfe-bf85-6e20ce7c859d"))
+(global_label "+3V3" (shape passive) (at 322.58 119.38 0) (effects (font (size 1 1)) (justify left)) (uuid "5af8e047-6f20-5076-8eee-79bb19ba2717"))
+(symbol (lib_id "Device:R") (at 345.44 44.45 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp yes) (uuid "8464bd9d-1ece-5a2e-b031-f1944d73ca20")(property "Reference" "RS6" (at 348.44 39.34 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "optional" (at 348.44 41.94 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal" (at 345.44 44.45 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 345.44 44.45 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "f8034d69-022b-5fe6-837e-9645400ff9f9"))(pin "2" (uuid "e17a9736-babb-5711-898d-deffece92510"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "RS6") (unit 1)))))
+(global_label "SDA" (shape passive) (at 345.44 40.64 90) (effects (font (size 1 1)) (justify left)) (uuid "c5f9894b-fe3e-5aec-a6f2-b05c3f4bc5f0"))
+(global_label "J_SDA" (shape passive) (at 345.44 48.26 270) (effects (font (size 1 1)) (justify right)) (uuid "e55fe688-c1aa-59e8-a2b1-5a0907613f27"))
+(symbol (lib_id "Device:R") (at 345.44 93.98 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp yes) (uuid "c1796105-257f-572b-8111-586b08548157")(property "Reference" "RP6" (at 348.44 88.87 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "optional" (at 348.44 91.47 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal" (at 345.44 93.98 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 345.44 93.98 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "76d69c3a-f14f-5712-81fc-c0f95fa5362c"))(pin "2" (uuid "cbf80a59-fba5-5577-ab74-5d57b65c060f"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "RP6") (unit 1)))))
+(global_label "PULL6" (shape passive) (at 345.44 90.17 90) (effects (font (size 1 1)) (justify left)) (uuid "42277873-a017-5ccc-b97c-fa5f1493b7d5"))
+(global_label "SDA" (shape passive) (at 345.44 97.79 270) (effects (font (size 1 1)) (justify right)) (uuid "c076473e-e7a0-509d-b1cf-59b0aa4b808e"))
+(symbol (lib_id "Jumper:SolderJumper_2_Bridged") (at 345.44 68.58 0) (unit 1) (exclude_from_sim no) (in_bom no) (on_board yes) (dnp no) (uuid "539df8f0-305c-5770-a647-23882652d178")(property "Reference" "JS6" (at 342.44 64.38 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "cut to use RS" (at 342.44 66.38 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "SolderJumper-2_P1.3mm_Bridged_RoundedPad1.0x1.5mm" (at 345.44 68.58 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 345.44 68.58 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "97575dcc-edc4-560b-8d8a-9b13cd43546f"))(pin "2" (uuid "15460e39-0673-5ba8-ad87-d65833e97cdd"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "JS6") (unit 1)))))
+(global_label "SDA" (shape passive) (at 341.63 68.58 180) (effects (font (size 1 1)) (justify right)) (uuid "b8b07dc4-a8e6-509a-a39d-7eaa777ba4ee"))
+(global_label "J_SDA" (shape passive) (at 349.25 68.58 0) (effects (font (size 1 1)) (justify left)) (uuid "778b3df8-798f-534f-a87a-35df1369a0ac"))
+(symbol (lib_id "Jumper:SolderJumper_3_Open") (at 345.44 119.38 0) (unit 1) (exclude_from_sim no) (in_bom no) (on_board yes) (dnp no) (uuid "e2023ca5-35ad-5190-8527-29f8f9976740")(property "Reference" "JP6" (at 342.44 115.18 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "+3V3 / GND" (at 342.44 117.18 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "SolderJumper-3_P1.3mm_Open_RoundedPad1.0x1.5mm" (at 345.44 119.38 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 345.44 119.38 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "de53b26f-53db-5ceb-87a7-033570a27039"))(pin "2" (uuid "98f9378d-9487-58b3-a92e-af1d7ee26143"))(pin "3" (uuid "3bfb61a3-43d3-5808-9a71-a115b8309e49"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "JP6") (unit 1)))))
+(global_label "GND" (shape passive) (at 340.36 119.38 180) (effects (font (size 1 1)) (justify right)) (uuid "16010905-42ea-58d2-af07-bd64d63a7c1d"))
+(global_label "PULL6" (shape passive) (at 345.44 123.19 270) (effects (font (size 1 1)) (justify right)) (uuid "c4ec0ed8-dc10-5bc2-b412-3ece2ee89204"))
+(global_label "+3V3" (shape passive) (at 350.52 119.38 0) (effects (font (size 1 1)) (justify left)) (uuid "40b2b2e9-90de-55e3-a148-07438e9784c0"))
+(symbol (lib_id "Device:R") (at 373.38 44.45 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid "41a2cabb-0848-58ec-bb50-fc26d4946ce4")(property "Reference" "RS7" (at 376.38 39.34 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "330R" (at 376.38 41.94 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal" (at 373.38 44.45 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 373.38 44.45 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "LCSC" "C713986" (at 373.38 44.45 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "3d18746b-74a3-5e1e-aa99-c19d2f7a9d5c"))(pin "2" (uuid "8617789e-db52-5949-b54c-86528992ca90"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "RS7") (unit 1)))))
+(global_label "D11" (shape passive) (at 373.38 40.64 90) (effects (font (size 1 1)) (justify left)) (uuid "c8103585-b998-5437-88e1-7b75703f600d"))
+(global_label "J_SPATE" (shape passive) (at 373.38 48.26 270) (effects (font (size 1 1)) (justify right)) (uuid "8b3f744f-ccc4-59db-b49e-6b54d3c105e3"))
+(symbol (lib_id "Device:R") (at 373.38 93.98 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp yes) (uuid "ca2ee21e-8117-578f-a56f-f06a27b9d2b6")(property "Reference" "RP7" (at 376.38 88.87 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "optional" (at 376.38 91.47 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal" (at 373.38 93.98 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 373.38 93.98 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "5dd17157-f4db-5c39-a9e5-08cab59bf2bb"))(pin "2" (uuid "bb5e0f16-fa7d-573e-9bad-44ae52a0047c"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "RP7") (unit 1)))))
+(global_label "PULL7" (shape passive) (at 373.38 90.17 90) (effects (font (size 1 1)) (justify left)) (uuid "62e9c1bd-425d-5bf3-883c-d655aba11608"))
+(global_label "D11" (shape passive) (at 373.38 97.79 270) (effects (font (size 1 1)) (justify right)) (uuid "f17cfcc2-92bf-5e79-8966-867358fbb859"))
+(symbol (lib_id "Jumper:SolderJumper_3_Open") (at 373.38 119.38 0) (unit 1) (exclude_from_sim no) (in_bom no) (on_board yes) (dnp no) (uuid "019ba4cc-aa3c-5643-8033-23f5283f3808")(property "Reference" "JP7" (at 370.38 115.18 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "+3V3 / GND" (at 370.38 117.18 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "SolderJumper-3_P1.3mm_Open_RoundedPad1.0x1.5mm" (at 373.38 119.38 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 373.38 119.38 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "fc48ba79-c2c9-5c11-9983-69b4014969af"))(pin "2" (uuid "71a5e675-d544-5edb-b1ae-1c756864864d"))(pin "3" (uuid "f38da41b-50bc-5abd-9d3e-20623924e98b"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "JP7") (unit 1)))))
+(global_label "GND" (shape passive) (at 368.3 119.38 180) (effects (font (size 1 1)) (justify right)) (uuid "30d941a6-3d2a-577f-8562-18ed1679cd5d"))
+(global_label "PULL7" (shape passive) (at 373.38 123.19 270) (effects (font (size 1 1)) (justify right)) (uuid "0119ec2f-7986-5afa-a182-b09bd0be2a0f"))
+(global_label "+3V3" (shape passive) (at 378.46 119.38 0) (effects (font (size 1 1)) (justify left)) (uuid "f3ec3740-217f-5818-a142-4d99e9993a57"))
+(symbol (lib_id "Device:R") (at 204.47 152.4 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid "61da24f8-35ea-58a5-b934-0b02851924d7")(property "Reference" "RS8" (at 207.47 147.29 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "330R" (at 207.47 149.89 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal" (at 204.47 152.40 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 204.47 152.40 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "LCSC" "C713986" (at 204.47 152.40 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "ea10904a-7189-568e-82ce-41c05bd6c43a"))(pin "2" (uuid "b8056ed4-347c-5131-9571-930ec82b89be"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "RS8") (unit 1)))))
+(global_label "D10" (shape passive) (at 204.47 148.59 90) (effects (font (size 1 1)) (justify left)) (uuid "8c731415-7833-5b55-b701-8ac079678c75"))
+(global_label "J_FATA" (shape passive) (at 204.47 156.21 270) (effects (font (size 1 1)) (justify right)) (uuid "615b085a-8118-5553-a880-8c9fe1249408"))
+(symbol (lib_id "Device:R") (at 204.47 201.93 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp yes) (uuid "22760909-7288-5efe-bb7c-843dd117d3a4")(property "Reference" "RP8" (at 207.47 196.82 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "optional" (at 207.47 199.42 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal" (at 204.47 201.93 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 204.47 201.93 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "daeea2d4-6cad-56a5-b145-65493964e35a"))(pin "2" (uuid "d6fb7de8-63b0-5d5b-8a50-e768eb7fb85a"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "RP8") (unit 1)))))
+(global_label "PULL8" (shape passive) (at 204.47 198.12 90) (effects (font (size 1 1)) (justify left)) (uuid "d7232a72-64c1-5d88-83b8-44d39996f51e"))
+(global_label "D10" (shape passive) (at 204.47 205.74 270) (effects (font (size 1 1)) (justify right)) (uuid "3b7171ce-59d5-5356-accf-78e9732848a5"))
+(symbol (lib_id "Jumper:SolderJumper_3_Open") (at 204.47 228.6 0) (unit 1) (exclude_from_sim no) (in_bom no) (on_board yes) (dnp no) (uuid "684bd622-922b-599d-b0d4-14f2b0ff1adb")(property "Reference" "JP8" (at 201.47 224.40 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "+3V3 / GND" (at 201.47 226.40 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "SolderJumper-3_P1.3mm_Open_RoundedPad1.0x1.5mm" (at 204.47 228.60 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 204.47 228.60 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "a0e436f1-380f-5f2d-9618-c15440ff4425"))(pin "2" (uuid "dcd79881-5ce9-5b63-8b38-d5956d113069"))(pin "3" (uuid "202f511e-c277-537d-bbbd-d5d2cf283b0a"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "JP8") (unit 1)))))
+(global_label "GND" (shape passive) (at 199.39 228.6 180) (effects (font (size 1 1)) (justify right)) (uuid "3adaba6e-a294-592f-8248-774662edccd6"))
+(global_label "PULL8" (shape passive) (at 204.47 232.41 270) (effects (font (size 1 1)) (justify right)) (uuid "f1395f52-0630-5e47-8ee1-4b939cc1d8a2"))
+(global_label "+3V3" (shape passive) (at 209.55 228.6 0) (effects (font (size 1 1)) (justify left)) (uuid "83b9d5f9-0701-558f-8510-1e714d0217dc"))
+(symbol (lib_id "Device:R") (at 232.41 152.4 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid "60e2a052-7669-590e-beed-60a56758072b")(property "Reference" "RS9" (at 235.41 147.29 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "330R" (at 235.41 149.89 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal" (at 232.41 152.40 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 232.41 152.40 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "LCSC" "C713986" (at 232.41 152.40 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "2549a703-fbb9-51c5-9c2c-c7cddbdd1e3d"))(pin "2" (uuid "6bfd072e-c099-5edd-b9dd-c4520b27cfb5"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "RS9") (unit 1)))))
+(global_label "D7" (shape passive) (at 232.41 148.59 90) (effects (font (size 1 1)) (justify left)) (uuid "bb1f0de0-40fe-5a59-9a6e-c9b8910e7ad9"))
+(global_label "J_HB" (shape passive) (at 232.41 156.21 270) (effects (font (size 1 1)) (justify right)) (uuid "82529931-15d7-55fd-bae4-676b08ad4180"))
+(symbol (lib_id "Device:R") (at 232.41 201.93 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp yes) (uuid "920abb5b-7a2f-5cdf-b8bb-7db250ff3430")(property "Reference" "RP9" (at 235.41 196.82 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "optional" (at 235.41 199.42 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal" (at 232.41 201.93 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 232.41 201.93 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "80caab06-1816-54a9-aba5-4e401dbf825e"))(pin "2" (uuid "2e3d12c0-a27d-5955-8d57-746651889406"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "RP9") (unit 1)))))
+(global_label "PULL9" (shape passive) (at 232.41 198.12 90) (effects (font (size 1 1)) (justify left)) (uuid "ad5292d3-b2f9-5e72-8ebd-10fe6b4e9a38"))
+(global_label "D7" (shape passive) (at 232.41 205.74 270) (effects (font (size 1 1)) (justify right)) (uuid "1e10f2ce-0d5c-5195-a594-de53f630ea13"))
+(symbol (lib_id "Jumper:SolderJumper_3_Open") (at 232.41 228.6 0) (unit 1) (exclude_from_sim no) (in_bom no) (on_board yes) (dnp no) (uuid "9b0c9da1-d494-50c0-9d27-5b7c66ef30cf")(property "Reference" "JP9" (at 229.41 224.40 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "+3V3 / GND" (at 229.41 226.40 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "SolderJumper-3_P1.3mm_Open_RoundedPad1.0x1.5mm" (at 232.41 228.60 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 232.41 228.60 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "af08613f-c3ab-5ca8-8f8c-8d6ab6414480"))(pin "2" (uuid "012f6280-9699-51e6-a755-b0488b60dab2"))(pin "3" (uuid "06d97f41-535f-5887-9103-04e6c7ee9ea3"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "JP9") (unit 1)))))
+(global_label "GND" (shape passive) (at 227.33 228.6 180) (effects (font (size 1 1)) (justify right)) (uuid "24b7b061-9ed7-55f2-bdcd-03904e0fa718"))
+(global_label "PULL9" (shape passive) (at 232.41 232.41 270) (effects (font (size 1 1)) (justify right)) (uuid "450542bd-0801-5fc4-a184-5460690e8bfd"))
+(global_label "+3V3" (shape passive) (at 237.49 228.6 0) (effects (font (size 1 1)) (justify left)) (uuid "d1171195-1581-58df-b0fa-fbe3fb07e803"))
+(symbol (lib_id "Device:R") (at 261.62 152.4 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp yes) (uuid "07f1bce3-0a8f-5765-91f5-0bbe0ff0eb8b")(property "Reference" "RS10" (at 264.62 147.29 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "optional" (at 264.62 149.89 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal" (at 261.62 152.40 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 261.62 152.40 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "73be5804-e4cf-5ea0-9703-228e37377fd8"))(pin "2" (uuid "eff4353d-578d-5e54-8fa0-7e23ca586ea3"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "RS10") (unit 1)))))
+(global_label "D5" (shape passive) (at 261.62 148.59 90) (effects (font (size 1 1)) (justify left)) (uuid "386c5245-6d79-55bd-b498-584655c954ad"))
+(global_label "J_D5" (shape passive) (at 261.62 156.21 270) (effects (font (size 1 1)) (justify right)) (uuid "0c4a7bf3-6e03-569d-b535-378922f72826"))
+(symbol (lib_id "Device:R") (at 261.62 201.93 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp yes) (uuid "4ce4c013-9982-5693-a7e0-c6fc9a04ccb0")(property "Reference" "RP10" (at 264.62 196.82 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "optional" (at 264.62 199.42 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal" (at 261.62 201.93 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 261.62 201.93 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "97630816-b310-5669-8312-d185527d0cbf"))(pin "2" (uuid "fd4933f4-1722-5bad-86e0-d173c2366a4a"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "RP10") (unit 1)))))
+(global_label "PULL10" (shape passive) (at 261.62 198.12 90) (effects (font (size 1 1)) (justify left)) (uuid "44bb7426-b12d-5d2f-8407-b38f7b6ccfd9"))
+(global_label "D5" (shape passive) (at 261.62 205.74 270) (effects (font (size 1 1)) (justify right)) (uuid "464be557-2f45-526c-b063-56ad02ef10b7"))
+(symbol (lib_id "Jumper:SolderJumper_2_Bridged") (at 261.62 176.53 0) (unit 1) (exclude_from_sim no) (in_bom no) (on_board yes) (dnp no) (uuid "3df366f1-27e2-5f17-bc64-5b9c8526c8c0")(property "Reference" "JS10" (at 258.62 172.33 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "cut to use RS" (at 258.62 174.33 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "SolderJumper-2_P1.3mm_Bridged_RoundedPad1.0x1.5mm" (at 261.62 176.53 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 261.62 176.53 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "bc81e12d-a566-5762-b25f-f703846a7e0a"))(pin "2" (uuid "71870288-67b2-563e-a5de-035dbd0d07e3"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "JS10") (unit 1)))))
+(global_label "D5" (shape passive) (at 257.81 176.53 180) (effects (font (size 1 1)) (justify right)) (uuid "26dc4551-987f-58c9-a6f5-5c80067b8458"))
+(global_label "J_D5" (shape passive) (at 265.43 176.53 0) (effects (font (size 1 1)) (justify left)) (uuid "0839e043-1135-5b3c-b9b4-81de736fafb8"))
+(symbol (lib_id "Jumper:SolderJumper_3_Open") (at 261.62 228.6 0) (unit 1) (exclude_from_sim no) (in_bom no) (on_board yes) (dnp no) (uuid "37f122d4-27f0-5f58-ac9a-d029cac7c38c")(property "Reference" "JP10" (at 258.62 224.40 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "+3V3 / GND" (at 258.62 226.40 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "SolderJumper-3_P1.3mm_Open_RoundedPad1.0x1.5mm" (at 261.62 228.60 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 261.62 228.60 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "778e4963-03f4-54fd-99fe-977925cd13bf"))(pin "2" (uuid "53e26b28-a8b5-5dd8-9faa-1a6deb6ca044"))(pin "3" (uuid "7b620d04-92f5-57ca-a5cd-0ba0a68b7a79"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "JP10") (unit 1)))))
+(global_label "GND" (shape passive) (at 256.54 228.6 180) (effects (font (size 1 1)) (justify right)) (uuid "bd7a06e7-7b62-554b-b4f8-d1b05626f7ec"))
+(global_label "PULL10" (shape passive) (at 261.62 232.41 270) (effects (font (size 1 1)) (justify right)) (uuid "84bf26e1-ce62-54d4-aaa7-95106b850640"))
+(global_label "+3V3" (shape passive) (at 266.7 228.6 0) (effects (font (size 1 1)) (justify left)) (uuid "b144288f-c62e-5b92-9886-32bd4ac363e9"))
+(symbol (lib_id "Device:R") (at 289.56 152.4 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp yes) (uuid "e60b4385-ef99-5102-a1d3-59a13b43bc04")(property "Reference" "RS11" (at 292.56 147.29 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "optional" (at 292.56 149.89 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal" (at 289.56 152.40 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 289.56 152.40 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "baaa4c73-d02a-5fd9-9f4d-9097342e3f3f"))(pin "2" (uuid "49612dfb-1360-5e80-9d06-87451a44d001"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "RS11") (unit 1)))))
+(global_label "D6" (shape passive) (at 289.56 148.59 90) (effects (font (size 1 1)) (justify left)) (uuid "734eb716-d919-5182-991b-12505353eb4b"))
+(global_label "J_D6" (shape passive) (at 289.56 156.21 270) (effects (font (size 1 1)) (justify right)) (uuid "927de64a-f704-5f43-ab85-de386fcd5a03"))
+(symbol (lib_id "Device:R") (at 289.56 201.93 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp yes) (uuid "7ce996d8-97f8-5de1-bd7a-5a81c298d657")(property "Reference" "RP11" (at 292.56 196.82 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "optional" (at 292.56 199.42 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal" (at 289.56 201.93 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 289.56 201.93 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "6cf9d823-f70c-5445-854d-703e02a5504a"))(pin "2" (uuid "f6fbd02c-c72c-52fc-9792-bd542a77993d"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "RP11") (unit 1)))))
+(global_label "PULL11" (shape passive) (at 289.56 198.12 90) (effects (font (size 1 1)) (justify left)) (uuid "d8d223bc-7049-5de4-8f8b-8f14f8f5c7f0"))
+(global_label "D6" (shape passive) (at 289.56 205.74 270) (effects (font (size 1 1)) (justify right)) (uuid "525e8951-cbd2-53ab-836d-9d03d0f16d05"))
+(symbol (lib_id "Jumper:SolderJumper_2_Bridged") (at 289.56 176.53 0) (unit 1) (exclude_from_sim no) (in_bom no) (on_board yes) (dnp no) (uuid "29485fd0-9c7b-5b2a-893f-019dc5ba360e")(property "Reference" "JS11" (at 286.56 172.33 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "cut to use RS" (at 286.56 174.33 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "SolderJumper-2_P1.3mm_Bridged_RoundedPad1.0x1.5mm" (at 289.56 176.53 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 289.56 176.53 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "c38a9f46-f671-563e-a0b7-d56322baa55a"))(pin "2" (uuid "11b9dbfb-99a6-5d42-ab8c-b413e590020d"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "JS11") (unit 1)))))
+(global_label "D6" (shape passive) (at 285.75 176.53 180) (effects (font (size 1 1)) (justify right)) (uuid "92cc8a65-16bf-50a4-8ab6-5a67ed3be397"))
+(global_label "J_D6" (shape passive) (at 293.37 176.53 0) (effects (font (size 1 1)) (justify left)) (uuid "76419bc8-3488-5626-893c-8222d2cdcf2e"))
+(symbol (lib_id "Jumper:SolderJumper_3_Open") (at 289.56 228.6 0) (unit 1) (exclude_from_sim no) (in_bom no) (on_board yes) (dnp no) (uuid "4db1b793-ecae-58cc-b7be-489cc4a3d62e")(property "Reference" "JP11" (at 286.56 224.40 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "+3V3 / GND" (at 286.56 226.40 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "SolderJumper-3_P1.3mm_Open_RoundedPad1.0x1.5mm" (at 289.56 228.60 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 289.56 228.60 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "0aa61d5a-4895-5b29-b862-8a76bbdc4e25"))(pin "2" (uuid "d2778261-b40d-5daa-a0f3-24f12606ed7f"))(pin "3" (uuid "cf281f1e-8d83-54cc-89dd-946579766bcf"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "JP11") (unit 1)))))
+(global_label "GND" (shape passive) (at 284.48 228.6 180) (effects (font (size 1 1)) (justify right)) (uuid "c29d732d-fc95-5af3-b3c0-cf934939d637"))
+(global_label "PULL11" (shape passive) (at 289.56 232.41 270) (effects (font (size 1 1)) (justify right)) (uuid "c95fa8cd-b0ee-5622-9155-0dec2bc71d2d"))
+(global_label "+3V3" (shape passive) (at 294.64 228.6 0) (effects (font (size 1 1)) (justify left)) (uuid "2bb90f88-bad7-547c-b200-09be2166d347"))
+(symbol (lib_id "Device:R") (at 317.5 152.4 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp yes) (uuid "521549b7-c11f-5f06-bc5b-e90d3a70a25f")(property "Reference" "RS12" (at 320.50 147.29 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "optional" (at 320.50 149.89 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal" (at 317.50 152.40 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 317.50 152.40 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "56f2e4f5-3838-5d25-baab-e7bc8c813397"))(pin "2" (uuid "f6f5c4f6-170c-52ed-8bf9-359b40a52800"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "RS12") (unit 1)))))
+(global_label "D9" (shape passive) (at 317.5 148.59 90) (effects (font (size 1 1)) (justify left)) (uuid "251c7039-2df9-5c81-a9f7-be79d439c7dd"))
+(global_label "J_D9" (shape passive) (at 317.5 156.21 270) (effects (font (size 1 1)) (justify right)) (uuid "9a2aa1c0-4c72-5a2f-a3c4-439063537c5d"))
+(symbol (lib_id "Device:R") (at 317.5 201.93 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp yes) (uuid "a91aff5b-381d-503c-a221-64112ee35c28")(property "Reference" "RP12" (at 320.50 196.82 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "optional" (at 320.50 199.42 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal" (at 317.50 201.93 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 317.50 201.93 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "3e5b6ee1-3661-591f-b075-4cb584ca602a"))(pin "2" (uuid "973d9538-5914-5b65-a791-913e6b92cace"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "RP12") (unit 1)))))
+(global_label "PULL12" (shape passive) (at 317.5 198.12 90) (effects (font (size 1 1)) (justify left)) (uuid "27fc359e-4560-5d44-8aeb-02ee36d09e8f"))
+(global_label "D9" (shape passive) (at 317.5 205.74 270) (effects (font (size 1 1)) (justify right)) (uuid "eddb20ce-ed7e-5af2-b27a-9fa60a00a108"))
+(symbol (lib_id "Jumper:SolderJumper_2_Bridged") (at 317.5 176.53 0) (unit 1) (exclude_from_sim no) (in_bom no) (on_board yes) (dnp no) (uuid "59429319-34a3-54ba-a15b-f7583e036461")(property "Reference" "JS12" (at 314.50 172.33 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "cut to use RS" (at 314.50 174.33 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "SolderJumper-2_P1.3mm_Bridged_RoundedPad1.0x1.5mm" (at 317.50 176.53 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 317.50 176.53 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "ef8f29fc-46dd-5a23-8720-77e749978246"))(pin "2" (uuid "dc3f47ed-e16a-5a71-94d5-cc77d8f5d9bd"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "JS12") (unit 1)))))
+(global_label "D9" (shape passive) (at 313.69 176.53 180) (effects (font (size 1 1)) (justify right)) (uuid "e9b65c06-9698-576e-a237-5153c9290dff"))
+(global_label "J_D9" (shape passive) (at 321.31 176.53 0) (effects (font (size 1 1)) (justify left)) (uuid "b3c083ea-f4c1-5cdf-a0d6-2578eab2de1e"))
+(symbol (lib_id "Jumper:SolderJumper_3_Open") (at 317.5 228.6 0) (unit 1) (exclude_from_sim no) (in_bom no) (on_board yes) (dnp no) (uuid "dc72c31d-8648-5262-8ec9-ea26c7c0021e")(property "Reference" "JP12" (at 314.50 224.40 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "+3V3 / GND" (at 314.50 226.40 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "SolderJumper-3_P1.3mm_Open_RoundedPad1.0x1.5mm" (at 317.50 228.60 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 317.50 228.60 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "19250260-a50c-5167-970d-e6af8d808136"))(pin "2" (uuid "9552da9f-c7a3-5088-b914-dd9b71d5523a"))(pin "3" (uuid "2aff341f-709a-5507-bae0-8a3a1a115049"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "JP12") (unit 1)))))
+(global_label "GND" (shape passive) (at 312.42 228.6 180) (effects (font (size 1 1)) (justify right)) (uuid "860273bb-4eba-5d28-951b-e5adc96c0d96"))
+(global_label "PULL12" (shape passive) (at 317.5 232.41 270) (effects (font (size 1 1)) (justify right)) (uuid "7bd39e54-4c1d-51a2-83b1-cbd926ffea26"))
+(global_label "+3V3" (shape passive) (at 322.58 228.6 0) (effects (font (size 1 1)) (justify left)) (uuid "f81a08a9-2ed6-5163-8c02-68e34f5504e0"))
+(symbol (lib_id "Device:R") (at 345.44 152.4 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp yes) (uuid "b0e661f5-038c-5559-ae70-f3be1dfcd861")(property "Reference" "RS13" (at 348.44 147.29 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "optional" (at 348.44 149.89 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal" (at 345.44 152.40 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 345.44 152.40 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "64377f72-feba-5f73-a3e3-ab1540cd4689"))(pin "2" (uuid "4b06b8da-2717-50e8-b15c-a0a3e73afaf7"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "RS13") (unit 1)))))
+(global_label "A2" (shape passive) (at 345.44 148.59 90) (effects (font (size 1 1)) (justify left)) (uuid "8346c3fb-f7ec-53be-a36f-42b3f88e988e"))
+(global_label "J_A2" (shape passive) (at 345.44 156.21 270) (effects (font (size 1 1)) (justify right)) (uuid "2d23c680-d8e8-55b0-9109-d2c9496b2b67"))
+(symbol (lib_id "Device:R") (at 345.44 201.93 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp yes) (uuid "e95edbbf-9be3-56aa-80a4-dd94ee04723a")(property "Reference" "RP13" (at 348.44 196.82 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "optional" (at 348.44 199.42 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal" (at 345.44 201.93 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 345.44 201.93 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "64e85ec7-6477-5b96-8fa6-1e0243bf832e"))(pin "2" (uuid "b0eecd50-df80-5d18-98cb-165a75817350"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "RP13") (unit 1)))))
+(global_label "PULL13" (shape passive) (at 345.44 198.12 90) (effects (font (size 1 1)) (justify left)) (uuid "169b9958-3b04-5c95-83a2-e2444d8b9ca7"))
+(global_label "A2" (shape passive) (at 345.44 205.74 270) (effects (font (size 1 1)) (justify right)) (uuid "3d440b48-5578-5da0-8a79-da05abfd4546"))
+(symbol (lib_id "Jumper:SolderJumper_2_Bridged") (at 345.44 176.53 0) (unit 1) (exclude_from_sim no) (in_bom no) (on_board yes) (dnp no) (uuid "61760df5-fa15-5e3b-8b34-0e27282d6427")(property "Reference" "JS13" (at 342.44 172.33 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "cut to use RS" (at 342.44 174.33 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "SolderJumper-2_P1.3mm_Bridged_RoundedPad1.0x1.5mm" (at 345.44 176.53 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 345.44 176.53 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "b6f07ff1-666a-5fb2-bb61-d670d5bd2f12"))(pin "2" (uuid "99598351-502f-5ac1-9519-d81167392799"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "JS13") (unit 1)))))
+(global_label "A2" (shape passive) (at 341.63 176.53 180) (effects (font (size 1 1)) (justify right)) (uuid "a181ac7d-1c14-56f2-9ac0-da735e0ea09d"))
+(global_label "J_A2" (shape passive) (at 349.25 176.53 0) (effects (font (size 1 1)) (justify left)) (uuid "b54ffdd9-f748-5953-b793-a005a3c64f01"))
+(symbol (lib_id "Jumper:SolderJumper_3_Open") (at 345.44 228.6 0) (unit 1) (exclude_from_sim no) (in_bom no) (on_board yes) (dnp no) (uuid "4eeb65f4-58dc-555a-a154-64e62bb042f2")(property "Reference" "JP13" (at 342.44 224.40 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Value" "+3V3 / GND" (at 342.44 226.40 0) (effects (font (size 1.27 1.27)) (justify left)))(property "Footprint" "SolderJumper-3_P1.3mm_Open_RoundedPad1.0x1.5mm" (at 345.44 228.60 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(property "Datasheet" "" (at 345.44 228.60 0) (effects (font (size 1.27 1.27)) (justify left) (hide yes)))(pin "1" (uuid "8ff1aaea-5085-5825-b709-342e2626d592"))(pin "2" (uuid "f4a54374-0299-5f21-992f-788a4657d6cf"))(pin "3" (uuid "961e9696-f6c8-525d-9b8c-38362303ff7a"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "JP13") (unit 1)))))
+(global_label "GND" (shape passive) (at 340.36 228.6 180) (effects (font (size 1 1)) (justify right)) (uuid "c577eba8-4b45-541d-ba7e-5c8bdf49ea73"))
+(global_label "PULL13" (shape passive) (at 345.44 232.41 270) (effects (font (size 1 1)) (justify right)) (uuid "df296be0-3348-514c-adc6-4c6f26e4406b"))
+(global_label "+3V3" (shape passive) (at 350.52 228.6 0) (effects (font (size 1 1)) (justify left)) (uuid "985991ba-5536-5f28-926d-519148773425"))
+(symbol (lib_id "power:PWR_FLAG") (at 39.37 240.03 0) (unit 1) (exclude_from_sim no) (in_bom no) (on_board yes) (dnp no) (uuid "97fc950e-4fa7-5d4f-b0f6-35495bf399c0")(property "Reference" "#FLG01" (at 39.37 240.03 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "Value" "PWR_FLAG" (at 39.37 236.03 0) (effects (font (size 1.27 1.27))))(property "Footprint" "" (at 39.37 240.03 0) (effects (hide yes)))(property "Datasheet" "" (at 39.37 240.03 0) (effects (hide yes)))(pin "1" (uuid "fff8fb00-f402-5e9e-ac8d-ec457602206f"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "#FLG01") (unit 1)))))
+(global_label "+5V" (shape passive) (at 39.37 240.03 270) (effects (font (size 1 1)) (justify right)) (uuid "d904ce99-840a-52dc-8fd7-4aa575660e55"))
+(symbol (lib_id "power:PWR_FLAG") (at 63.5 240.03 0) (unit 1) (exclude_from_sim no) (in_bom no) (on_board yes) (dnp no) (uuid "68225ad7-df58-5b08-8ea9-63037d734ec8")(property "Reference" "#FLG02" (at 63.5 240.03 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "Value" "PWR_FLAG" (at 63.5 236.03 0) (effects (font (size 1.27 1.27))))(property "Footprint" "" (at 63.5 240.03 0) (effects (hide yes)))(property "Datasheet" "" (at 63.5 240.03 0) (effects (hide yes)))(pin "1" (uuid "3e4ae408-5bea-52e1-bdbb-23124e7e62d1"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "#FLG02") (unit 1)))))
+(global_label "GND" (shape passive) (at 63.5 240.03 270) (effects (font (size 1 1)) (justify right)) (uuid "e466b856-44cd-53d3-b7ca-815d996fdfd4"))
+(symbol (lib_id "power:PWR_FLAG") (at 87.63 240.03 0) (unit 1) (exclude_from_sim no) (in_bom no) (on_board yes) (dnp no) (uuid "ded66d6b-3001-5904-8750-7f7a0d72a845")(property "Reference" "#FLG03" (at 87.63 240.03 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "Value" "PWR_FLAG" (at 87.63 236.03 0) (effects (font (size 1.27 1.27))))(property "Footprint" "" (at 87.63 240.03 0) (effects (hide yes)))(property "Datasheet" "" (at 87.63 240.03 0) (effects (hide yes)))(pin "1" (uuid "10d0a865-4a97-5181-aabd-a0f409151902"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "#FLG03") (unit 1)))))
+(global_label "+3V3" (shape passive) (at 87.63 240.03 270) (effects (font (size 1 1)) (justify right)) (uuid "ef9783ef-ee4d-53bc-9146-8f94ec970bda"))
+(symbol (lib_id "power:PWR_FLAG") (at 111.76 240.03 0) (unit 1) (exclude_from_sim no) (in_bom no) (on_board yes) (dnp no) (uuid "3aa4110a-6693-5ff5-894b-111770b7c506")(property "Reference" "#FLG04" (at 111.76 240.03 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "Value" "PWR_FLAG" (at 111.76 236.03 0) (effects (font (size 1.27 1.27))))(property "Footprint" "" (at 111.76 240.03 0) (effects (hide yes)))(property "Datasheet" "" (at 111.76 240.03 0) (effects (hide yes)))(pin "1" (uuid "ec6c3186-53b2-529c-a799-58c2174f4dc6"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "#FLG04") (unit 1)))))
+(global_label "EXT_3V3" (shape passive) (at 111.76 240.03 270) (effects (font (size 1 1)) (justify right)) (uuid "d94c8f55-ff8f-5ee1-821b-d03fd7af3212"))
+(symbol (lib_id "power:PWR_FLAG") (at 135.89 240.03 0) (unit 1) (exclude_from_sim no) (in_bom no) (on_board yes) (dnp no) (uuid "7abfa49e-f62d-5ea8-a860-ccea6d9b6db1")(property "Reference" "#FLG05" (at 135.89 240.03 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "Value" "PWR_FLAG" (at 135.89 236.03 0) (effects (font (size 1.27 1.27))))(property "Footprint" "" (at 135.89 240.03 0) (effects (hide yes)))(property "Datasheet" "" (at 135.89 240.03 0) (effects (hide yes)))(pin "1" (uuid "70330241-0c73-5db1-a8bd-387c5a89192e"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "#FLG05") (unit 1)))))
+(global_label "ARD_3V3" (shape passive) (at 135.89 240.03 270) (effects (font (size 1 1)) (justify right)) (uuid "d662617a-8c8a-5a56-afc8-b8ea50d9ad5b"))
+(symbol (lib_id "power:PWR_FLAG") (at 160.02 240.03 0) (unit 1) (exclude_from_sim no) (in_bom no) (on_board yes) (dnp no) (uuid "9a14f708-a30a-59fe-920b-da891f7a6af0")(property "Reference" "#FLG06" (at 160.02 240.03 0) (effects (font (size 1.27 1.27)) (hide yes)))(property "Value" "PWR_FLAG" (at 160.02 236.03 0) (effects (font (size 1.27 1.27))))(property "Footprint" "" (at 160.02 240.03 0) (effects (hide yes)))(property "Datasheet" "" (at 160.02 240.03 0) (effects (hide yes)))(pin "1" (uuid "e07109c4-7580-5776-b1af-863f4e00f1e2"))(instances (project "SmartTV_PCB" (path "/3afe7fc7-56d6-5f3d-b8aa-0dd91eb5f976" (reference "#FLG06") (unit 1)))))
+(global_label "+12V" (shape passive) (at 160.02 240.03 270) (effects (font (size 1 1)) (justify right)) (uuid "7c58f749-f7ac-5d42-9789-36eeb8a3132f"))
+(sheet_instances (path "/" (page "1"))) (embedded_fonts no))

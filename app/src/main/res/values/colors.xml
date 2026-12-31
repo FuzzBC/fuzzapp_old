@@ -157,6 +157,12 @@
          icon colorFilters and by the debug TERM legend dots. -->
     <color name="status_on_green">#6FAE4A</color>
     <color name="status_off_red">#D9543A</color>
+    <!-- Deliberately NOT part of the earthy/brown theme palette above -
+         a debug readout (DBG > REALTIME's TV/COM/BED pills) needs an
+         unambiguous, fully-saturated green/red regardless of the active
+         theme, not a theme-matched tint. -->
+    <color name="realtime_pill_on_green">#22C55E</color>
+    <color name="realtime_pill_off_red">#EF4444</color>
     <color name="status_ready_yellow">#D9A23E</color>
     <color name="status_autooff_grey">#8C8478</color>
     <color name="status_special_cyan">#5FA8AE</color>   <!-- TV icon while Ambilight is active -->

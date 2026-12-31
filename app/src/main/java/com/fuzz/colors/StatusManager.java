@@ -113,6 +113,14 @@ public class StatusManager {                                          // owns an
      */
     public int parfumRemainingMin = 0;                               // live Parfum-mode remaining minutes, 0 = inactive
 
+    /**
+     * Whether the diffuser's force-shutdown lock ("shut down for this
+     * session") is currently engaged, mirrored from TELEM_DIFFUSER_STATUS's
+     * forced_shutdown field. Read by DiffuserUsagePopup to show the locked
+     * banner and reflect the button's own state.
+     */
+    public boolean diffuserForceShutdownActive = false;              // live force-shutdown lock state, false = unlocked
+
     public int currentTemp = 0;                                      // last received temperature in degrees C (0-255 hex)
     public int currentHum  = 0;                                      // last received humidity in % (0-255 hex)
     public int currentLux        = 0;                                 // last received lux value
@@ -326,7 +334,8 @@ public class StatusManager {                                          // owns an
                     diffuserUsageAccumMin, diffuserUsageAvgMin,
                     diffuserUsageRefillCount, diffuserUsageTotalRefills,
                     currentDiffuser == STS_Diffuser.PARFUM, parfumRemainingMin,
-                    currentDiffuser == STS_Diffuser.NO_WATER);           // build and show the popup with current state
+                    currentDiffuser == STS_Diffuser.NO_WATER,
+                    diffuserForceShutdownActive);                        // build and show the popup with current state
             return true;                                                 // consume the long-click
         });
     }
@@ -350,6 +359,9 @@ public class StatusManager {                                          // owns an
                 Main.findViewById(R.id._temp_hum_ambient), R.color.stroke_line_color); // retint temp/hum/ambient panel border
         ThemeManager.tintFrameStroke(Main,
                 Main.findViewById(R.id._ard_wifi_box), R.color.stroke_line_color); // retint Arduino/WiFi box border
+        ThemeManager.tintFrameStroke(Main,
+                Main.findViewById(R.id._power_info), R.color.stroke_line_color); // retint supply voltage/current pill border
+        Main.refreshPowerInfo();                                       // repaint its text in the theme's color
         ThemeManager.tintFrameStroke(Main,
                 Main.findViewById(R.id._diffuser_refill_box), R.color.stroke_line_color); // retint diffuser refill box border
 
@@ -751,6 +763,22 @@ public class StatusManager {                                          // owns an
                     + "min{##}] -> [{#C}" + minutes + "min{##}]");      // log the transition
         }
         parfumRemainingMin = minutes;                                    // commit the new value
+    }
+
+    /**
+     * Stores the diffuser force-shutdown lock state relayed by
+     * TELEM_DIFFUSER_STATUS's forced_shutdown field. Called by DATAr on the
+     * UI thread. Read by DiffuserUsagePopup to show the locked banner.
+     *
+     * @param active Whether the lock is currently engaged.
+     * @returns void — commits the new value, logging a transition if changed.
+     */
+    public void applyDiffuserForceShutdown(boolean active) {        // stores diffuser force-shutdown lock state
+        if (active != diffuserForceShutdownActive) {                    // value actually changed
+            Main._Console(false, "◄◄", "DIFFUSER FORCE SHUTDOWN [{#C}"
+                    + (active ? "ENGAGED" : "CLEARED") + "{##}]");       // log the transition
+        }
+        diffuserForceShutdownActive = active;                            // commit the new value
     }
 
     /**

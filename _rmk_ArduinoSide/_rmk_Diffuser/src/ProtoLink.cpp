@@ -112,6 +112,8 @@ void cmdStatusQuery(bool silent) {                                    // builds 
     s.lifetime_refills  = (uint16_t)min(g_totalRefillCount, (uint32_t)0xFFFF); // lifetime refill count, clamped to 16 bits
     s.forced_shutdown   = g_forceShutdown ? 1 : 0;                     // whether the force-shutdown lock is currently engaged
 
+    s.max_brightness    = STRIP::maxBrightness();                      // strip maximum, 0-255
+
     uint8_t buf[TELEM_DIFFUSER_STATUS_SIZE];                          // stack buffer for the packed payload
     size_t n = Pack(s, buf);                                            // pack the struct into wire-format bytes
     sendTelemetry(Opcode::TELEM_DIFFUSER_STATUS, buf, n);            // send the status reply as telemetry
@@ -294,6 +296,13 @@ static void dispatch(uint8_t opcode, const uint8_t *payload, size_t len) { // ro
             g_forceShutdown = true;                                     // engage the lock
             applyShutdown();                                             // queue behind an active parfum window, or apply immediately
             break;                                                    // handled
+
+        case Opcode::DIFFUSER_SET_MAX_BRIGHTNESS: {                   // new strip maximum, kept in this board's EEPROM
+            DiffuserSetMaxBrightnessPayload q{};                      // decoded payload
+            if (!Unpack(payload, len, q) || !STRIP::setMaxBrightness(q.level)) { g_ackResult = AckResult::REJECTED; break; } // malformed or out of range
+            cmdStatusQuery();                                         // report the value now in use
+            break;                                                    // handled
+        }
 
         case Opcode::DIFFUSER_TURN_ON:                                // switch on
             handleTurnOn(payload, len);                                // delegate to the dedicated turn-on handler

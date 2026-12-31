@@ -295,6 +295,9 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     /** Row index-parallel to SET.SET_DebugFlagModule - each entry is {offSegment, normSegment, verbSegment} for that module's popup row, or null while the popup is closed. See _showDebugFlagsPopup(). */
     private TextView[][] debugFlagsSegments;                           // live segmented-control refs for the open LOG FLAGS popup
 
+    /** Active tab in the debug dialog's grid - one of the 4 SET_DebugFlagGroup ids (0-3) or DEBUG_TAB_TOOLS. Reset to the first tab every time the dialog opens; not persisted. */
+    private int debugActiveTab = 0;                                    // currently-selected debug-dialog tab, index into DEBUG_TAB_NAME
+
     /** Clear the debug console */
     Button BTN_ClearConsole;                                           // clears the console button
 
@@ -342,8 +345,10 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     /** Top-left link indicator: Arduino board icon + WiFi signal-strength icon. */
     public ImageView IMG_ArdIcon, IMG_WifiIcon;                        // Arduino/WiFi status icons
 
-    /** Voltage readout, top-left of TopItems - set by DATAr._recvVoltage() */
-    public TextView TEXT_VoltInfo;                                     // voltage readout label
+    /** Supply voltage/current pill, left of the Arduino/WiFi badge (TERM tab) - set by DATAr._recvPower() */
+    public final SupplyGraphPopup SupplyGraph = new SupplyGraphPopup(this); // live graph, opened by a tap on the pill
+    public TextView TEXT_PowerInfo;                                    // supply voltage/current label
+    private int powerMv = 0, powerMa = 0, powerStatus = -1;            // last supply reading, status: -1 = nothing from the board, 0 = no sensor, 1 = ok, 2 = over range
 
     /** Animated loading spinner (AVLoadingIndicatorView library) */
     AVLoadingIndicatorView AVLoading;                                  // loading spinner widget
@@ -543,6 +548,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             String detail = widgetPrefs.getString(WidgetScheduling.KEY_LAST_FETCH_ERROR_DETAIL, "unknown failure"); // read the failure detail string
             _Console(false, "⚠", "{#R}WIDGET REFRESH FAILED{##}: " + detail); // print the failure to the console
             widgetPrefs.edit().putBoolean(WidgetScheduling.KEY_LAST_FETCH_ERROR_ACKED, true).apply(); // mark this failure as acknowledged
+            _maybeRequestBatteryExemption(detail);                       // address the likely root cause: OEM background-network throttling
         }
 
         // ── 8. Initialize MQTT Instance ──────────────────────
@@ -1227,6 +1233,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         super.onPause();
         transportHandler.removeCallbacks(transportSupervisor);   // stop auto-switching while backgrounded
         transportHandler.removeCallbacks(startupIssuesCheck);    // don't pop up after we've already left
+        SupplyGraph.close();                                            // it gets no readings in the background
         DATAr.stopReceiving();                                          // stop the UDP receive loop
         SHAKE_SensManager.unregisterListener(this);                    // unregister the shake sensor listener
     }
@@ -1382,6 +1389,9 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         IMG_ArdIcon      = findViewById(R.id._ard_icon);               // bind the Arduino status icon
         IMG_WifiIcon     = findViewById(R.id._wifi_icon);              // bind the WiFi signal-strength icon
         updateWifiSignal(0, 0);   // start greyed-out until the first 'w' packet
+        TEXT_PowerInfo   = findViewById(R.id._power_info);             // bind the supply voltage/current pill
+        refreshPowerInfo();                                             // show dashes until the first reading
+        TEXT_PowerInfo.setOnClickListener(SupplyGraph::show);           // tap: live supply graph
 
         // Long-press the status label to force a fresh reconnect attempt
         // (same sequence as onResume()/a cold start), for when the link is
@@ -2012,7 +2022,12 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                 b.setBackground(bg);                                      // apply it
             } else {                                                     // inactive - plain static outline
                 GradientDrawable bg = new GradientDrawable();             // plain rounded-rect background
-                bg.setCornerRadius(8 * dp);                                // rounded corners
+                // Fully-rounded pill (radius = half the button's fixed 32dp
+                // height, matching activity_main.xml's _btn_page_* layout_height),
+                // same shape as the active button's RunningStrokeDrawable pill -
+                // was 8dp before, a noticeably squarer rounded-rect than the
+                // active state's true pill.
+                bg.setCornerRadius(16 * dp);                                // fully-rounded pill corners, matching the active button's shape
                 bg.setColor(Color.TRANSPARENT);                           // no fill
                 bg.setStroke(Math.round(1f * dp), strokeIdle);            // thin idle-colored outline
                 b.setBackground(bg);                                      // apply it
@@ -2211,15 +2226,20 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     /* ====================================================== */
 
     /**
-     * Show the debug-item list dialog.
-     * Tapping an item sends a debug request to the Arduino via DATAs.
+     * Show the debug dialog: a pinned HEALTH row (DIAG::CAT_HEALTH, always
+     * visible) above a tabbed grid (NETWORK / VISUAL / SENSOR / SYSTEM /
+     * TOOLS - see DEBUG_TAB_NAME). Tapping a category cell fires that
+     * DIAG_HEALTH request without closing the dialog, so several
+     * categories can be checked in one open, same as the flat grid this
+     * replaces.
      *
-     * Items come from SET.SET_Debug[].
+     * Items come from SET.SET_Debug[], grouped into tabs by
+     * SET.SET_DebugFlagGroup[] (see that field's doc comment).
      * BTN_Debug (DBG, Term tab) triggers this from _Init_Global().
      *
-     * @returns void — shows the debug grid dialog as a side effect.
+     * @returns void — shows the debug dialog as a side effect.
      */
-    private void _Debug() {                                           // shows the debug-item grid dialog
+    private void _Debug() {                                           // shows the debug dialog (pinned HEALTH + tabbed grid)
         AlertDialog.Builder builder = new AlertDialog.Builder(this);   // dialog builder
         LayoutInflater inflater = getLayoutInflater();                 // layout inflater for the dialog body
         View view = inflater.inflate(R.layout.lay_debug_list, null);   // inflate the debug-list layout
@@ -2228,108 +2248,507 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         // Fresh inflate every open - never touched by anyone's applyThemeColors(),
         // so paint it here or it always shows the AMBER-original look.
         ThemeManager.tintFrameStroke(this, view, R.color.stroke_line_color); // theme the dialog's frame stroke
+        ThemeManager.paintPanelFill(this, view, R.color.panel_gradient_end, 80); // mostly-opaque panel - _stroke_line's own gradient is too see-through for this dialog
         TextView header = view.findViewById(R.id.dbg_header_label);    // the dialog's header label
         if (header != null) header.setTextColor(ThemeManager.getColor(this, R.color.text_muted_grey)); // theme it
 
+        AlertDialog alert = builder.create();                           // build the dialog, referenced by the listeners below
+
+        // -- pinned HEALTH row - always category 0, no tab owns it -----------
+        int healthAccent = ThemeManager.getColor(this, R.color.skbar_settings_title); // shared accent, same one DEBUG_TAB_TOOLS uses
+        View healthRow = view.findViewById(R.id.dbg_health_pin);       // the pinned HEALTH row
+        android.graphics.drawable.GradientDrawable healthBg = new android.graphics.drawable.GradientDrawable(); // pinned row background
+        healthBg.setColor(android.graphics.Color.argb(36,
+                android.graphics.Color.red(healthAccent), android.graphics.Color.green(healthAccent), android.graphics.Color.blue(healthAccent))); // faint accent fill
+        healthBg.setStroke((int) (1 * getResources().getDisplayMetrics().density), healthAccent); // accent outline
+        healthBg.setCornerRadius(8 * getResources().getDisplayMetrics().density); // rounded corners
+        healthRow.setBackground(healthBg);                              // apply the background
+        ((TextView) view.findViewById(R.id.dbg_health_name)).setTextColor(ThemeManager.getColor(this, R.color.contrast_text_light)); // near-white name
+        ((TextView) view.findViewById(R.id.dbg_health_sub)).setTextColor(ThemeManager.getColor(this, R.color.text_secondary)); // themed subtitle
+        ((TextView) view.findViewById(R.id.dbg_health_chevron)).setTextColor(healthAccent); // accent chevron
+        healthRow.setOnClickListener(v -> _fireDebug(0));               // category 0 = HEALTH, always index 0 - dialog stays open
+
+        // -- pinned REALTIME row - opens the live-monitor dashboard popup -----
+        int realtimeAccent = ThemeManager.getColor(this, R.color.terminal_accent_cyan); // distinct accent from HEALTH's, matches the popup's own live-data cyan
+        View realtimeRow = view.findViewById(R.id.dbg_realtime_pin);   // the pinned REALTIME row
+        android.graphics.drawable.GradientDrawable realtimeBg = new android.graphics.drawable.GradientDrawable(); // pinned row background
+        realtimeBg.setColor(android.graphics.Color.argb(36,
+                android.graphics.Color.red(realtimeAccent), android.graphics.Color.green(realtimeAccent), android.graphics.Color.blue(realtimeAccent))); // faint accent fill
+        realtimeBg.setStroke((int) (1 * getResources().getDisplayMetrics().density), realtimeAccent); // accent outline
+        realtimeBg.setCornerRadius(8 * getResources().getDisplayMetrics().density); // rounded corners
+        realtimeRow.setBackground(realtimeBg);                          // apply the background
+        ((TextView) view.findViewById(R.id.dbg_realtime_name)).setTextColor(ThemeManager.getColor(this, R.color.contrast_text_light)); // near-white name
+        ((TextView) view.findViewById(R.id.dbg_realtime_sub)).setTextColor(ThemeManager.getColor(this, R.color.text_secondary)); // themed subtitle
+        ((TextView) view.findViewById(R.id.dbg_realtime_chevron)).setTextColor(realtimeAccent); // accent chevron
+        realtimeRow.setOnClickListener(v -> _openRealtimeMonitor());   // opens the live-monitor popup, dialog stays open behind it
+
+        // -- tabbed grid ------------------------------------------------------
         GridView gv = view.findViewById(R.id.grid_debug_item);         // the 2-column debug grid
-        gv.setAdapter(new DebugGridAdapter());                          // attach the grid adapter
+        DebugGridAdapter adapter = new DebugGridAdapter();              // tab-filtered grid adapter
+        gv.setAdapter(adapter);                                         // bind it
 
-        AlertDialog alert = builder.create();                           // build the dialog
-        alert.setCanceledOnTouchOutside(true);                          // allow dismissing by tapping outside
+        LinearLayout tabStrip = view.findViewById(R.id.dbg_tab_strip);  // the tab-pill container
+        tabStrip.removeAllViews();                                      // defensive - clear any leftover pills
+        TextView[] tabViews = new TextView[DEBUG_TAB_NAME.length];      // one pill per tab, kept for restyling on selection change
+        debugActiveTab = 0;                                              // always reopen on the first tab (NETWORK)
+        for (int t = 0; t < DEBUG_TAB_NAME.length; t++) {                // build each tab pill
+            final int tabIndex = t;                                      // captured for the click listener below
+            TextView tab = new TextView(this);                           // this tab's pill
+            tab.setText(DEBUG_TAB_NAME[t]);                               // tab label
+            tab.setTextSize(10);                                        // small pill text
+            tab.setTypeface(tab.getTypeface(), android.graphics.Typeface.BOLD); // bold label
+            int padH = (int) (12 * getResources().getDisplayMetrics().density); // horizontal pill padding
+            int padV = (int) (6  * getResources().getDisplayMetrics().density); // vertical pill padding
+            tab.setPadding(padH, padV, padH, padV);                     // apply padding
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT); // wrap-content sizing
+            if (t > 0) lp.leftMargin = (int) (6 * getResources().getDisplayMetrics().density); // gap between pills
+            tab.setLayoutParams(lp);                                     // apply layout params
+            tab.setOnClickListener(v -> {                                // tap handler for this tab
+                debugActiveTab = tabIndex;                                // commit the new active tab
+                _renderDebugTabs(tabViews);                              // restyle every pill for the new selection
+                adapter.rebuild();                                       // recompute + refresh the grid for this tab
+            });
+            tabStrip.addView(tab);                                       // add the pill to the strip
+            tabViews[t] = tab;                                           // remember it for restyling
+        }
+        _renderDebugTabs(tabViews);                                     // paint the initial selection (tab 0)
+        adapter.rebuild();                                               // populate the grid for tab 0
 
-        gv.setOnItemClickListener((parent, v, position, id) -> {       // tap handler for every grid cell
-            if (position == SET.SET_Debug.length) {          // virtual TELNET cell
+        gv.setOnItemClickListener((parent, v, position, id) -> {       // tap handler for every visible grid cell
+            int cellIndex = adapter.cellAt(position);                   // underlying cell index - real SET_Debug index, or a virtual tool index
+            if (cellIndex == SET.SET_Debug.length) {          // virtual TELNET cell
                 _TelnetSetEnabled(!telnetEnabled);                       // flip the Diffuser telnet toggle
-                ((android.widget.BaseAdapter) gv.getAdapter()).notifyDataSetChanged(); // refresh the grid to show the new state
+                adapter.notifyDataSetChanged();                          // refresh the grid to show the new state
                 return;                                                  // handled
             }
-            if (position == SET.SET_Debug.length + 1) {       // virtual MQTT LOG cell
+            if (cellIndex == SET.SET_Debug.length + 1) {       // virtual MQTT LOG cell
                 _MqttLogSetEnabled(!mqttLogEnabled);                     // flip the MQTT wire-log toggle
-                ((android.widget.BaseAdapter) gv.getAdapter()).notifyDataSetChanged(); // refresh the grid to show the new state
+                adapter.notifyDataSetChanged();                          // refresh the grid to show the new state
                 return;                                                  // handled
             }
-            if (position == SET.SET_Debug.length + 2) {       // virtual TV TELNET cell
+            if (cellIndex == SET.SET_Debug.length + 2) {       // virtual TV TELNET cell
                 _SmartTvTelnetSetEnabled(!smarttvTelnetOn);              // flip the SmartTV telnet toggle
-                ((android.widget.BaseAdapter) gv.getAdapter()).notifyDataSetChanged(); // refresh the grid to show the new state
+                adapter.notifyDataSetChanged();                          // refresh the grid to show the new state
                 return;                                                  // handled
             }
-            if (position == SET.SET_Debug.length + 3) {       // virtual MQTT CRED cell
+            if (cellIndex == SET.SET_Debug.length + 3) {       // virtual MQTT CRED cell
                 alert.dismiss();                                         // close the debug dialog first
                 _promptMqttCredentials(MQTT != null ? MQTT.getUser() : null,
                         MQTT != null ? MQTT.getPass() : null, null);    // open the credentials dialog, pre-filled if saved
                 return;                                                  // handled
             }
-            if (position == SET.SET_Debug.length + 4) {       // virtual LOG FLAGS cell
+            if (cellIndex == SET.SET_Debug.length + 4) {       // virtual LOG FLAGS cell
                 alert.dismiss();                                         // close the debug dialog first
                 _showDebugFlagsPopup();                                  // open the runtime debug-flags popup
                 return;                                                  // handled
             }
-            DATAs.sendDebug(position);                                  // send the real diagnostic-dump request
-            _Toast(" DEBUG  {" + SET.SET_Debug[position] + "}");       // confirm to the user
-            _Console(false, "►►",
-                    "DEBUG -> {{#C}" + SET.SET_Debug[position] + "{##}}"); // log the request
-            _Console(false, "", "");                                    // blank spacer line
-
-            // DIFFUSER debug also pulls the full refill-cycle history (Dh) -
-            // SmartTV never caches that on its own (see DIF::RelayHistoryToApp()),
-            // so the regular debug dump alone only has the accum/avg/count
-            // summary; this is the only way to see the actual per-cycle
-            // breakdown from the app. Reply lands in applyDiffuserHistory().
-            if ("DIFFUSER".equals(SET.SET_Debug[position])) {          // this cell is specifically the DIFFUSER category
-                DATAs.sendDiffuserHistory();                             // also pull the full refill-cycle history
-            }
+            _fireDebug(cellIndex);                                      // send the real diagnostic-dump request, dialog stays open
         });
 
+        alert.setCanceledOnTouchOutside(true);                          // allow dismissing by tapping outside
         alert.show();                                                   // display the dialog
 
-        int w = (int) (getResources().getDisplayMetrics().widthPixels  * 0.82); // 82% of screen width
+        int w = (int) (getResources().getDisplayMetrics().widthPixels  * 0.86); // 86% of screen width - a touch wider than the old flat grid's 82%, room for 5 tab pills
         alert.getWindow().setLayout(w, android.view.WindowManager.LayoutParams.WRAP_CONTENT); // size the dialog window
         alert.getWindow().setBackgroundDrawableResource(
                 android.R.color.transparent);                           // transparent window chrome (the view supplies its own bg)
     }
 
+    /** Re-arm/poll intervals for the DBG > REALTIME popup's tab row, ms - index-parallel to its 8 tabs (rtm_iv_off/300/500/.../4000); 0 = OFF (disarm). Same choices LEDsTools' segmented control offers, all comfortably under the board's ~5s lease. */
+    private static final int[] REALTIME_INTERVAL_TAB_MS = { 0, 300, 500, 1000, 1500, 2000, 3000, 4000 };
+    /** Index into REALTIME_INTERVAL_TAB_MS the tab row opens on. */
+    private static final int REALTIME_INTERVAL_DEFAULT_TAB = 5; // 2000ms
+
     /**
-     * Adapter for the 2-col debug grid (icon + name + subtitle per cell).
-     * Four extra virtual cells are appended after SET_Debug[]: TELNET
-     * ON/OFF and MQTT LOG ON/OFF (both app-side only, never sent to the
-     * Arduino as a K-command - see _TelnetSetEnabled() / _MqttLogSetEnabled()),
-     * TV TELNET ON/OFF, which DOES send a wire command (SET_TELNET_ENABLE)
-     * to remotely toggle the SmartTV's own telnet server - see
-     * _SmartTvTelnetSetEnabled() - and MQTT CRED, which reopens the cloud
-     * credentials dialog on demand (pre-filled with whatever's currently
-     * cached) so a rejected/stale pair can be reviewed or retyped without
-     * waiting for one of the narrow automatic re-prompt conditions.
+     * Paints one DBG > REALTIME pin pill - the whole pill fills solid
+     * green when on, solid red when off, with its name text in dark ink
+     * (readable against both fill colors, no separate light/dark variant
+     * needed). Deliberately reads the raw @color/realtime_pill_on_green
+     * and @color/realtime_pill_off_red resources via ContextCompat rather
+     * than ThemeManager.getColor() - the latter hue-rotates its input to
+     * match whichever theme is active, which is exactly what a debug
+     * on/off readout must NOT do (a themed pill can drift toward the
+     * active hue and stop reading as unambiguously green/red). Builds a
+     * fresh GradientDrawable per call rather than sharing one instance
+     * across the 3 pills - GradientDrawable state is mutable and
+     * setBackground() doesn't clone it, so 3 Views sharing one instance
+     * would all repaint together the moment any one of them changed
+     * state. A plain instance method rather than a stored lambda/
+     * BiConsumer - java.util.function needs API 24+ or core library
+     * desugaring, neither of which this app has (minSdk 21).
+     *
+     * @param pill The pill's own container View to fill solid.
+     * @param name The pill's name TextView, inked dark for contrast.
+     * @param on   True for a solid-green pill, false for solid-red.
+     * @returns void — repaints the pill fill and name as a side effect.
      */
-    private class DebugGridAdapter extends BaseAdapter {               // backs the 2-column debug grid, real + virtual cells
+    private void _setPillState(View pill, TextView name, boolean on) { // paints one REALTIME pin pill solid green/red, on or off
+        android.graphics.drawable.GradientDrawable fill = new android.graphics.drawable.GradientDrawable(); // this pill's fill
+        fill.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        fill.setCornerRadius(999f);                                     // clamped to a full pill regardless of the view's actual height
+        int onColor  = ContextCompat.getColor(this, R.color.realtime_pill_on_green); // fixed, unthemed - see doc comment
+        int offColor = ContextCompat.getColor(this, R.color.realtime_pill_off_red);  // fixed, unthemed
+        fill.setColor(on ? onColor : offColor);                         // solid green when on, solid red when off
+        pill.setBackground(fill);                                       // apply it
+        name.setTextColor(ContextCompat.getColor(this, R.color.contrast_text_dark)); // dark ink reads on both fill colors
+    }
+
+    /**
+     * Lights the first {@code litCount} blocks of a DBG > REALTIME
+     * dashboard-style segment bar (the LUX bracket bar or the RSSI WiFi
+     * icon) in the app's accent copper, leaving the rest a dim neutral
+     * tone - the same "discrete level, not a continuous fill" reading as
+     * a phone's own signal-strength icon.
+     *
+     * @param segs     The bar's blocks, in lit-first order.
+     * @param litCount How many of them should read as lit; out-of-range values are clamped.
+     * @returns void — repaints the blocks as a side effect.
+     */
+    private void _setSegBar(View[] segs, int litCount) {
+        int lit   = ContextCompat.getColor(this, R.color.colorAccent);
+        int unlit = 0xFF3A3226;                                         // fixed dim neutral, matches the bar's own track color elsewhere
+        int clamped = Math.max(0, Math.min(segs.length, litCount));
+        for (int i = 0; i < segs.length; i++) segs[i].setBackgroundColor(i < clamped ? lit : unlit);
+    }
+
+    /**
+     * Maps a WiFi RSSI dBm reading to a 0..5 lit-bar count for the
+     * REALTIME popup's signal icon - the same "unusable..excellent"
+     * thresholds Android's own status bar uses for its 4-bar icon,
+     * extended one step further for a 5th bar.
+     *
+     * @param rssiDbm Signal strength, dBm (negative; less negative = stronger).
+     * @returns 0 (no signal) through 5 (excellent).
+     */
+    private int _rssiBarCount(int rssiDbm) {
+        if (rssiDbm >= -50) return 5;
+        if (rssiDbm >= -60) return 4;
+        if (rssiDbm >= -67) return 3;
+        if (rssiDbm >= -75) return 2;
+        if (rssiDbm >= -85) return 1;
+        return 0;
+    }
+
+    /**
+     * Shows the DBG > REALTIME popup - a live 4-channel dashboard (TV
+     * sense pin, motion pins, light sensor, WiFi RSSI + free RAM)
+     * streamed from the board while this popup is open, at whichever
+     * cadence the interval dropdown is set to (changing it takes effect
+     * on the next tick - no separate start/stop step). The TV/COM/BED
+     * pins render as lit/dim LED dots, matching this app's own LED-panel
+     * language; the remaining fields render as one compact text readout.
+     * Arms the stream on open (SET_LIVE_MONITOR on=1), keeps re-arming it
+     * so the board's own ~5s lease never expires while genuinely
+     * watching, and disarms it (on=0) the moment this popup closes for
+     * any reason - see DataSend.sendLiveMonitor(), LiveMonitorBridge, and
+     * TELEM_LIVE_MONITOR's protocol note for the full picture. The
+     * underlying DBG dialog stays open behind this one, same as the
+     * pinned HEALTH row's own behaviour.
+     *
+     * @returns void — shows the popup as a side effect.
+     */
+    private void _openRealtimeMonitor() {                              // shows the live-monitor dashboard popup
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);   // dialog builder
+        LayoutInflater inflater = getLayoutInflater();                 // layout inflater for the popup body
+        View view = inflater.inflate(R.layout.lay_realtime_monitor, null); // inflate the popup layout
+        builder.setView(view);                                          // attach it to the dialog
+        ThemeManager.tintFrameStroke(this, view, R.color.stroke_line_color); // theme the popup's frame stroke, same as every other custom dialog here
+        ThemeManager.paintPanelFill(this, view, R.color.panel_gradient_end, 100); // fully opaque - this popup is read constantly while streaming, no wallpaper bleed-through
+
+        AlertDialog dialog = builder.create();                          // build the dialog, referenced by the listeners below
+
+        int greenOn  = ThemeManager.getColor(this, R.color.status_on_green); // "active/on" tint
+
+        android.graphics.drawable.GradientDrawable dotBg = new android.graphics.drawable.GradientDrawable(); // live-dot background
+        dotBg.setShape(android.graphics.drawable.GradientDrawable.OVAL); // round dot
+        dotBg.setColor(greenOn);                                        // steady green while this popup is open and armed
+        view.findViewById(R.id.rtm_live_dot).setBackground(dotBg);     // apply it
+
+        View pillTv  = view.findViewById(R.id.rtm_pill_tv);            // TV sense pin - whole pill container
+        View pillCom = view.findViewById(R.id.rtm_pill_com);           // COM motion pin - whole pill container
+        View pillBed = view.findViewById(R.id.rtm_pill_bed);           // BED motion pin - whole pill container
+        TextView nameTv  = view.findViewById(R.id.rtm_name_tv);        // TV sense pin - pill name
+        TextView nameCom = view.findViewById(R.id.rtm_name_com);       // COM motion pin - pill name
+        TextView nameBed = view.findViewById(R.id.rtm_name_bed);       // BED motion pin - pill name
+        TextView chipPin  = view.findViewById(R.id.rtm_chip_pin_val);   // pin raw - label chip value
+        TextView chipLux  = view.findViewById(R.id.rtm_chip_lux_val);  // lux raw/bracket - label chip value
+        TextView chipRssi = view.findViewById(R.id.rtm_chip_rssi_val); // rssi dBm - label chip value
+        TextView chipRam  = view.findViewById(R.id.rtm_chip_ram_val);  // free ram - label chip value
+        final View[] luxSegs = {                                       // 3-block LUX dashboard bar, reads as levels 0/1/2/3
+                view.findViewById(R.id.rtm_chip_lux_seg1), view.findViewById(R.id.rtm_chip_lux_seg2),
+                view.findViewById(R.id.rtm_chip_lux_seg3),
+        };
+        final View[] rssiBars = {                                      // 5-bar WiFi-style signal icon
+                view.findViewById(R.id.rtm_chip_rssi_b1), view.findViewById(R.id.rtm_chip_rssi_b2),
+                view.findViewById(R.id.rtm_chip_rssi_b3), view.findViewById(R.id.rtm_chip_rssi_b4),
+                view.findViewById(R.id.rtm_chip_rssi_b5),
+        };
+        TextView ago      = view.findViewById(R.id.rtm_ago);           // "Nms ago" ticker
+
+        _setPillState(pillTv, nameTv, false); _setPillState(pillCom, nameCom, false); _setPillState(pillBed, nameBed, false); // start "off" until the first frame arrives
+        _setSegBar(luxSegs, 0); _setSegBar(rssiBars, 0);                 // start fully dim until the first frame arrives
+
+        // -- interval tab row -----------------------------------------
+        final TextView[] tabLbl = {                                     // index-parallel to REALTIME_INTERVAL_TAB_MS
+                view.findViewById(R.id.rtm_iv_lbl_off), view.findViewById(R.id.rtm_iv_lbl_300),
+                view.findViewById(R.id.rtm_iv_lbl_500), view.findViewById(R.id.rtm_iv_lbl_1000),
+                view.findViewById(R.id.rtm_iv_lbl_1500), view.findViewById(R.id.rtm_iv_lbl_2000),
+                view.findViewById(R.id.rtm_iv_lbl_3000), view.findViewById(R.id.rtm_iv_lbl_4000),
+        };
+        final View[] tabUl = {
+                view.findViewById(R.id.rtm_iv_ul_off), view.findViewById(R.id.rtm_iv_ul_300),
+                view.findViewById(R.id.rtm_iv_ul_500), view.findViewById(R.id.rtm_iv_ul_1000),
+                view.findViewById(R.id.rtm_iv_ul_1500), view.findViewById(R.id.rtm_iv_ul_2000),
+                view.findViewById(R.id.rtm_iv_ul_3000), view.findViewById(R.id.rtm_iv_ul_4000),
+        };
+        final View[] tabRow = {
+                view.findViewById(R.id.rtm_iv_off), view.findViewById(R.id.rtm_iv_300),
+                view.findViewById(R.id.rtm_iv_500), view.findViewById(R.id.rtm_iv_1000),
+                view.findViewById(R.id.rtm_iv_1500), view.findViewById(R.id.rtm_iv_2000),
+                view.findViewById(R.id.rtm_iv_3000), view.findViewById(R.id.rtm_iv_4000),
+        };
+
+        // Mutable current interval + armed state, read fresh by rearmTick on
+        // every tick - switching tabs takes effect immediately (see
+        // _selectIntervalTab()), no need to cancel/restart by hand.
+        final int[] intervalMs = { REALTIME_INTERVAL_TAB_MS[REALTIME_INTERVAL_DEFAULT_TAB] };
+        final boolean[] armed = { true };                                // false while OFF is selected
+
+        // elapsedRealtime() of the most recent frame, 0 = none received yet this
+        // popup session - boxed in a 1-element array so the tick Runnable below
+        // (a non-final local otherwise can't be) can read/update it.
+        final long[] lastFrameUptime = { 0 };                           // last-frame timestamp, for the "Nms ago" ticker
+        final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper()); // drives both periodic tasks below
+
+        LiveMonitorBridge.Listener listener = p -> runOnUiThread(() -> { // fires on whatever thread the frame arrived on - hop to the UI thread
+            lastFrameUptime[0] = android.os.SystemClock.elapsedRealtime(); // stamp this frame's arrival
+
+            _setPillState(pillTv, nameTv, p.tv_pin_state != 0);           // debounced TV state
+            _setPillState(pillCom, nameCom, p.motion_com != 0);           // raw COM motion pin
+            _setPillState(pillBed, nameBed, p.motion_bed != 0);           // raw BED motion pin
+
+            // rssi_dbm is generated-decoded as unsigned 0-255 (a known
+            // pre-existing quirk - the generator doesn't sign-extend i8
+            // fields on this side, see WidgetStatusFetcher._fromPayload()'s
+            // own comment on temp_c for the same issue) - re-sign it the
+            // same way a raw byte cast would.
+            int rssi = (byte) p.rssi_dbm;                                 // re-signed dBm value
+            chipPin.setText(String.valueOf(p.tv_pin_raw));
+            chipLux.setText(p.light_raw + "/" + p.light_bracket);
+            chipRssi.setText(String.valueOf(rssi));
+            chipRam.setText(String.valueOf(p.free_ram));                  // each chip keeps its last value until the next genuine frame
+
+            _setSegBar(luxSegs, p.light_bracket - 1);                     // bracket is 1..4 (Lisens.cpp) - shift to a 0..3 level reading
+            _setSegBar(rssiBars, _rssiBarCount(rssi));                    // lit count = signal strength, 0..5
+        });
+        LiveMonitorBridge.register(listener);                           // start receiving frames
+
+        Runnable rearmTick = new Runnable() {                           // periodic re-arm, keeps the board's ~5s lease from expiring
+            @Override public void run() {
+                if (!armed[0]) return;                                    // OFF selected - stop rescheduling until a preset is picked again
+                DATAs.sendLiveMonitor(true);                              // re-arm
+                handler.postDelayed(this, intervalMs[0]);                // re-read every tick - a live interval switch takes effect right here
+            }
+        };
+
+        for (int i = 0; i < tabRow.length; i++) {                        // wire up all 8 tabs to the same handler, by index
+            final int idx = i;
+            tabRow[i].setOnClickListener(v -> _selectIntervalTab(idx, tabLbl, tabUl, REALTIME_INTERVAL_TAB_MS, intervalMs, armed, handler, rearmTick));
+        }
+        _paintIntervalTabs(REALTIME_INTERVAL_DEFAULT_TAB, tabLbl, tabUl); // initial visual state - the arm/schedule below handles the actual streaming
+        Runnable agoTick = new Runnable() {                              // periodic "Nms ago" refresh, independent of frame arrival
+            @Override public void run() {
+                if (lastFrameUptime[0] != 0) {                            // at least one frame has arrived this session
+                    ago.setText((android.os.SystemClock.elapsedRealtime() - lastFrameUptime[0]) + "ms ago"); // shared - all fields arrive in one frame
+                }
+                handler.postDelayed(this, 300);                          // fine-grained enough to feel "live" without being wasteful
+            }
+        };
+
+        dialog.setOnDismissListener(d -> {                              // fires on close, however it happens (✕, outside-tap, back button)
+            handler.removeCallbacksAndMessages(null);                    // stop both periodic tasks
+            LiveMonitorBridge.unregister(listener);                     // stop receiving frames
+            DATAs.sendLiveMonitor(false);                                // disarm immediately rather than waiting out the lease
+        });
+        view.findViewById(R.id.rtm_close).setOnClickListener(v -> dialog.dismiss()); // explicit close glyph
+
+        dialog.setCanceledOnTouchOutside(true);                         // allow dismissing by tapping outside
+        dialog.show();                                                   // display the dialog
+
+        int w = (int) (getResources().getDisplayMetrics().widthPixels * 0.86); // same width convention as _Debug()
+        dialog.getWindow().setLayout(w, android.view.WindowManager.LayoutParams.WRAP_CONTENT); // size the dialog window
+        dialog.getWindow().setBackgroundDrawableResource(
+                android.R.color.transparent);                           // transparent window chrome (the view supplies its own bg)
+
+        DATAs.sendLiveMonitor(true);                                     // initial arm
+        handler.postDelayed(rearmTick, intervalMs[0]);                  // start the re-arm cycle
+        handler.postDelayed(agoTick, 300);                               // start the "Nms ago" ticker
+    }
+
+    /** Repaints the DBG > REALTIME interval tab row: bright label + accent underline for {@code idx}, muted label + invisible underline for the rest. Pure visual - see _selectIntervalTab() for the arm/reschedule side. */
+    private void _paintIntervalTabs(int idx, TextView[] tabLbl, View[] tabUl) {
+        int bright = ThemeManager.getColor(this, R.color.contrast_text_light);
+        int muted  = ThemeManager.getColor(this, R.color.text_muted_grey);
+        int accent = ThemeManager.getColor(this, R.color.colorAccent);
+        for (int i = 0; i < tabLbl.length; i++) {
+            boolean active = (i == idx);
+            tabLbl[i].setTextColor(active ? bright : muted);
+            tabUl[i].setBackgroundColor(active ? accent : android.graphics.Color.TRANSPARENT);
+        }
+    }
+
+    /**
+     * Handles a tap on one of the DBG > REALTIME interval tabs: repaints
+     * the row (see _paintIntervalTabs()) and either disarms the stream
+     * (idx's ms is 0, i.e. OFF - the popup stays open, pills/chips just
+     * keep showing their last values) or adopts the new interval and
+     * re-arms/reschedules immediately, the same "takes effect right now"
+     * behaviour as switching between two non-OFF presets.
+     *
+     * @returns void — updates tab colors and the live-monitor stream as a side effect.
+     */
+    private void _selectIntervalTab(int idx, TextView[] tabLbl, View[] tabUl, int[] tabValuesMs,
+            int[] intervalMs, boolean[] armed, android.os.Handler handler, Runnable rearmTick) {
+        _paintIntervalTabs(idx, tabLbl, tabUl);
+        handler.removeCallbacks(rearmTick);                              // avoid double-scheduling if a cycle was already pending
+        int ms = tabValuesMs[idx];
+        if (ms == 0) {                                                   // OFF
+            armed[0] = false;
+            DATAs.sendLiveMonitor(false);                                 // disarm immediately rather than waiting out the lease
+        } else {
+            intervalMs[0] = ms;
+            armed[0] = true;
+            DATAs.sendLiveMonitor(true);                                  // immediate re-arm, same as the initial open
+            handler.postDelayed(rearmTick, ms);
+        }
+    }
+
+    /**
+     * Sends one DIAG_HEALTH request and logs it - shared by the pinned
+     * HEALTH row and every real grid cell so the toast/console/DIFFUSER-
+     * history side effects live in exactly one place.
+     *
+     * @param category Index into SET.SET_Debug (0 = HEALTH).
+     * @returns void — sends the request and logs it as a side effect.
+     */
+    private void _fireDebug(int category) {                            // sends + logs one DIAG_HEALTH request
+        DATAs.sendDebug(category);                                      // send the real diagnostic-dump request
+        _Toast(" DEBUG  {" + SET.SET_Debug[category] + "}");           // confirm to the user
+        _Console(false, "►►",
+                "DEBUG -> {{#C}" + SET.SET_Debug[category] + "{##}}"); // log the request
+        _Console(false, "", "");                                        // blank spacer line
+
+        // DIFFUSER debug also pulls the full refill-cycle history (Dh) -
+        // SmartTV never caches that on its own (see DIF::RelayHistoryToApp()),
+        // so the regular debug dump alone only has the accum/avg/count
+        // summary; this is the only way to see the actual per-cycle
+        // breakdown from the app. Reply lands in applyDiffuserHistory().
+        if ("DIFFUSER".equals(SET.SET_Debug[category])) {              // this cell is specifically the DIFFUSER category
+            DATAs.sendDiffuserHistory();                                 // also pull the full refill-cycle history
+        }
+    }
+
+    /**
+     * Repaints every debug-dialog tab pill for the current debugActiveTab -
+     * the selected pill gets its tab's accent fill + near-white text,
+     * every other pill goes flat/muted. Same "intensity ramp" idea as
+     * _renderSegmentState(), one state instead of three.
+     *
+     * @param tabViews The tab pills, index-parallel to DEBUG_TAB_NAME.
+     * @returns void — repaints the tab strip as a side effect.
+     */
+    private void _renderDebugTabs(TextView[] tabViews) {                // repaints the tab strip for the active selection
+        int radius = (int) (14 * getResources().getDisplayMetrics().density); // pill corner radius (fully rounded)
+        int mutedText = ThemeManager.getColor(this, R.color.skbar_upper_text); // muted text for inactive pills
+        for (int t = 0; t < tabViews.length; t++) {                      // walk every pill
+            int color = ThemeManager.getColor(this, DEBUG_TAB_COLOR[t]); // this tab's accent color
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(); // this pill's background
+            bg.setCornerRadius(radius);                                  // fully rounded pill
+            if (t == debugActiveTab) {                                   // the selected pill
+                bg.setColor(android.graphics.Color.argb(40,
+                        android.graphics.Color.red(color), android.graphics.Color.green(color), android.graphics.Color.blue(color))); // low-alpha accent fill
+                bg.setStroke((int) (1 * getResources().getDisplayMetrics().density), color); // accent outline
+                tabViews[t].setTextColor(ThemeManager.getColor(this, R.color.contrast_text_light)); // near-white text
+            } else {                                                     // an inactive pill
+                bg.setColor(android.graphics.Color.TRANSPARENT);         // no fill
+                tabViews[t].setTextColor(mutedText);                     // muted text
+            }
+            tabViews[t].setBackground(bg);                              // apply this pill's background
+        }
+    }
+
+    /**
+     * Adapter for the 2-column debug grid, filtered to whichever tab is
+     * active (debugActiveTab) - real SET_Debug categories 1-15 grouped by
+     * SET.SET_DebugFlagGroup[category-1], or (for DEBUG_TAB_TOOLS) the 5
+     * virtual toggle/action cells appended after SET_Debug[]: TELNET
+     * ON/OFF and MQTT LOG ON/OFF (both app-side only, never sent to the
+     * Arduino as a wire command - see _TelnetSetEnabled() /
+     * _MqttLogSetEnabled()), TV TELNET ON/OFF, which DOES send a wire
+     * command (SET_TELNET_ENABLE) to remotely toggle the SmartTV's own
+     * telnet server - see _SmartTvTelnetSetEnabled() - MQTT CRED, which
+     * reopens the cloud credentials dialog on demand, and LOG FLAGS, which
+     * opens the runtime debug-flags popup. HEALTH (category 0) is never a
+     * cell here - it's the pinned row above the tabs.
+     */
+    private class DebugGridAdapter extends BaseAdapter {               // backs the tab-filtered 2-column debug grid
+        private final List<Integer> cells = new ArrayList<>();          // visible cells for the active tab - real SET_Debug index, or SET_Debug.length+[0-4] for a virtual cell
+
         /**
-         * Total cell count: every real SET_Debug entry plus the 5 virtual toggle/action cells.
-         * @returns Total number of grid cells.
+         * Recomputes which cells belong to debugActiveTab and refreshes
+         * the grid. Called on every tab switch and on first bind.
+         * @returns void — rebuilds `cells` and calls notifyDataSetChanged() as a side effect.
          */
-        @Override public int getCount()             { return SET.SET_Debug.length + 5; } // real cells + 5 virtual cells
+        void rebuild() {                                                 // recomputes the visible cell list for the active tab
+            cells.clear();                                               // drop the previous tab's cells
+            if (debugActiveTab == DEBUG_TAB_TOOLS) {                    // TOOLS tab - the 5 virtual cells
+                for (int i = 0; i < 5; i++) cells.add(SET.SET_Debug.length + i); // append each virtual cell's index
+            } else {                                                     // a real category tab
+                for (int cat = 1; cat < SET.SET_Debug.length; cat++) {  // walk every real category (HEALTH excluded, it's pinned)
+                    if (SET.SET_DebugFlagGroup[cat - 1] == debugActiveTab) cells.add(cat); // only this tab's categories
+                }
+            }
+            notifyDataSetChanged();                                     // refresh the grid for the new cell list
+        }
+
         /**
-         * Returns the label for a given cell, real or virtual.
-         * @param i Cell position.
+         * Returns the underlying cell index (real SET_Debug index, or a
+         * virtual tool index >= SET_Debug.length) for a visible grid
+         * position - what the item click listener needs to know which
+         * cell was actually tapped.
+         * @param position Visible grid position.
+         * @returns The underlying cell index at that position.
+         */
+        int cellAt(int position) { return cells.get(position); }        // visible position -> underlying cell index
+
+        /** @returns Number of cells visible in the active tab. */
+        @Override public int getCount()             { return cells.size(); } // cell count for the active tab only
+        /**
+         * Returns the label for a given visible cell, real or virtual.
+         * @param i Visible grid position.
          * @returns The cell's label string.
          */
-        @Override public Object getItem(int i)      {                  // returns the label for a given cell
-            if (i == SET.SET_Debug.length)     return "TELNET";        // virtual TELNET cell label
-            if (i == SET.SET_Debug.length + 1) return "MQTT LOG";      // virtual MQTT LOG cell label
-            if (i == SET.SET_Debug.length + 2) return "TV TELNET";     // virtual TV TELNET cell label
-            if (i == SET.SET_Debug.length + 3) return "MQTT CRED";     // virtual MQTT CRED cell label
-            if (i == SET.SET_Debug.length + 4) return "LOG FLAGS";     // virtual LOG FLAGS cell label
-            return SET.SET_Debug[i];                                   // real debug-category label
+        @Override public Object getItem(int i)      {                  // returns the label for a given visible cell
+            int cellIndex = cells.get(i);                                // underlying cell index
+            if (cellIndex == SET.SET_Debug.length)     return "TELNET";        // virtual TELNET cell label
+            if (cellIndex == SET.SET_Debug.length + 1) return "MQTT LOG";      // virtual MQTT LOG cell label
+            if (cellIndex == SET.SET_Debug.length + 2) return "TV TELNET";     // virtual TV TELNET cell label
+            if (cellIndex == SET.SET_Debug.length + 3) return "MQTT CRED";     // virtual MQTT CRED cell label
+            if (cellIndex == SET.SET_Debug.length + 4) return "LOG FLAGS";     // virtual LOG FLAGS cell label
+            return SET.SET_Debug[cellIndex];                            // real debug-category label
         }
         /**
-         * Returns the stable row id for a cell (just its position).
-         * @param i Cell position.
-         * @returns The cell's id, equal to its position.
+         * Returns the stable row id for a cell (its underlying cell index).
+         * @param i Visible grid position.
+         * @returns The cell's underlying cell index, used as its stable id.
          */
-        @Override public long getItemId(int i)      { return i; }      // stable id, same as position
+        @Override public long getItemId(int i)      { return cells.get(i); } // stable id = underlying cell index
 
         /**
          * Builds/recycles and binds one grid cell view.
          *
-         * @param position    Cell position (real or virtual).
+         * @param position    Visible grid position (0..getCount()-1).
          * @param convertView Recycled view to reuse, or null for a fresh inflate.
          * @param parent      Parent ViewGroup, per adapter contract.
          * @returns The bound cell view.
@@ -2340,6 +2759,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                 convertView = getLayoutInflater()
                         .inflate(R.layout.lay_debug_item, parent, false); // inflate a fresh cell layout
             }
+            int cellIndex = cells.get(position);                        // underlying cell index for this visible position
 
             // Cells are created/recycled here only - never reached by anyone's
             // applyThemeColors(), so paint them on every bind instead.
@@ -2354,28 +2774,28 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             name.setTextColor(ThemeManager.getColor(MainActivity.this, R.color.text_default)); // theme the name label
             sub.setTextColor(ThemeManager.getColor(MainActivity.this, R.color.text_muted_grey)); // theme the subtitle label
 
-            if (position == SET.SET_Debug.length) {          // virtual TELNET cell
+            if (cellIndex == SET.SET_Debug.length) {          // virtual TELNET cell
                 icon.setText("🖥️");           // 🖥️
                 name.setText("TELNET");                                  // cell name
                 sub.setText(telnetEnabled ? "console ON" : "console OFF"); // live state subtitle
                 sub.setTextColor(telnetEnabled
                         ? ThemeManager.getColor(MainActivity.this, R.color.telnet_status_connected)
                         : ThemeManager.getColor(MainActivity.this, R.color.telnet_status_error)); // tint by live state
-            } else if (position == SET.SET_Debug.length + 1) { // virtual MQTT LOG cell
+            } else if (cellIndex == SET.SET_Debug.length + 1) { // virtual MQTT LOG cell
                 icon.setText("📡");                  // 📡
                 name.setText("MQTT LOG");                                // cell name
                 sub.setText(mqttLogEnabled ? "trace ON" : "trace OFF"); // live state subtitle
                 sub.setTextColor(mqttLogEnabled
                         ? ThemeManager.getColor(MainActivity.this, R.color.telnet_status_connected)
                         : ThemeManager.getColor(MainActivity.this, R.color.telnet_status_error)); // tint by live state
-            } else if (position == SET.SET_Debug.length + 2) { // virtual TV TELNET cell
+            } else if (cellIndex == SET.SET_Debug.length + 2) { // virtual TV TELNET cell
                 icon.setText("📺");                  // 📺
                 name.setText("TV TELNET");                               // cell name
                 sub.setText(smarttvTelnetOn ? "server ON" : "server OFF"); // live state subtitle
                 sub.setTextColor(smarttvTelnetOn
                         ? ThemeManager.getColor(MainActivity.this, R.color.telnet_status_connected)
                         : ThemeManager.getColor(MainActivity.this, R.color.telnet_status_error)); // tint by live state
-            } else if (position == SET.SET_Debug.length + 3) { // virtual MQTT CRED cell
+            } else if (cellIndex == SET.SET_Debug.length + 3) { // virtual MQTT CRED cell
                 icon.setText("🔑");                  // 🔑
                 name.setText("MQTT CRED");                               // cell name
                 boolean has = MQTT != null && MQTT.hasCredentials();    // whether a pair is currently cached
@@ -2383,7 +2803,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                 sub.setTextColor(has
                         ? ThemeManager.getColor(MainActivity.this, R.color.telnet_status_connected)
                         : ThemeManager.getColor(MainActivity.this, R.color.telnet_status_error)); // tint by live state
-            } else if (position == SET.SET_Debug.length + 4) { // virtual LOG FLAGS cell
+            } else if (cellIndex == SET.SET_Debug.length + 4) { // virtual LOG FLAGS cell
                 icon.setText("🪵");                  // 🪵
                 name.setText("LOG FLAGS");                               // cell name
                 int liveCount = Integer.bitCount(debugNormalMask) + Integer.bitCount(debugVerboseMask); // total live tiers across all modules
@@ -2392,12 +2812,12 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                         ? ThemeManager.getColor(MainActivity.this, R.color.telnet_status_connected)
                         : ThemeManager.getColor(MainActivity.this, R.color.text_muted_grey)); // tint by live state
             } else {                                                     // a real SET_Debug cell
-                // SET_Debug drives getCount(), so the icon/subtitle tables can
-                // fall short if only one of the three is extended. Degrade to a
-                // blank cell instead of taking the whole dialog down.
-                name.setText(SET.SET_Debug[position]);                   // real debug-category label
-                icon.setText(position < SET.SET_DebugIcon.length ? SET.SET_DebugIcon[position] : ""); // icon, or blank if the table is short
-                sub.setText(position < SET.SET_DebugSub.length  ? SET.SET_DebugSub[position]  : "");  // subtitle, or blank if the table is short
+                // SET_Debug drives this adapter's cell universe, so the icon/subtitle
+                // tables can fall short if only one of the three is extended. Degrade
+                // to a blank cell instead of taking the whole dialog down.
+                name.setText(SET.SET_Debug[cellIndex]);                  // real debug-category label
+                icon.setText(cellIndex < SET.SET_DebugIcon.length ? SET.SET_DebugIcon[cellIndex] : ""); // icon, or blank if the table is short
+                sub.setText(cellIndex < SET.SET_DebugSub.length  ? SET.SET_DebugSub[cellIndex]  : "");  // subtitle, or blank if the table is short
             }
             return convertView;                                        // return the bound cell view
         }
@@ -2414,6 +2834,24 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     };                                                                  // group id -> accent color resource lookup table
     /** Group id -> section header label, same order as DEBUG_FLAG_GROUP_COLOR. */
     private static final String[] DEBUG_FLAG_GROUP_NAME = { "NETWORK", "VISUAL", "SENSOR", "SYSTEM" }; // group id -> header label lookup table
+
+    /**
+     * Debug dialog's tab strip - the same 4 groups as LOG FLAGS
+     * (DEBUG_FLAG_GROUP_NAME/COLOR, so one grouping never drifts from the
+     * other) plus a 5th TOOLS tab for the toggle/action cells that aren't
+     * SET_Debug categories at all (TELNET/MQTT LOG/TV TELNET toggles,
+     * MQTT CREDS dialog, LOG FLAGS popup). DEBUG_TAB_TOOLS is this last
+     * tab's index - deliberately one past the last real group id.
+     */
+    private static final int DEBUG_TAB_TOOLS = DEBUG_FLAG_GROUP_NAME.length; // tools tab's index (4)
+    private static final String[] DEBUG_TAB_NAME;                       // tab index -> label, real groups + TOOLS
+    private static final int[] DEBUG_TAB_COLOR;                         // tab index -> accent color resource, real groups + TOOLS
+    static {
+        DEBUG_TAB_NAME  = java.util.Arrays.copyOf(DEBUG_FLAG_GROUP_NAME, DEBUG_TAB_TOOLS + 1);
+        DEBUG_TAB_COLOR = java.util.Arrays.copyOf(DEBUG_FLAG_GROUP_COLOR, DEBUG_TAB_TOOLS + 1);
+        DEBUG_TAB_NAME[DEBUG_TAB_TOOLS]  = "TOOLS";                     // 5th tab's label
+        DEBUG_TAB_COLOR[DEBUG_TAB_TOOLS] = R.color.skbar_settings_title; // 5th tab's accent (no dedicated dbgflag_group_* color)
+    }
 
     /** Segment labels/state indices for the LOG FLAGS popup's per-module control - OFF=0 (normal=false,verbose=false), NORMAL=1 (normal=true,verbose=false), VERBOSE=2 (normal=true,verbose=true). Only 3 states are reachable by construction, unlike the old two-independent-checkboxes design which could show "verbose on, normal off". */
     private static final String[] DEBUG_FLAG_SEGMENT_LABEL = { "off", "norm", "verb" }; // segment index -> display label
@@ -3055,14 +3493,14 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
      * the link is down. Marshalled onto the UI thread — 'w' can arrive off it.
      *
      * @param mag        |RSSI| in dBm (0 = link down).
-     * @param wifiState  NET_WiFiStatus reported by the board (non-zero = OK).
+     * @param wifiState  NET_WiFiStatus reported by the board (0 = OK, 1 = lost, 2 = retrying).
      * @returns void — updates the Arduino/WiFi status icons as a side effect.
      */
     public void updateWifiSignal(final int mag, final int wifiState) { // updates the Arduino/WiFi status icons from a link packet
         runOnUiThread(() -> {                                           // marshal onto the UI thread - 'w' can arrive off it
             if (IMG_WifiIcon == null || IMG_ArdIcon == null) return;    // icons not bound yet
 
-            final boolean up = (mag != 0) && (wifiState != 0);         // link is considered up only if both signals are non-zero
+            final boolean up = (mag != 0) && (wifiState == 0);         // up = there is a signal and the board reports state 0 (OK)
 
             int bars;                                  // match APP_RssiBars() on the board
             if (mag == 0)       bars = 0;                                // link down
@@ -3081,6 +3519,99 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             IMG_ArdIcon.setColorFilter(ContextCompat.getColor(this,
                     up ? R.color.status_on_green : R.color.text_muted_grey)); // green if reachable, grey otherwise
         });
+    }
+
+    /**
+     * Stores a new supply reading and shows it in the TERM tab's pill.
+     *
+     * @param mv     Supply voltage, mV.
+     * @param ma     Supply current, mA.
+     * @param status -1 = nothing from the board (dashes), 0 = board has no sensor data (zeros),
+     *               1 = ok, 2 = over the sensor's range.
+     * @returns void — updates the pill as a side effect.
+     */
+    public void updatePowerInfo(final int mv, final int ma, final int status) { // stores and shows a new supply reading
+        runOnUiThread(() -> {                                           // frames can arrive off the UI thread
+            powerMv = mv; powerMa = ma; powerStatus = status;           // remember it for theme changes
+            refreshPowerInfo();                                          // show it
+        });
+    }
+
+    /**
+     * Repaints the supply pill from the last reading. Call on the UI thread.
+     *
+     * @returns void — updates the pill's text and color as a side effect.
+     */
+    public void refreshPowerInfo() {                                   // repaints the supply pill from the last reading
+        if (TEXT_PowerInfo == null) return;                             // not bound yet
+        if (powerStatus < 0) {                                           // link lost, or nothing received from the board yet
+            TEXT_PowerInfo.setText("--.-- V  -.-- A");                  // dashes, same width as a real reading
+            TEXT_PowerInfo.setTextColor(ContextCompat.getColor(this, R.color.text_muted_grey)); // grey like the idle icons
+            return;                                                      // nothing else to show
+        }
+        boolean over = (powerStatus == 2);                              // real current is higher than shown
+        TEXT_PowerInfo.setText(String.format(java.util.Locale.US, "%05.2f V %s%.2f A",
+                powerMv / 1000f, over ? ">" : " ", powerMa / 1000f));    // volts and amps, 2 decimals
+        TEXT_PowerInfo.setTextColor(over ? ContextCompat.getColor(this, R.color.status_off_red)
+                : (powerStatus == 0) ? ContextCompat.getColor(this, R.color.text_muted_grey)
+                : ThemeManager.getColor(this, R.color.text_default));    // red over range, grey zeros without a sensor, otherwise the theme's text color
+    }
+
+    /**
+     * Forgets the last supply reading and shows dashes. Called when the link
+     * to the board is lost, an old value must not look like a current one.
+     *
+     * @returns void — clears the pill as a side effect.
+     */
+    public void clearPowerInfo() {                                     // drops the supply reading when the link is lost
+        updatePowerInfo(0, 0, -1);                                      // status -1 = dashes
+    }
+
+    /**
+     * Asks the system to exempt this app from battery optimization, at most
+     * once ever (guarded by its own "FuZz_Battery" prefs flag) - only after
+     * a real widget-fetch failure has actually been shown, never on a bare
+     * app launch, so the prompt has a concrete reason behind it instead of
+     * appearing as unexplained nagging.
+     *
+     * NOT the root cause of the "connect() succeeds, subscribe() throws
+     * reasonCode=32109" widget failure, ruled out live: battery
+     * optimization was already off for this app and the failure still
+     * reproduced identically, while MainActivity/MqttTransport's own
+     * foreground MQTT connect (same broker/credentials/device) keeps
+     * working fine. See WidgetStatusFetcher._mqttAttempt()'s doc for what
+     * the real fix turned out to be (a QoS/keep-alive mismatch against that
+     * working connect path). Left in place regardless - it's still correct
+     * general-purpose reliability hygiene for background work on OEMs like
+     * Samsung, just not what this specific bug needed. This can only ever
+     * be a user-approved system dialog
+     * (Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS) - there is no
+     * way to silently grant it from code, by Android design.
+     *
+     * @param failureDetail The widget failure's detail string, logged alongside the prompt for context.
+     * @returns void — launches the system exemption-request dialog as a side effect, at most once ever.
+     */
+    private void _maybeRequestBatteryExemption(String failureDetail) { // asks (once) for battery-optimization exemption after a real failure
+        android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE); // system power manager
+        boolean alreadyExempt = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName()); // whether the standard Android check already says yes
+        DiagLog.log(this, "BATTERY", "check: pm=" + (pm != null) + " alreadyExempt=" + alreadyExempt + " failureDetail=" + failureDetail); // durable trail of every check, not just the ones that end in a dialog
+        if (pm == null || alreadyExempt) return;                        // can't check, or already exempted - nothing to do
+        SharedPreferences prefs = getSharedPreferences("FuZz_Battery", MODE_PRIVATE); // small dedicated pref for the one-time guard
+        if (prefs.getBoolean("asked", false)) {                          // already asked once this install
+            DiagLog.log(this, "BATTERY", "already asked once this install - not asking again"); // durable trail: explains a "no popup" report without needing this exact moment's Logcat
+            return;                                                       // never nag again
+        }
+        prefs.edit().putBoolean("asked", true).apply();                 // commit the guard before launching, so a crash mid-dialog can't loop this
+        Log.i("BATTERY", "requesting battery-optimization exemption after widget failure: " + failureDetail); // log why this is firing
+        try {
+            Intent intent = new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS); // system exemption-request dialog
+            intent.setData(android.net.Uri.parse("package:" + getPackageName())); // target this app specifically
+            startActivity(intent);                                       // show the system dialog - user must approve it
+            DiagLog.log(this, "BATTERY", "startActivity(exemption intent) returned without throwing"); // durable trail: request was launched
+        } catch (Exception e) {                                          // some OEMs/ROMs omit this dialog entirely
+            Log.w("BATTERY", "could not launch battery-exemption request: " + e.getMessage()); // log and move on, non-fatal
+            DiagLog.log(this, "BATTERY", "startActivity threw: " + e.getClass().getSimpleName() + ": " + e.getMessage()); // durable trail: exactly why no dialog appeared
+        }
     }
 
     /**

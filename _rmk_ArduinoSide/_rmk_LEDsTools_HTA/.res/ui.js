@@ -17,8 +17,8 @@
  *              compile/flash job polling (both file-based, since a
  *              timer-driven XHR never completes in this mshta/JScript
  *              hosting - see the relevant functions' own comments), the
- *              activity panel/badge, and the raw-send box. boot() is the
- *              single entry point, run on DOMContentLoaded.
+ *              activity panel/badge. boot() is the single entry point,
+ *              run on DOMContentLoaded.
  * Author: FuzzBC
  * Date: 2026-08-27
  */
@@ -138,8 +138,13 @@
   // fields render as "—" until something tells us otherwise.
   var lastKnown = {                                                      // per-device cache of the most recently observed telemetry fields
     diffuser: { mode: null, strip: null, parfumMin: null, usageMin: null, avgMin: null, refillCount: null, totalRefills: null },
-    smarttv: { tvOn: null, motion: null, ledsOn: null, udpraw: null, ambient: null, dif: null, debugNormalMask: null, debugVerboseMask: null }
+    smarttv: { tvOn: null, motion: null, ledsOn: null, udpraw: null, ambient: null, dif: null, debugNormalMask: null, debugVerboseMask: null, supply: null }
   };
+  // Supply reading {mv, ma, status} in lastKnown.smarttv.supply. Same rule as
+  // the app's TERM pill: zeros when the board answers but has no sensor,
+  // dashes (never the last value) when the board does not answer.
+  var SUPPLY_FRESH_MS = 31000;                                          // board silent this long = no answer (its own link timeout is 30 s)
+  var supplySeen = 0;                                                    // when the board last spoke, epoch ms
 
   // Compile/flash targets shown in the hero's right column - not part of
   // Engine.devices (that's the live UDP/Telnet device model) since these
@@ -169,7 +174,6 @@
     $('activity-fab').addEventListener('click', openActivity);         // floating activity-log button
     $('activity-close').addEventListener('click', closeActivity);      // activity panel close button
     $('activity-savelog').addEventListener('click', function () { Engine.saveLog(); }); // SaveLog button
-    $('raw-send-btn').addEventListener('click', sendRaw);              // raw-send box's Send button
     $('console-clear-btn').addEventListener('click', renderDashboardConsole); // Clear button just re-renders the empty console state
     $('monitor-telnet-btn').addEventListener('click', function () { toggleMonitor('telnet'); }); // Telnet monitor toggle
     $('monitor-serial-btn').addEventListener('click', function () { toggleMonitor('serial'); }); // Serial monitor toggle
@@ -238,18 +242,22 @@
     }
   }
 
-  // Shared by Engine.subscribeLog (device UDP/TCP traffic) and
-  // appendCompilerLine (compiler/flash output, see its own comment) - both
-  // land in the same Activity panel/badge/SaveLog history, so a build's
-  // events are part of the session record exactly like a device command's
-  // are, not a separate silo.
+  // Shared by Engine.subscribeLog (device UDP/TCP traffic), appendCompilerLine
+  // (compiler/flash output, see its own comment) and appendMonitorLine (the
+  // live Telnet/Serial console monitor) - all three land here, exactly once
+  // each, so a build's events and a console line are part of the session
+  // record exactly like a device command's are, not a separate silo. This is
+  // therefore also the one correct place to hook durable auto-logging -
+  // every in/out command, every reply, every console line, everything -
+  // hooking it in more than one of these three sources would double-log.
   /**
-   * Records a line into activity history/badge.
+   * Records a line into activity history/badge, and durably auto-logs it.
    * @param {Object} line - the log line ({ts, tag, cls, text}).
    * @returns {void}
    */
   function recordActivityLine(line) {
     activityLines.push(line);                                          // always keep it in the full history, for SaveLog
+    Net.appendAutoLog('[' + line.ts + '] [' + line.tag + '] ' + line.text); // ALSO persist immediately - survives even if nobody clicks Save Log
     if (hasClass($('activity-panel'), 'open')) appendActivityLine(line); // panel is open - show it immediately
     else { state.unread++; updateBadge(); }                            // panel is closed - just bump the unread badge
   }
@@ -294,6 +302,7 @@
    * @returns {void}
    */
   function switchDevice(key) {
+    if (key !== 'smarttv') PowerTest.close();                           // the Supply graph belongs to the SmartTV
     state.activeDevice = key;                                          // record the new active device
     if (key === 'diffuser') { addClass($('dev-diffuser'), 'on'); removeClass($('dev-smarttv'), 'on'); } // highlight the Diffuser tab
     else { addClass($('dev-smarttv'), 'on'); removeClass($('dev-diffuser'), 'on'); } // highlight the SmartTV tab
@@ -301,7 +310,6 @@
     renderHero();                                                       // rebuild the status/compiler hero card
     renderQuickTestRow();                                               // rebuild the quick-test-mode button row
     renderTileGrid();                                                   // rebuild the category tile grid
-    renderRawTransport();                                               // rebuild the raw-send transport/opcode dropdowns
     closeSheet();                                                       // close any open command sheet from the previous device
     closeQuickCommands();                                               // close the quick-commands panel too
     resizeDashboardConsole();                                           // the hero/tile-grid height may have changed
@@ -371,6 +379,10 @@
         var df = Proto.unpackTelemDebugFlags(p.payload);                // decode the mask fields
         k.debugNormalMask = df.normal_mask; k.debugVerboseMask = df.verbose_mask; // adopt them
         if (debugFlagsRefresh) debugFlagsRefresh();                    // repaint the Log flags sheet, if it's currently open
+      } else if (deviceKey === 'smarttv' && name === 'TELEM_POWER') {   // supply voltage/current telemetry
+        var pw = Proto.unpackTelemPower(p.payload);                     // decode the reading
+        k.supply = { mv: pw.millivolts, ma: pw.milliamps, status: pw.status }; // adopt it
+        supplySeen = new Date().getTime();                              // the board has just answered
       }
     }
   }
@@ -393,6 +405,52 @@
    * @returns {*} '—' if v is null/undefined, otherwise v unchanged.
    */
   function dash(v) { return v == null ? '—' : v; }                    // simple null-coalescing display helper
+
+  /**
+   * Formats one supply value the way the app's pill does.
+   * @param {number} milli - the value in mV or mA.
+   * @param {number} pad - digits before the decimal point.
+   * @returns {string} e.g. 12080, 2 -> '12.08'.
+   */
+  function fmtMilli(milli, pad) {
+    var s = (milli / 1000).toFixed(2);                                  // two decimals
+    while (s.length < pad + 3) s = '0' + s;                             // left-pad with zeros
+    return s;
+  }
+  /**
+   * Builds the Supply tile's text.
+   * @returns {string} volts and amps, or dashes while the board does not answer.
+   */
+  function supplyText() {
+    var s = lastKnown.smarttv.supply;                                   // the latest reading, if any
+    if (!s) return '--.-- V · -.-- A';                                  // no answer from the board
+    return fmtMilli(s.mv, 2) + ' V · ' + (s.status === 2 ? '>' : '') + fmtMilli(s.ma, 1) + ' A'; // '>' = above what the sensor can measure
+  }
+  /**
+   * Repaints just the Supply tile, if it is on screen.
+   * @returns {void}
+   */
+  function paintSupply() {
+    var box = $('hero-supply');                                         // only exists on the SmartTV tab
+    if (!box) return;
+    var s = lastKnown.smarttv.supply, txt = supplyText();               // what it should show now
+    if (box.textContent !== txt) box.textContent = txt;                 // touch the DOM only on a real change
+    box.style.color = s && s.status === 2 ? '#ff6b6b' : '';             // red above the sensor's range
+    box.style.opacity = s && s.status !== 0 ? '1' : '.6';               // dimmed without a real reading
+  }
+  /**
+   * Picks up the relay's latest supply reading; drops it once the board goes silent.
+   * @returns {void}
+   */
+  function pollSupply() {
+    var f = Net.powerStatusFromFile();                                  // what the relay last heard
+    if (f && f.seen > supplySeen) {                                     // newer than what we have
+      supplySeen = f.seen;
+      if (f.mv != null) lastKnown.smarttv.supply = { mv: f.mv, ma: f.ma, status: f.status }; // adopt the reading
+    }
+    if (new Date().getTime() - supplySeen > SUPPLY_FRESH_MS) lastKnown.smarttv.supply = null; // silent for too long
+    paintSupply();
+  }
 
   /**
    * Renders the hero status/action panel.
@@ -434,6 +492,8 @@
        ['LEDs', t.ledsOn == null ? '—' : (t.ledsOn ? 'on' : 'off')]].forEach(function (s) {
         var st = el('div', 'hero-stat'); st.appendChild(el('div', 'lab', s[0])); st.appendChild(el('div', 'val', String(s[1]))); stats.appendChild(st); // build and append this stat tile
       });
+      var sup = el('div', 'hero-stat click'); sup.title = 'Open the supply graph'; sup.addEventListener('click', PowerTest.open); sup.appendChild(el('div', 'lab', 'Supply')); // supply voltage/current tile
+      var supVal = el('div', 'val', ''); supVal.id = 'hero-supply'; sup.appendChild(supVal); stats.appendChild(sup); // filled by paintSupply()
       addAction(actions, 'Connect (HELLO)', function () { fire(findSpec('Hello'), Proto.packHello(1), {}); }); // handshake action
       addAction(actions, 'Toggle LEDs', function () { fire(findSpec('LedSetEnable'), '', {}); }); // LED toggle action
     }
@@ -443,6 +503,7 @@
     columns.appendChild(leftCol);                                       // add the status column
     columns.appendChild(buildHeroCompilerColumn(state.activeDevice));  // add the compiler column
     host.appendChild(columns);
+    paintSupply();                                                      // fill the Supply tile now that it is on the page
   }
 
   // Right half of the hero - same COMPILER_INFO table for both devices, so
@@ -568,6 +629,8 @@
   function compilerPollTick() {
     if (compilerState.running) pollCompiler();                          // only poll the compiler status while a job is actually running
     pollMonitor();                                                       // always poll monitor status - a flash can drop/restore it silently
+    PowerTest.tick();                                                    // Supply graph, does nothing while it is closed
+    pollSupply();                                                        // keep the Supply tile live
   }
   /**
    * Starts a compile or flash job via relay.
@@ -1011,6 +1074,9 @@
     var dk = state.activeDevice;                                        // which device to send to
     Engine.send(dk, spec, payload, vals, function (result) {
       absorbEntries(dk, result.entries || []);                          // fold any status telemetry into lastKnown
+      if (dk === 'smarttv' && !(result.entries || []).length && /^(unknown|timeout|error)$/.test(result.ackKind)) { // not one reply came back
+        lastKnown.smarttv.supply = null; supplySeen = new Date().getTime(); // no answer from the board - dashes, until it speaks again
+      }
       renderHero();                                                      // reflect the (possibly) updated state
     });
   }
@@ -1294,6 +1360,8 @@
 
     if (spec.custom_panel === 'diffuser_history') { buildDiffuserHistory(host, spec, deviceKey); return; } // delegate to the refill-history manager
     if (spec.custom_panel === 'settings_write') { buildSettingsWrite(host, spec, deviceKey); return; } // delegate to the write-one-setting panel
+    if (spec.custom_panel === 'diag_categories') { buildDiagCategories(host, spec, deviceKey); return; } // delegate to the DiagHealth category picker
+    if (spec.custom_panel === 'live_monitor') { buildLiveMonitorPanel(host, spec, deviceKey); return; } // delegate to the live-monitor Start/Stop + re-arm loop panel
 
     var controls = {}, previewEl;                                       // built form controls, and the hex-preview element
     var resultBox = el('div', 'result-box'); resultBox.appendChild(el('div', 'result-empty', '—')); // where the reply gets rendered
@@ -1360,6 +1428,317 @@
     });
   }
 
+  /* ------------------------------------------------- diag category picker */
+  // Pinned HEALTH row + 4 group rows (NETWORK/VISUAL/SENSOR/SYSTEM); tapping
+  // a group swaps the SAME panel to that group's own category buttons, with
+  // a "‹ Categories" row back to the top. A real two-level "category, then
+  // popup subcategory" flow, same DIAG_CATEGORIES/DBG_FLAG_GROUP_META
+  // groups/colors as the Android app's tabbed debug dialog and this tool's
+  // own Log flags sheet (openDebugFlagsSheet() above) - reused, not
+  // reinvented, so the three pickers can't drift into different groupings.
+  // Lives inside DiagHealth's own cmd-item body (custom_panel:
+  // 'diag_categories'), one view-swap in place - not a second stacked
+  // #sheet - simplest thing that gives the same drill-down feel without
+  // juggling two overlapping fixed-position panels on Trident.
+  /**
+   * Builds the DiagHealth category picker.
+   * @param {HTMLElement} host - where to build the panel.
+   * @param {Object} spec - the DiagHealth command spec.
+   * @param {string} deviceKey - 'diffuser' or 'smarttv' (always 'smarttv' in practice - DiagHealth's 16-category picker is SmartTV-only).
+   * @returns {void}
+   */
+  function buildDiagCategories(host, spec, deviceKey) {
+    var chip = el('span', 'chip-status', '—');                        // ack/status chip, shared across every fired category
+    var resultBox = el('div', 'result-box'); resultBox.appendChild(el('div', 'result-empty', '—')); // where the reply gets rendered
+
+    var view = el('div', 'diag-cats');                                 // the swappable groups<->categories view
+    host.appendChild(view);
+    host.appendChild(chip);
+    host.appendChild(resultBox);
+
+    var byGroup = {};                                                    // group id -> its DIAG_CATEGORIES entries
+    DIAG_CATEGORIES.forEach(function (c) {
+      if (!c.group) return;                                              // HEALTH has no group - pinned separately, not listed here
+      if (!byGroup[c.group]) byGroup[c.group] = [];
+      byGroup[c.group].push(c);
+    });
+    var GROUP_ORDER = ['network', 'visual', 'sensor', 'system'];        // fixed display order, same as openDebugFlagsSheet()
+
+    /**
+     * Fires one category's DIAG_HEALTH request - same doSend() path every
+     * other direct-fire button in this tool uses.
+     * @param {number} idx - category index (0 = HEALTH).
+     * @returns {void}
+     */
+    function fireCategory(idx) {
+      if (spec.confirm && !window.confirm(spec.confirm)) return;      // DiagHealth sets no confirm today - kept for parity with the generic direct_buttons path
+      doSend(spec, deviceKey, Proto.packDiagHealth(idx), {}, chip, resultBox); // send this category's exact payload
+    }
+
+    /**
+     * Renders the top-level view: pinned HEALTH row + 4 group rows.
+     * @returns {void}
+     */
+    function renderGroups() {
+      clear(view);
+      var health = el('div', 'diag-cat-row');                          // pinned HEALTH - not part of any group
+      health.style.borderLeft = '3px solid ' + categoryColorHex('muted'); // muted, not borrowed from any one group's colour
+      health.appendChild(el('span', 'diag-cat-name', 'HEALTH'));
+      health.appendChild(el('span', 'diag-cat-sub', 'one line per module'));
+      health.addEventListener('click', function () { fireCategory(0); });
+      view.appendChild(health);
+
+      GROUP_ORDER.forEach(function (g) {
+        if (!byGroup[g]) return;                                        // no categories in this group - skip it
+        var meta = DBG_FLAG_GROUP_META[g];                              // this group's label/colour metadata
+        var hex = categoryColorHex(meta.color);
+        var row = el('div', 'diag-group-row');
+        row.style.borderLeft = '3px solid ' + hex;
+        row.style.color = hex;
+        row.appendChild(el('span', 'diag-group-name', meta.label));
+        row.appendChild(el('span', 'diag-group-count', byGroup[g].length + ''));
+        row.appendChild(el('span', 'diag-group-chevron', '›'));  // '›'
+        row.addEventListener('click', function () { renderCategories(g, meta, hex); });
+        view.appendChild(row);
+      });
+    }
+
+    /**
+     * Renders the drilled-in view: a Back row + one group's category buttons.
+     * @param {string} g - group id.
+     * @param {Object} meta - DBG_FLAG_GROUP_META[g].
+     * @param {string} hex - resolved accent colour for this group.
+     * @returns {void}
+     */
+    function renderCategories(g, meta, hex) {
+      clear(view);
+      var back = el('div', 'diag-back', '‹ Categories');          // '‹ Categories'
+      back.addEventListener('click', renderGroups);
+      view.appendChild(back);
+      var header = el('div', 'dbgflag-group-header', meta.label);      // reuse the Log flags sheet's exact header style
+      header.style.color = hex;
+      view.appendChild(header);
+      byGroup[g].forEach(function (c) {
+        var row = el('div', 'diag-cat-row');
+        row.style.borderLeft = '3px solid ' + hex;
+        row.appendChild(el('span', 'diag-cat-name', c.name));
+        row.addEventListener('click', function () { fireCategory(c.idx); });
+        view.appendChild(row);
+      });
+    }
+
+    renderGroups();                                                      // start on the group list
+  }
+
+  /* ------------------------------------------------------ live monitor */
+  // Green/gray dot colors - the exact same hex as .res-entry-on/-off
+  // (app.css) so this reads as the same "on/off" language the rest of
+  // the tool already uses, just condensed to a dot instead of a chip.
+  var LIVE_DOT_GREEN = '#4ecf8a';
+  var LIVE_DOT_GRAY  = '#8b8a91';
+
+  /**
+   * Builds the live-monitor panel: an interval field + a Start/Stop
+   * toggle + a status dot (green = last send got a real reply back,
+   * gray = it didn't) + the most recently received TELEM_LIVE_MONITOR
+   * frame, rendered as mini bar meters (TV pin/light/RSSI/free RAM) and
+   * lit/dim toggle dots (the two motion pins) - see meterRow()/
+   * motionToggle() below. Start sends SET_LIVE_MONITOR(on=1) once
+   * immediately, then keeps resending it every intervalMs via
+   * setInterval (the board's own lease is short-lived - see
+   * SET_LIVE_MONITOR's protocol note - so nothing keeps the stream
+   * alive without this). Stop clears the interval and sends on=0 once.
+   *
+   * The display only updates when a send's reply window actually
+   * contains a fresh TELEM_LIVE_MONITOR entry - deliberately NOT cleared
+   * on every tick (a tick that catches nothing, or only catches its own
+   * ACK, is common and shouldn't blank the last real reading). The
+   * activity log below still gets every frame via the normal generic
+   * decode path (protocol.js's decodePayload()), same as every other
+   * opcode - this display is just a "what's the latest" convenience on
+   * top of that.
+   *
+   * @param {HTMLElement} host - where to build the panel.
+   * @param {Object} spec - the SetLiveMonitor command spec.
+   * @param {string} deviceKey - 'diffuser' or 'smarttv' (always 'smarttv' in practice - SET_LIVE_MONITOR is link B only).
+   * @returns {void}
+   */
+  function buildLiveMonitorPanel(host, spec, deviceKey) {
+    var row = el('div', 'direct-row');                                  // preset segments + dot, same row style as a direct_buttons panel
+
+    var presets = spec.interval_presets_ms || [300, 500, 1000, 1500, 2000, 3000, 4000]; // preset choices, ms - starts OFF (nothing armed) until one is clicked
+
+    var segWrap = el('span', 'live-mon-presets');                       // OFF + one segment per preset, same look as .dbgflag-segs
+    var offSeg = el('span', 'live-mon-preset', 'OFF');
+    segWrap.appendChild(offSeg);
+    var msSegs = presets.map(function (ms) {                            // one clickable segment per preset, remembers its own ms via a data attribute
+      var seg = el('span', 'live-mon-preset', ms + 'ms');
+      seg.setAttribute('data-ms', String(ms));
+      segWrap.appendChild(seg);
+      return seg;
+    });
+    row.appendChild(segWrap);
+
+    var dot = el('span', '');                                           // status dot - green/gray only, no ack-outcome text
+    dot.style.display = 'inline-block'; dot.style.width = '9px'; dot.style.height = '9px';
+    dot.style.borderRadius = '50%'; dot.style.verticalAlign = 'middle';
+    dot.style.background = LIVE_DOT_GRAY;                                // idle until the first send resolves
+    row.appendChild(dot);
+
+    var resultBox = el('div', 'result-box'); resultBox.appendChild(el('div', 'result-empty', '—')); // most recent TELEM_LIVE_MONITOR frame, kept until a newer one arrives
+
+    host.appendChild(row);
+    host.appendChild(resultBox);
+
+    var timerId = null;                                                 // active setInterval id, or null while stopped
+    var currentMs = 0;                                                   // 0 = OFF (matches offSeg), otherwise the currently-armed interval
+
+    /**
+     * Repaints the segmented control so exactly one segment (OFF or one
+     * preset) shows as active, matching currentMs.
+     * @returns {void}
+     */
+    function renderActiveSeg() {
+      offSeg.className = 'live-mon-preset' + (currentMs === 0 ? ' active-off' : '');
+      msSegs.forEach(function (seg) {
+        var ms = parseInt(seg.getAttribute('data-ms'), 10);
+        seg.className = 'live-mon-preset' + (ms === currentMs ? ' active' : '');
+      });
+    }
+
+    /**
+     * Builds one bar-meter row: a short label, a proportional fill bar,
+     * and a value on the right.
+     * @param {string} label - short row label (e.g. "tv pin").
+     * @param {number} barValue - value used ONLY to compute the bar's fill percentage (e.g. RSSI shifted to a 0..100 range - see the rssi row below).
+     * @param {number} max - the barValue that fills the bar 100% (approximate - this is a diagnostic glance, not a calibrated gauge).
+     * @param {string} color - bar/value color, hex.
+     * @param {number} displayValue - the real value to print as text (may differ from barValue, e.g. RSSI's actual dBm).
+     * @returns {HTMLElement} the built row.
+     */
+    function meterRow(label, barValue, max, color, displayValue) {
+      var row = el('div', 'live-mon-row');
+      row.appendChild(el('span', 'live-mon-row-lbl', label));
+      var bar = el('div', 'live-mon-bar');
+      var pct = Math.max(0, Math.min(100, (barValue / max) * 100));     // clamp - a value outside [0,max] shouldn't overflow/invert the bar
+      var fill = el('div', 'live-mon-bar-fill');
+      fill.style.width = pct + '%';
+      fill.style.background = color;
+      bar.appendChild(fill);
+      row.appendChild(bar);
+      var val = el('span', 'live-mon-row-val', String(displayValue));
+      val.style.color = color;
+      row.appendChild(val);
+      return row;
+    }
+
+    /**
+     * Builds one motion-pin toggle indicator: a small dot (lit green when
+     * triggered, dim otherwise) plus its short name.
+     * @param {string} name - pin name ("com"/"bed").
+     * @param {number} triggered - the raw 0/1 field value.
+     * @returns {HTMLElement} the built toggle.
+     */
+    function motionToggle(name, triggered) {
+      var t = el('span', 'live-mon-toggle');
+      var d = el('span', 'live-mon-toggle-dot' + (triggered ? ' on' : ''));
+      t.appendChild(d);
+      t.appendChild(document.createTextNode(name));
+      return t;
+    }
+
+    // Approximate full-scale value for each meter's bar - this is a
+    // diagnostic glance, not a calibrated gauge, so these don't need to
+    // be exact: TV pin and light sensor both read a 12-bit ADC
+    // (LISENS::Setup() calls analogReadResolution(12), which is a
+    // global setting on this core - see Lisens.cpp), free RAM is this
+    // board's ~32KB SRAM budget, RSSI is shifted from -100..0 dBm to a
+    // 0..100 scale below rather than given a "max" as such.
+    var TV_PIN_MAX = 4095, LIGHT_MAX = 4095, FREE_RAM_MAX = 32768;
+
+    /**
+     * Renders one decoded TELEM_LIVE_MONITOR field set as the mini
+     * bar-meter display (.live-mon-meters), replacing whatever was there
+     * before - only called when a fresh frame actually arrived, so old
+     * values are never blanked in between.
+     * @param {Object} fields - decoded TELEM_LIVE_MONITOR fields (Engine.decodePayload()'s output).
+     * @returns {void}
+     */
+    function renderFields(fields) {
+      clear(resultBox);
+      var box = el('div', 'live-mon-meters');
+      box.appendChild(meterRow('tv pin', fields.tv_pin_raw, TV_PIN_MAX, '#4ecf8a', fields.tv_pin_raw));
+      var motionRow = el('div', 'live-mon-row');
+      motionRow.appendChild(el('span', 'live-mon-row-lbl', 'motion'));
+      motionRow.appendChild(motionToggle('com', fields.motion_com));
+      motionRow.appendChild(motionToggle('bed', fields.motion_bed));
+      box.appendChild(motionRow);
+      box.appendChild(meterRow('light', fields.light_raw, LIGHT_MAX, '#4ecf8a', fields.light_raw));
+      box.appendChild(meterRow('rssi', fields.rssi_dbm + 100, 100, '#d9883c', fields.rssi_dbm)); // bar filled from the shifted -100..0->0..100 value; text shows the real dBm
+      box.appendChild(meterRow('ram', fields.free_ram, FREE_RAM_MAX, '#4A90D9', fields.free_ram));
+      resultBox.appendChild(box);
+    }
+
+    /**
+     * Sends one SET_LIVE_MONITOR(on) frame directly via Engine.send()
+     * (not the shared doSend() helper - that always clear()s resultBox
+     * and always shows an ack banner, neither of which this panel wants).
+     * Updates the dot from whether anything came back at all, and
+     * replaces resultBox's content only if this round's replies actually
+     * include a TELEM_LIVE_MONITOR entry - otherwise leaves it untouched.
+     * @param {boolean} on - true to arm/re-arm, false to disarm.
+     * @returns {void}
+     */
+    function sendOn(on) {
+      var payload = Proto.packSetLiveMonitor(on ? 1 : 0);                // build the arm/disarm payload
+      Engine.send(deviceKey, spec, payload, {}, function (result) {
+        var gotReply = (result.ackKind !== 'timeout' && result.ackKind !== 'error' && result.ackKind !== 'unknown')
+            || (result.entries && result.entries.length > 0);            // a real ACK, or at least one telemetry frame, counts as "alive"
+        dot.style.background = gotReply ? LIVE_DOT_GREEN : LIVE_DOT_GRAY; // update the status dot only
+
+        var entries = result.entries || [];                              // every non-ACK reply this round
+        for (var i = entries.length - 1; i >= 0; i--) {                  // walk newest-first
+          var e = entries[i];
+          if (e.parsed && e.parsed.ok && e.parsed.opcodeName === 'TELEM_LIVE_MONITOR') { // found this round's freshest live-monitor frame
+            var d = Engine.decodePayload(e.parsed.opcode, e.parsed.payload); // decode its fields
+            if (d.fields) renderFields(d.fields);                        // render the compact strip
+            break;                                                        // newest one wins - older ones this round are already stale
+          }
+          // no TELEM_LIVE_MONITOR entry this round (just an ACK, or
+          // nothing) - resultBox is deliberately left as-is, keeping
+          // whatever was last shown.
+        }
+      });
+    }
+
+    /**
+     * Switches the live interval immediately, live, no separate Start/
+     * Stop step: picking a different preset while already streaming just
+     * re-times the loop from this moment (clears the old interval timer
+     * and starts a new one), same as the very first arm. Picking OFF (or
+     * re-picking the currently active preset, a no-op) is the only way
+     * this stops. Always repaints the segmented control to match.
+     * @param {number} ms - the interval to switch to, or 0 for OFF.
+     * @returns {void}
+     */
+    function activate(ms) {
+      if (ms === currentMs) return;                                      // already exactly this state - nothing to do
+      if (timerId != null) { clearInterval(timerId); timerId = null; }   // always clear any running timer first, switching or stopping either way
+      currentMs = ms;
+      renderActiveSeg();
+      if (ms === 0) { sendOn(false); return; }                           // OFF - disarm immediately rather than waiting out the lease
+      sendOn(true);                                                      // arm (or re-arm at the new cadence) immediately
+      timerId = setInterval(function () { sendOn(true); }, ms);         // keep re-arming at this cadence until switched again or turned OFF
+    }
+
+    offSeg.addEventListener('click', function () { activate(0); });
+    msSegs.forEach(function (seg) {
+      seg.addEventListener('click', function () { activate(parseInt(seg.getAttribute('data-ms'), 10)); });
+    });
+
+    renderActiveSeg();                                                    // initial paint - OFF active, nothing armed yet
+  }
+
   /* ------------------------------------------------ refill history (real) */
   /**
    * Builds refill-history manager panel.
@@ -1410,7 +1789,7 @@
         del.addEventListener('click', function () {
           if (!window.confirm("Remove entry #" + (i + 1) + ' (' + Engine.fmtDurationMin(mins) + ")? Everything after it shifts down to fill the gap. This can't be undone.")) return; // confirm before an irreversible removal
           status.textContent = 'Removing #' + (i + 1) + '…';           // show the pending state
-          Engine.send(deviceKey, delSpec, Proto.packDiffuserHistoryRemove(i), {}, function () { fetchAndRender(); }); // remove, then refresh the whole list
+          Engine.send(deviceKey, delSpec, Proto.packDiffuserHistoryRemove(i + 1), {}, function () { fetchAndRender(); }); // remove (1-based - see Usage.cpp::removeHistoryEntryAt()), then refresh the whole list
         });
         row.appendChild(del);
         list.appendChild(row);
@@ -1626,79 +2005,6 @@
   function renderDashboardConsole() {
     var host = $('dashboard-console'); clear(host);                    // start from an empty console
     host.appendChild(el('div', 'result-empty', 'No compiler or console output yet.')); // placeholder empty-state text
-  }
-
-  /* --------------------------------------------------------------- raw box */
-  // Raw box now sends a raw HEX PAYLOAD under a chosen opcode name, not raw
-  // ASCII text - the wire format is binary now, so a free-text field alone
-  // can't express a frame. "envelope" here means "wrap with a real v1 frame
-  // header/CRC" (checked) vs. "fire the hex bytes onto the wire completely
-  // unwrapped" (unchecked) - useful for testing malformed-frame handling.
-  /**
-   * Populates raw-send transport/opcode dropdowns.
-   * @returns {void}
-   */
-  function renderRawTransport() {
-    var device = Engine.devices[state.activeDevice];                   // the active device's connection defaults
-    var sel = $('raw-transport'); clear(sel);                          // start from an empty transport dropdown
-    sel.appendChild(new Option('UDP :' + device.udpPort, 'udp'));     // UDP is always available
-    if (device.hasConsole) sel.appendChild(new Option('Telnet :' + device.telnetPort, 'telnet')); // Telnet only for devices that expose a console
-    var opSel = $('raw-opcode');                                        // the opcode dropdown (UDP-only)
-    if (opSel) {
-      clear(opSel);                                                     // start from an empty opcode dropdown
-      var names = []; for (var k in Proto.Opcode) if (Proto.Opcode.hasOwnProperty(k)) names.push(k); // every known opcode name
-      names.sort();                                                     // alphabetical order for easy scanning
-      names.forEach(function (n) { opSel.appendChild(new Option(n + ' (0x' + hexb(Proto.Opcode[n], 2) + ')', n)); }); // name + hex value
-    }
-  }
-  /**
-   * Converts a hex string to a byte-string.
-   * @param {string} hex - the hex-encoded text (non-hex characters are stripped).
-   * @returns {string} the decoded byte-string.
-   */
-  function hexToByteStr(hex) {
-    hex = (hex || '').replace(/[^0-9A-Fa-f]/g, '');                    // strip anything that isn't a hex digit (spaces, etc.)
-    var s = '';                                                         // accumulator byte-string
-    for (var i = 0; i + 1 < hex.length; i += 2) s += String.fromCharCode(parseInt(hex.substr(i, 2), 16)); // decode each 2-char hex pair
-    return s;                                                           // hand back the decoded bytes
-  }
-  /**
-   * Sends the raw hex payload box's contents.
-   * @returns {void}
-   */
-  function sendRaw() {
-    var deviceKey = state.activeDevice, device = Engine.devices[deviceKey]; // target device and its connection defaults
-    var payloadHex = $('raw-payload').value;                           // the raw hex text typed into the box
-    var transport = $('raw-transport').value;                          // 'udp' or 'telnet'
-    var tag = deviceKey === 'diffuser' ? 'DIF' : 'TV';                // log tag for this device
-    if (transport === 'udp') {                                          // UDP raw send
-      var envelope = $('raw-envelope').checked;                        // whether to wrap in a real v1 frame
-      var opcodeName = $('raw-opcode') ? $('raw-opcode').value : 'HELLO'; // chosen opcode name, defaulting to HELLO
-      var payload = hexToByteStr(payloadHex);                          // decode the typed hex into raw bytes
-      var wire;                                                         // the final bytes actually put on the wire
-      if (envelope) {                                                   // wrap in a full v1 frame
-        var s = Engine.nextSeq();                                       // sequence number for this frame
-        wire = Engine.buildFrame(Proto.Opcode[opcodeName], s, Proto.Flag.ACK_REQ, payload); // build the complete frame
-        Engine.logAppend(tag, 'send', 'UDP(raw) > ' + device.ip + ' [' + opcodeName + '] seq=' + s + ' ' + Engine.toHex(payload) + ' [framed]'); // log the framed send
-      } else {                                                          // send the raw bytes completely unwrapped
-        wire = payload;                                                  // no frame header/CRC at all
-        Engine.logAppend(tag, 'send', 'UDP(raw) > ' + device.ip + ' ' + Engine.toHex(payload) + ' [unframed bytes]'); // log the unframed send
-      }
-      Net.sendUdp(device.ip, device.udpPort, wire, device.timeoutMs, function (result) {
-        if (result.status === 'OK') {                                    // at least one reply arrived
-          for (var i = 0; i < result.replies.length; i++) Engine.logAppend(tag, 'recv', 'UDP(raw) < ' + Engine.describeFrame(Engine.parseFrame(result.replies[i]))); // log each decoded reply
-        } else {                                                          // TIMEOUT or ERROR
-          Engine.logAppend(tag, 'err', 'UDP(raw) < ' + result.status + (result.message ? (': ' + result.message) : '')); // log the failure
-        }
-      });
-    } else {                                                            // Telnet raw send
-      var text = $('raw-payload').value;                                // plain text, sent as-is (no hex decoding for Telnet)
-      Engine.logAppend(tag, 'send', 'TCP(raw) > ' + device.ip + ':' + device.telnetPort + ' ' + text); // log the outgoing line
-      Net.sendTcp(device.ip, device.telnetPort, text, device.timeoutMs + 300, function (result) {
-        if (result.status === 'OK') Engine.logAppend(tag, 'recv', 'TCP(raw) < ' + (result.replies[0] || '(empty)')); // log the reply
-        else Engine.logAppend(tag, 'err', 'TCP(raw) < ' + result.status + (result.message ? (': ' + result.message) : '')); // log the failure
-      });
-    }
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot(); // run boot() once the DOM is ready (or immediately if it already is)

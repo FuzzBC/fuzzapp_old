@@ -1,0 +1,9 @@
+﻿Mufa de pe placa,Piesa pe cablu,JLCPCB/LCSC Part #,Bucati necesare
+J1 INTRARE 12V/GND/5V/3V3,"WJ2EDGK-5.08-04P-14-00A (cu surub, fir pana la 2.5 mm2)",C71372,1
+J2 TV,JST PAP-02V-S,C161863,1
+J3 LUMINA,JST XAP-02V-1,C157892,1
+J4 PIR BED,JST XAP-04V-1,C111519,1
+J5 COM + BME,JST XAP-05V-1,C392098,1
+J6 LED,JST XAP-03V-1,C157891,1
+contacte pentru XA (J3-J6),JST SXA-001T-P0.6,C246759,14 (ia cateva in plus)
+contacte pentru PA (J2),JST SPHD-001T-P0.5,C246755,2 (ia cateva in plus)

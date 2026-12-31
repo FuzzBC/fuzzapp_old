@@ -148,6 +148,7 @@ public class DataSend {                                               // outgoin
             || opcode == ProtocolOpcodes.Opcode.DIFFUSER_HISTORY_REMOVE
             || opcode == ProtocolOpcodes.Opcode.DIFFUSER_MANUAL_REFILL
             || opcode == ProtocolOpcodes.Opcode.DIFFUSER_SHUTDOWN
+            || opcode == ProtocolOpcodes.Opcode.DIFFUSER_FORCE_SHUTDOWN
             || opcode == ProtocolOpcodes.Opcode.DIFFUSER_TURN_ON
             || opcode == ProtocolOpcodes.Opcode.DIFFUSER_PARFUM_START
             || opcode == ProtocolOpcodes.Opcode.DIFFUSER_PARFUM_CANCEL;   // every diffuser-relayed opcode
@@ -629,6 +630,22 @@ public class DataSend {                                               // outgoin
     }
 
     /**
+     * Shuts the diffuser down and locks it against any further mode-changing
+     * command (turn-on, parfum start - from this app, SmartTV's own auto-on,
+     * or anywhere else) until a plain DIFFUSER_SHUTDOWN is received, which
+     * resets the lock. Opcode: DIFFUSER_FORCE_SHUTDOWN, no payload.
+     *
+     * Called by: StatusManager, via DiffuserUsagePopup's "Force shutdown" button.
+     *
+     * @returns void — sends the command as a side effect.
+     */
+    public void sendDiffuserForceShutdown() {                      // shuts the diffuser down and locks it for this session
+        Log.v("DATA_S", "Sending diffuser force-shutdown");             // verbose log of the request
+        _send(ProtocolOpcodes.Opcode.DIFFUSER_FORCE_SHUTDOWN, null);  // send the force-shutdown frame
+        Log.i("DATA_S", "DIFFUSER FORCE SHUTDOWN");                     // log the sent request
+    }
+
+    /**
      * Forces a lux level on the Arduino (held for the test-mode
      * duration, then the light sensor takes over again). Uses the
      * extended ACK window (EXT_ACK_TIMEOUT_MS) - see
@@ -648,17 +665,15 @@ public class DataSend {                                               // outgoin
     /**
      * Requests a diagnostic dump for one category. Opcode: DIAG_HEALTH,
      * payload=[category]. Replaces the old per-module ASCII debug dump
-     * ('K' + index) with a small, honest set of real categories - see
-     * SettingsManager.SET_Debug and AppLink.cpp's DiagCategory enum for
-     * the matching list (both must stay index-parallel). The original
-     * 22-item picker looked the same for every entry (they all silently
-     * collapsed to the same generic health dump); this only offers what
-     * the firmware actually has distinct data for.
+     * ('K' + index) with a real dump per firmware module - see
+     * SettingsManager.SET_Debug and Diag.h's DIAG::Category enum for the
+     * matching list (both must stay index-parallel, 16 entries: HEALTH +
+     * one per DBG::Module).
      *
-     * Called by: MainActivity (debug grid selection).
+     * Called by: MainActivity (pinned HEALTH row + tabbed debug grid).
      *
      * @param category Index into SettingsManager.SET_Debug - must match
-     *                 AppLink.cpp's DiagCategory enum order exactly.
+     *                 Diag.h's DIAG::Category enum order exactly.
      * @returns void — sends the request as a side effect.
      */
     public void sendDebug(int category) {                           // requests a diagnostic dump for one category
@@ -1069,6 +1084,43 @@ public class DataSend {                                               // outgoin
         Log.v("DATA_S", "Sending telnet enable: " + on);               // verbose log of the request
         _send(ProtocolOpcodes.Opcode.SET_TELNET_ENABLE, new byte[]{ (byte) (on ? 1 : 0) }); // build and send the frame
         Log.i("DATA_S", "[SET_TELNET_ENABLE] # TELNET [" + on + "]"); // log the sent state
+    }
+
+    /**
+     * Opcode: SET_POWER_TEST, measuring only - the app never asks for the
+     * maximum load. Sent without an ACK, the readings are the answer, and it
+     * repeats every 2 s, so a failure must not fill the console.
+     *
+     * Called by: SupplyGraphPopup, on open/renew/close.
+     *
+     * @param mode 0 = end, 1 = start measuring every 0.5 s, 3 = keep it going.
+     * @returns void — sends the command as a side effect.
+     */
+    public void sendPowerTest(int mode) {                           // starts/renews/ends the 0.5 s supply readings
+        if (!Main._TransportAvailable()) return;                        // no link, the popup shows it
+        ProtocolOpcodes.SetPowerTestPayload p = new ProtocolOpcodes.SetPowerTestPayload(); // limits stay 0, only used for the maximum load
+        p.mode = mode;                                                  // what to do
+        _sendBare(ProtocolOpcodes.Opcode.SET_POWER_TEST, p.pack());     // build and send the frame
+    }
+
+    /**
+     * Opcode: SET_LIVE_MONITOR, payload=[1]/[0]. Arms/re-arms (on=true)
+     * or disarms (on=false) the DBG > REALTIME popup's live-monitor
+     * stream (TELEM_LIVE_MONITOR, ~200ms cadence, see DataReceive) - the
+     * board auto-disarms on its own ~5s after the last arm/re-arm if
+     * nothing resends this, so the popup must call this again
+     * periodically (well under 5s) for as long as it stays open, and
+     * once more with on=false right before it closes.
+     *
+     * Called by: the DBG > REALTIME popup, on open/re-arm/close.
+     *
+     * @param on True = arm/re-arm, false = disarm immediately.
+     * @returns void — sends the command as a side effect.
+     */
+    public void sendLiveMonitor(boolean on) {                       // arms/re-arms or disarms the live-monitor stream
+        Log.v("DATA_S", "Sending live monitor: " + on);                // verbose log of the request
+        _send(ProtocolOpcodes.Opcode.SET_LIVE_MONITOR, new byte[]{ (byte) (on ? 1 : 0) }); // build and send the frame
+        Log.i("DATA_S", "[SET_LIVE_MONITOR] # " + (on ? "arm" : "disarm")); // log the sent state
     }
 
     // --------------------------------------------------------

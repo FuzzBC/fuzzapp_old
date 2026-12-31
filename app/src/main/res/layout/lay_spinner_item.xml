@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Collapsed/selected-state row for the DBG > REALTIME popup's interval
+     Spinner (MainActivity._openRealtimeMonitor()). A plain TextView with
+     an explicit light color - the app's base theme is
+     Theme.AppCompat.Light (see styles.xml), so android.R.layout.
+     simple_spinner_item's default text color would render dark-on-dark
+     against this dialog's manually-painted dark background. -->
+<TextView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:textColor="@color/contrast_text_light"
+    android:textSize="11sp"
+    android:fontFamily="monospace"
+    android:gravity="center_vertical" />

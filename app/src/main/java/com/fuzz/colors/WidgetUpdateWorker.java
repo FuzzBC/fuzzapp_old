@@ -56,9 +56,18 @@ public class WidgetUpdateWorker extends Worker {                     // backgrou
      * lifetime). Best-effort: if promotion fails for any reason, doWork()
      * still proceeds as a plain background attempt rather than aborting.
      *
-     * @returns void — promotes to foreground, or logs a warning on failure.
+     * @returns "OK" if the promotion genuinely took effect, or
+     *          "FAILED: <ExceptionClass>: <message>" if it didn't - never
+     *          throws, doWork() proceeds as plain background work either
+     *          way, but now the caller can actually tell which happened
+     *          instead of it being silently swallowed (see TAG=WIDGET_WORKER
+     *          Logcat history: this used to discard the real outcome, which
+     *          is exactly the ambiguity that made a real MQTT connect
+     *          failure indistinguishable from Doze/background-start killing
+     *          this promotion itself - one repeatable failure investigated
+     *          this session couldn't be pinned down further without this).
      */
-    private void _promoteToForeground() {                            // promotes worker to a foreground service
+    private String _promoteToForeground() {                          // promotes worker to a foreground service, reporting the real outcome
         try {
             Context ctx = getApplicationContext();                     // resolve the application context
             NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE); // notification service
@@ -81,8 +90,11 @@ public class WidgetUpdateWorker extends Worker {                     // backgrou
                     : new ForegroundInfo(NOTIF_ID, notification);         // untyped foreground info on older APIs
             setForegroundAsync(info).get();                              // block until the promotion actually takes effect
             Log.d(TAG, "promoted to foreground service for this fetch"); // log the successful promotion
+            return "OK";                                                  // promotion genuinely took effect
         } catch (Throwable t) {                                          // promotion failed for any reason
-            Log.w(TAG, "foreground promotion failed, continuing as background work: " + t.getMessage()); // log and continue anyway
+            String detail = "FAILED: " + t.getClass().getSimpleName() + ": " + t.getMessage(); // real exception type + message, not just the message
+            Log.w(TAG, "foreground promotion failed, continuing as background work: " + detail); // log and continue anyway
+            return detail;                                                // report the real failure so the caller isn't guessing
         }
     }
 
@@ -97,6 +109,7 @@ public class WidgetUpdateWorker extends Worker {                     // backgrou
     public Result doWork() {                                        // fetches status, caches it, refreshes both widget types
         Log.d(TAG, "doWork() starting");                               // log the work cycle start
         Context ctx = getApplicationContext();                          // resolve the application context
+        DiagLog.log(ctx, "WIDGET_WORKER", "doWork() starting, liveSessionUp=" + MqttTransport.isLiveSessionUp()); // durable trail: every cycle, not just failures
         // Only promote when the app ISN'T already holding a live MQTT
         // session - when it is, WidgetStatusFetcher takes a fast cache-read
         // shortcut with no network call at all (see isLiveSessionUp() there),
@@ -106,8 +119,9 @@ public class WidgetUpdateWorker extends Worker {                     // backgrou
         // widget fires) and a real cold MQTT connect follows - exactly the
         // case that needs protection from the OS killing this process
         // mid-connect.
+        String fgStatus = "skipped (live session already up)";          // default when promotion wasn't even attempted
         if (!MqttTransport.isLiveSessionUp()) {                         // no existing live session to piggyback on
-            _promoteToForeground();                                      // protect the likely cold-connect attempt
+            fgStatus = _promoteToForeground();                           // protect the likely cold-connect attempt, and remember whether it actually took
         }
         WidgetStatusFetcher.Result result = WidgetStatusFetcher.fetch(ctx); // run the headless UDP-then-MQTT fetch
 
@@ -124,10 +138,12 @@ public class WidgetUpdateWorker extends Worker {                     // backgrou
             editor.putLong(WidgetScheduling.KEY_LAST_UPDATE, System.currentTimeMillis()); // stamp the successful update time
             editor.putBoolean(WidgetScheduling.KEY_LAST_FETCH_FAILED, false); // clear any prior failure flag
             editor.apply();                                              // commit the cache update asynchronously
+            DiagLog.log(ctx, "WIDGET_WORKER", "doWork() SUCCESS via " + result.transport); // durable trail: successful cycle
         } else {                                                          // fetch failed on both transports
-            String detail = WidgetStatusFetcher.lastFailReason != null
-                    ? WidgetStatusFetcher.lastFailReason : "unknown failure"; // resolve a human-readable failure detail
+            String detail = "fgService=[" + fgStatus + "]; " + (WidgetStatusFetcher.lastFailReason != null
+                    ? WidgetStatusFetcher.lastFailReason : "unknown failure"); // resolve a human-readable failure detail, prefixed with whether foreground protection actually took effect
             Log.d(TAG, "fetch() returned null - board unreachable (" + detail + ") - keeping last cached values but flagging the error"); // log the failure
+            DiagLog.log(ctx, "WIDGET_WORKER", "doWork() FAILED " + detail); // durable trail: full failure cycle, always written even if nobody's watching Logcat
             // Cached temp/hum/diffuser values are deliberately left untouched
             // (still the last real reading), but this flag tells both
             // providers to show "Error" instead of a timestamp that would

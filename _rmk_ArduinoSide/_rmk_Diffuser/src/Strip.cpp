@@ -3,6 +3,7 @@
 //              _FuZzAPP_Diffuser.ino's STRIP namespace.
 // Author: FuzzBC
 // Date: 2026-08-27
+#include <EEPROM.h>                                                     // the strip maximum is kept there
 #include "Strip.h"                                                      // this module's own declarations
 #include "Globals.h"                                                    // extern global strip/effect state
 #include "Log.h"                                                        // LOG::logMsg()/vlogMsg macro
@@ -584,6 +585,69 @@ void tickStripEffect() {                                              // timed t
     stripEffectFrame();                                                 // advance the active animated effect by one frame
 }
 
+static uint8_t       s_max      = MAX_BRIGHTNESS_DEFAULT;          // strip maximum, 0-255
+static uint8_t       s_maxSaved    = MAX_BRIGHTNESS_DEFAULT;          // the value the EEPROM holds
+static unsigned long s_maxChangeMs = 0;                               // when it last changed
+static bool          s_redraw      = false;                           // push the strip although no colour moved
+
+/**
+ * Reads the strip maximum from EEPROM, or keeps the default if none was
+ * ever saved. Call after EEPROM.begin().
+ *
+ * @returns void.
+ */
+void loadMaxBrightness() {                                            // reads the strip maximum
+    const uint8_t v     = EEPROM.read(EE_ADDR_MAX_BRIGHTNESS);        // stored value
+    const uint8_t check = EEPROM.read(EE_ADDR_MAX_BRIGHTNESS + 1);    // its check byte
+    if ((uint8_t)(v ^ MAX_BRIGHTNESS_MARK) == check && v >= MAX_BRIGHTNESS_LOWEST) s_max = s_maxSaved = v; // valid, use it
+    LOG::logMsg("STRIP", "maximum brightness %u/255", s_max);        // report it
+}
+
+/**
+ * Changes the strip maximum. Visible at once, saved by tickMaxBrightness().
+ *
+ * @param level New maximum, MAX_BRIGHTNESS_LOWEST-255.
+ * @returns False if level is out of range.
+ */
+bool setMaxBrightness(uint8_t level) {                                  // changes the strip maximum
+    if (level < MAX_BRIGHTNESS_LOWEST) return false;       // refuse it
+    if (level == s_max) return true;                                 // nothing to do
+    s_max      = level;                                              // use it from now on
+    s_maxChangeMs = millis();                                         // restart the save delay
+    s_redraw      = true;                                             // show it on a static colour too
+    LOG::logMsg("STRIP", "maximum brightness set to %u/255", level);      // report it
+    return true;                                                      // accepted
+}
+
+/** @returns Current strip maximum, 0-255. */
+uint8_t maxBrightness() { return s_max; }                          // current strip maximum
+
+/**
+ * Saves a changed maximum once it stayed the same for a while.
+ *
+ * @returns void.
+ */
+void tickMaxBrightness() {                                            // saves a changed maximum
+    if (s_max == s_maxSaved || millis() - s_maxChangeMs < MAX_BRIGHTNESS_SAVE_MS) return; // unchanged, or still moving
+    EEPROM.write(EE_ADDR_MAX_BRIGHTNESS, s_max);                   // the value
+    EEPROM.write(EE_ADDR_MAX_BRIGHTNESS + 1, (uint8_t)(s_max ^ MAX_BRIGHTNESS_MARK));     // and its check byte
+    EEPROM.commit();                                                  // one flash write
+    s_maxSaved = s_max;                                            // up to date again
+    LOG::logMsg("STRIP", "maximum brightness %u/255 saved", s_max);  // report it
+}
+
+/**
+ * Scales one colour channel to the strip maximum.
+ *
+ * @param v Channel value.
+ * @returns The scaled value, never 0 for a nonzero input.
+ */
+static inline uint8_t limited(uint8_t v) {                            // scales one channel
+    if (v == 0) return 0;                                             // off stays off
+    const uint8_t out = ((uint16_t)v * s_max + 127) / 255;          // scale, rounded
+    return out ? out : 1;                                             // keep the dimmest colours visible
+}
+
 /**
  * Timed tick fading each LED's current colour toward its target colour.
  *
@@ -598,10 +662,11 @@ void tickStripFade() {                                                // timed t
     bool changed = false;                                               // whether any LED actually moved this tick
     for (uint8_t i = 0; i < STRIP_LED_COUNT; i++)                     // every LED on the strip
         changed |= stripStepColorProportional(g_stripCur[i], g_stripTgt[i]); // step it toward its target, tracking whether anything moved
-    if (!changed) return;                                              // nothing moved - skip the (relatively expensive) show() call
+    if (!changed && !s_redraw) return;                                 // nothing moved - skip the (relatively expensive) show() call
 
+    s_redraw = false;                                                 // done with this frame
     for (uint8_t i = 0; i < STRIP_LED_COUNT; i++)                     // every LED on the strip
-        g_strip.setPixelColor(i, g_strip.Color(g_stripCur[i].r, g_stripCur[i].g, g_stripCur[i].b)); // push this LED's current colour into the driver buffer
+        g_strip.setPixelColor(i, g_strip.Color(limited(g_stripCur[i].r), limited(g_stripCur[i].g), limited(g_stripCur[i].b))); // push this LED's current colour into the driver buffer, kept to the maximum
     g_strip.show();                                                      // send the updated frame to the physical LEDs
 }
 

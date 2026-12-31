@@ -174,3 +174,6 @@ android.lock
 # Python cache
 __pycache__/
 *.pyc
+
+# LEDsTools runtime status, rewritten by the console tool
+/_rmk_ArduinoSide/_rmk_LEDsTools_HTA/.res/compiler_status.txt

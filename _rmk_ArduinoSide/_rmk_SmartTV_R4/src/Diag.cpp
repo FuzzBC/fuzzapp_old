@@ -29,6 +29,7 @@
 #include "Eeprom.h"                                                     // EE::Debug
 #include "Udpraw.h"                                                     // UDPRAW::Debug
 #include "Bme.h"                                                        // BME::Debug
+#include "Ina.h"                                                        // INA::Debug
 #include "Lisens.h"                                                     // LISENS::Debug
 #include "DifLink.h"                                                    // DIF::Debug
 #include "Mqtt.h"                                                       // MQTT::Debug
@@ -58,6 +59,8 @@ static void health() {                                                // prints 
     APP::termMsgLog(APP_LOG_INF, APP_SRC_LED, "DIAG", "Health", "LEDs [%s]", LED::State.Enabled ? "enabled" : "disabled"); // LED enabled line
     APP::termMsgLog(APP_LOG_INF, APP_SRC_TV,  "DIAG", "Health", "TV [%s]", TV::State.Status ? "on" : "off"); // TV line
     APP::termMsgLog(APP_LOG_INF, APP_SRC_DIF, "DIAG", "Health", "Diffuser mode [%d] parfum [%d] min", DIF::State.Mode, DIF::State.ParfumMin); // diffuser line
+    if (INA::State.Status == INA::NO_SENSOR) APP::termMsgLog(APP_LOG_INF, APP_SRC_BME, "DIAG", "Health", "Supply [no INA219 sensor]"); // supply line, nothing to measure with
+    else APP::termMsgLog(APP_LOG_INF, APP_SRC_BME, "DIAG", "Health", "Supply [%u] mV [%d] mA", INA::State.MilliVolts, INA::State.MilliAmps); // supply line
     APP::termMsgLog(APP_LOG_INF, APP_SRC_EE,  "DIAG", "Health", "EEPROM [%s]", (EE::State.tID != SCHED::TASK_ID_NONE) ? "save pending" : "up to date"); // EEPROM line
     APP::termMsgLog(APP_LOG_INF, APP_SRC_SYS, "DIAG", "Health", "==== %s ====", (wifiOk && ramOk) ? "ALL OK" : "ISSUES FOUND"); // section footer
 }
@@ -78,7 +81,7 @@ void Dump(uint8_t category) {                                         // prints 
         case CAT_HB:       HB::Debug();       break;                  // report of the HeartBeat strip
         case CAT_EE:       EE::Debug();       break;                  // report of the EEPROM
         case CAT_UDPRAW:   UDPRAW::Debug();   break;                  // report of the ambilight
-        case CAT_BME:      BME::Debug();      break;                  // report of the climate sensor
+        case CAT_BME:      BME::Debug(); INA::Debug(); break;         // report of the climate and supply sensors
         case CAT_LISENS:   LISENS::Debug();   break;                  // report of the light sensor
         case CAT_APP:      APP::Debug();      break;                  // report of the phone-app link
         case CAT_DIF:      DIF::Debug();      break;                  // report of the diffuser link

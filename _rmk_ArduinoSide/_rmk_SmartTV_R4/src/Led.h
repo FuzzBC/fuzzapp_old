@@ -129,6 +129,9 @@ void HB_SetPixelFromPreColor(int i, uint8_t br);                       // sets o
 
 // -- strip buffer plumbing ----------------------------------------------------
 void H_writeStripPixel(int gIdx, uint8_t r, uint8_t g, uint8_t b);     // writes raw RGB to correct physical strip buffer
+uint8_t Limit(uint8_t v, uint8_t maxSetting);                          // scales a value by one of the maximum-brightness settings
+void LoadLimits();                                                     // gives never-set maximum-brightness settings their default, call after EE::Read()
+void RedrawLimited(bool hb);                                           // draws HeartBeat or the 12 V strips again after their maximum changed
 CRGB H_readStripPixel(int gIdx);                                       // reads raw RGB from correct physical strip buffer
 bool ShouldRefresh(uint32_t now);                                      // checks if refresh is due per FPS cap
 uint16_t getFpsLimitMs();                                               // returns configured LED refresh interval in ms

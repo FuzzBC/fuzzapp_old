@@ -35,6 +35,9 @@ void AutoOff();                                                         // turns
 void PushLiveIfActive(const DIF_Colorx *colorOverride = NULL);         // re-pushes the current colour if the diffuser is already on
 
 void TurnOn(uint8_t mode, uint8_t effect, const DIF_Colorx *colorOverride = NULL); // sends an explicit turn-on command
+void SendMaxBrightness();                                               // forwards setting EE_DIF_MAX to the diffuser, which stores it
+void TurnOnMax();                                                       // continuous, white, full brightness, held until RestoreAfterTest() - for the supply stability test
+void RestoreAfterTest();                                                // puts back what TurnOnMax() replaced
 void Shutdown();                                                        // sends an explicit shutdown command
 void ForceShutdown();                                                   // sends the shutdown-and-lock command (app's "force shutdown" option)
 void Parfum(uint16_t minutes, uint8_t mode);                           // sends a timed parfum-release command

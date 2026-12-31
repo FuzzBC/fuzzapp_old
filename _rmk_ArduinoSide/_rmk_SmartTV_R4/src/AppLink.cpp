@@ -20,6 +20,8 @@
 #include "AppLink.h"                                                 // this file's own declarations
 #include "Globals.h"                                                 // APP::State, APP::Ard, APP::Am, shared board state
 #include "Led.h"                                                     // LED:: pixel/zone helpers, animation tasks
+#include "PowerTest.h"                                                // PWRTEST::Command
+#include "Ina.h"                                                     // INA::State, supply voltage/current
 #include "Lisens.h"                                                  // LISENS::State, LISENS::setLux/ResetTime
 #include "Eeprom.h"                                                  // EE::Get/Set/WriteTime, settings metadata
 #include "Net.h"                                                     // NET::IsConnected/Connected_Cached/RTC_EpochUTC
@@ -53,6 +55,7 @@ static int      _txH_tp = -1, _txH_hu = -1;                          // last-sen
 static int      _txE_en = -1;                                        // last-sent TELEM_ENABLE field
 static int      _txM_lux = -1;                                       // last-sent TELEM_LUX field
 static int      _txW_bar = -1, _txW_wf = -1;                         // last-sent TELEM_LINK fields
+static uint16_t _txV_mv = 0, _txV_ma = 0; static uint8_t _txV_st = 0xFF; // last-sent TELEM_POWER fields, status 0xFF = never sent
 static int      _txP_min = -1;                                       // last-sent TELEM_PARFUM_REMAINING field
 static int      _txU_accum = -1, _txU_avg = -1, _txU_cnt = -1, _txU_tot = -1; // last-sent TELEM_DIFFUSER_USAGE fields
 static bool     _txF_init = false; static uint16_t _txF_mask = 0;    // last-sent TELEM_FAULTS init flag + mask
@@ -525,6 +528,48 @@ bool updLux() {                                                      // sends TE
 }
 
 /**
+ * Sends TELEM_POWER if the supply reading changed since last push. Small
+ * steps (under 20 mV and under 10 mA) are only sensor noise and are not sent.
+ * The reading is repeated every POWER_REPEAT_MS even if unchanged: the app
+ * shows dashes after a lost link and gets its value back this way. Without a
+ * sensor the values are 0, the app then shows zeros instead of dashes.
+ *
+ * @returns true if a frame was actually sent.
+ */
+bool updPower() {                                                    // sends TELEM_POWER if the supply reading changed
+    static uint32_t lastSent = 0;                                      // time of the last send
+    const uint16_t mv = INA::State.MilliVolts;                         // supply voltage, mV
+    const uint16_t ma = (INA::State.MilliAmps > 0) ? INA::State.MilliAmps : 0; // supply current, mA, a reversed one counts as 0
+    const bool repeat = (uint32_t)(TimeNow - lastSent) >= POWER_REPEAT_MS; // time to repeat an unchanged reading
+    if (!repeat && INA::State.Status == _txV_st && abs((int)mv - (int)_txV_mv) < 20 && abs((int)ma - (int)_txV_ma) < 10) return false; // nothing worth sending
+    _txV_st = INA::State.Status; _txV_mv = mv; _txV_ma = ma;           // update the dirty-gate cache
+    lastSent = TimeNow;                                                // restart the repeat interval
+
+    TelemPowerPayload p{ mv, ma, INA::State.Status };                  // wire payload struct
+    uint8_t buf[TELEM_POWER_SIZE];                                      // packed payload buffer
+    size_t n = Pack(p, buf);                                            // pack the struct into wire bytes
+    sendTelemetry(Opcode::TELEM_POWER, buf, n);                        // send the telemetry frame
+    return true;                                                        // report that a frame was sent
+}
+
+/**
+ * Sends one sample of the supply stability test, always, changed or not.
+ *
+ * @param state    0 ended, 1 measuring, 2 maximum load on.
+ * @param level    LED load, percent.
+ * @param reason   PWRTEST::Reason of the last maximum load.
+ * @param diffuser 1 if the diffuser takes part in the maximum load.
+ * @returns void - sends the telemetry frame as a side effect.
+ */
+void sendPowerTest(uint8_t state, uint8_t level, uint8_t reason, uint8_t diffuser) { // sends one TELEM_POWER_TEST sample
+    const uint16_t ma = (INA::State.MilliAmps > 0) ? INA::State.MilliAmps : 0; // a reversed current counts as 0, like in updPower()
+    TelemPowerTestPayload p{ state, level, reason, diffuser, INA::State.MilliVolts, ma, INA::State.Status }; // wire payload struct
+    uint8_t buf[TELEM_POWER_TEST_SIZE];                                 // packed payload buffer
+    size_t n = Pack(p, buf);                                            // pack the struct into wire bytes
+    sendTelemetry(Opcode::TELEM_POWER_TEST, buf, n);                   // send the telemetry frame
+}
+
+/**
  * Pushes the current runtime debug-flag masks (see DebugConfig.h) - reply
  * to DEBUG_FLAGS_QUERY and also fired after every SET_DEBUG_FLAGS so the
  * app/TestMode UI stays in sync without polling.
@@ -673,6 +718,7 @@ void updStatus(const char *by) {                                    // pushes ev
 
     updLux();                                                           // push lux if it changed
     pushLink();                                                         // push link quality if it changed
+    updPower();                                                         // push supply voltage/current if it changed
     pushFaults();                                                       // push faults if they changed
 }
 
@@ -898,6 +944,7 @@ static void TxCacheReset() {                                        // arms ever
     _txE_en=-1;                                                         // reset the TELEM_ENABLE cache
     _txM_lux=-1;                                                        // reset the TELEM_LUX cache
     _txW_bar=_txW_wf=-1;                                                // reset the TELEM_LINK cache
+    _txV_st=0xFF;                                                       // reset the TELEM_POWER cache
     _txP_min=-1;                                                        // reset the TELEM_PARFUM_REMAINING cache
     _txU_accum=_txU_avg=_txU_cnt=_txU_tot=-1;                          // reset the TELEM_DIFFUSER_USAGE cache
     _txF_init = false;                                                 // force the next fault push to be treated as a change
@@ -928,6 +975,19 @@ void RelayDiffuserAck(uint8_t appSeq, Proto::AckResult result) {   // forwards a
  */
 void RelayDiffuserHistory(const uint8_t *payload, size_t len) {    // forwards a diffuser history payload to the app
     sendTelemetry(Opcode::TELEM_DIFFUSER_HISTORY, payload, len);      // relay it unchanged as telemetry
+}
+
+/**
+ * Sends one setting value to the app as TELEM_SETTINGS_ONE.
+ *
+ * @param id Setting id, below EE_MEM_X.
+ * @returns void - sends one telemetry frame as a side effect.
+ */
+void SendSetting(uint8_t id) {                                        // sends one setting value
+    TelemSettingsOnePayload p{ id, EE::Get(id) };                     // wire payload struct
+    uint8_t buf[TELEM_SETTINGS_ONE_SIZE];                             // packed payload buffer
+    const size_t n = Pack(p, buf);                                    // pack the struct into wire bytes
+    sendTelemetry(Opcode::TELEM_SETTINGS_ONE, buf, n);                // send the telemetry frame
 }
 
 /**
@@ -1252,6 +1312,9 @@ static AckResult applySettingsWrite(const uint8_t *pairs, size_t len) { // valid
             case EE_HB_EFFECT:     if (value > HB::EFFECT_HANDLERS_COUNT)     rejected = true; break; // no such HeartBeat idle effect (0 = none is allowed)
             case EE_DIF_EFFECT:    if (value > DIF_EFFECT_COUNT)              rejected = true; break; // no such diffuser effect
             case EE_DIF_BRIGHTNESS: if (value > APP_BRIGHT) rejected = true; break; // above the brightness ceiling
+            case EE_HB_MAX:                                           // the maximum-brightness settings share one range
+            case EE_TV_MAX:                                           // same range
+            case EE_DIF_MAX: if (value < LED_MAX_LOWEST) rejected = true; break; // out of it
             case EE_DIF_MODE_TV:                                      // the diffuser modes all share one range: 0 = off, 1..DIF_MODE_MAX
             case EE_DIF_MODE_MOTION:                                  // same range
             case EE_DIF_MODE_UDPRAW:                                  // same range
@@ -1262,6 +1325,10 @@ static AckResult applySettingsWrite(const uint8_t *pairs, size_t len) { // valid
         if (rejected) { anyRejected = true; continue; }                 // skip this invalid pair
 
         EE::Set(item, value);                                            // commit the value into the in-RAM mirror
+
+        if (item == EE_HB_MAX || item == EE_TV_MAX) LED::RedrawLimited(item == EE_HB_MAX); // show the new maximum at once
+
+        if (item == EE_DIF_MAX) DIF::SendMaxBrightness();                // the diffuser keeps and applies this one itself
 
         if (item == EE_HB_EFFECT) {                                      // HB idle effect just changed
             HB::EndTask();                                                // stop the currently-running effect
@@ -1686,6 +1753,13 @@ static void dispatch(Opcode opcode, const uint8_t *payload, size_t len, uint8_t 
             break;                                                    // command handled
         }
 
+        case Opcode::SET_POWER_TEST: {                                    // supply stability test start/renew/stop
+            SetPowerTestPayload q{};                                       // decoded payload
+            if (!Unpack(payload, len, q)) { g_ackResult = AckResult::REJECTED; break; } // malformed payload
+            g_ackResult = PWRTEST::Command(q);                              // run it, it knows when to refuse
+            break;                                                    // command handled
+        }
+
         case Opcode::LED_SET_COLOR:       handleLedSetColor(payload, len);      break; // solid colour set
         case Opcode::LED_GET_COLOR:       handleLedGetColor();                  break; // colour sync request
         case Opcode::LED_SET_DUAL_COLOR:  handleLedSetDualColor(payload, len);  break; // dual colour set
@@ -1702,10 +1776,7 @@ static void dispatch(Opcode opcode, const uint8_t *payload, size_t len, uint8_t 
         case Opcode::SETTINGS_READ_ONE: {                                 // single setting read request
             SettingsReadOnePayload q{};                                    // decoded payload
             if (!Unpack(payload, len, q) || q.id >= EE_MEM_X) { g_ackResult = AckResult::REJECTED; break; } // malformed or out-of-range id
-            TelemSettingsOnePayload p{ q.id, EE::Get(q.id) };             // wire payload struct
-            uint8_t buf[TELEM_SETTINGS_ONE_SIZE];                          // packed payload buffer
-            size_t n = Pack(p, buf);                                       // pack the struct into wire bytes
-            sendTelemetry(Opcode::TELEM_SETTINGS_ONE, buf, n);            // send the telemetry frame
+            SendSetting(q.id);                                            // send its value
             break;                                                    // command handled
         }
 

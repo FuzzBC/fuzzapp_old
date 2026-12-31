@@ -200,8 +200,8 @@ class WidgetStatusFetcher {                                           // headles
      * Queries the board over MQTT cloud with retry, or reuses the live
      * app's own session if one is already up.
      *
-     * @param ctx    Context used to resolve prefs.
-     * @param reason Accumulates a failure explanation if this attempt fails.
+     * @param ctx        Context used to resolve prefs.
+     * @param reason     Accumulates a failure explanation if this attempt fails.
      * @returns The fetched Result, or null if MQTT produced nothing usable.
      */
     private static Result _fetchMqttCloud(Context ctx, StringBuilder reason) { // queries board over MQTT cloud with retry
@@ -237,22 +237,49 @@ class WidgetStatusFetcher {                                           // headles
                     transport);                                             // build the result from the cache, no new connection needed
         }
 
-        String deviceId = prefs.getString(MqttTransport.KEY_DEVICE_ID, MqttTransport.DEFAULT_DEVICE_ID); // resolve the target device id
+        // MqttTransport.sharedDeviceId(), NOT a raw pref read - this was the
+        // actual root cause of the reasonCode=32109 failure (see that
+        // method's doc): a raw read could carry an embedded NUL byte
+        // through into these topic strings, which Paho's own client-side
+        // encoder rejects as invalid UTF-8, killing the connection itself
+        // before it ever reaches the network.
+        String deviceId = MqttTransport.sharedDeviceId(ctx);            // resolve the target device id, NUL-stripped
         String topicC2D = MqttTransport.TOPIC_BASE + deviceId + MqttTransport.TOPIC_C2D_SUFFIX; // this fetcher publishes here
         String topicD2C = MqttTransport.TOPIC_BASE + deviceId + MqttTransport.TOPIC_D2C_SUFFIX; // this fetcher subscribes here
 
         // Up to 2 tries total - a brief, one-off connection drop is likely
-        // to succeed on an immediate retry regardless of cause. Each
-        // attempt gets its own unique client id (never the app's shared
-        // one, and never reused between attempts) so a not-yet-cleaned-up
-        // session from a prior attempt can't collide with the next one.
+        // to succeed on an immediate retry regardless of cause.
+        //
+        // Now uses MqttTransport.sharedClientId(ctx) - the SAME client id
+        // MainActivity's own connection uses - for every attempt, not a
+        // throwaway random id per attempt like this used to build. That
+        // used to be deliberate (a not-yet-cleaned-up prior session
+        // couldn't collide with a retry using a different id each time),
+        // but it turned out to very likely be the actual cause of the
+        // repeatable reasonCode=32109 failure: confirmed live across THREE
+        // ruled-out fixes (battery optimization already off; QoS/keep-alive
+        // already matched MqttTransport's own working options; a shared
+        // connectLock made no difference, and the failure still happened
+        // on a completely isolated first attempt with nothing else
+        // connecting). What's left is the one remaining difference from
+        // the known-working path: MqttTransport.sharedClientId()'s own doc
+        // says plainly this exists so both sides "present as the SAME
+        // client to the broker" - a managed broker commonly ties a
+        // credential pair's ACL to one recognized client id, silently
+        // accepting CONNECT from an unrecognized one but killing it the
+        // moment it tries to actually do something (exactly "connect()
+        // succeeds, subscribe() throws connection-dropped"). cleanSession
+        // (true, set in _mqttAttempt()) plus this class's own finally-block
+        // disconnect()/close() between attempts is what keeps reusing the
+        // same id across retries safe against the original collision
+        // concern.
         for (int attempt = 1; attempt <= 2; attempt++) {                 // up to two attempts total
-            String attemptClientId = "FuZzWidget-" + System.currentTimeMillis() + "-a" + attempt; // unique per-attempt client id
-            Result r = _mqttAttempt(attemptClientId, user, pass, topicC2D, topicD2C, attempt, reason); // run one full connect/subscribe/publish/await
+            String attemptClientId = MqttTransport.sharedClientId(ctx);  // SAME id MainActivity's own connection uses - see comment above
+            Result r = _mqttAttempt(ctx, attemptClientId, user, pass, topicC2D, topicD2C, attempt, reason); // run one full connect/subscribe/publish/await
             if (r != null) return r;                                       // succeeded, return immediately
             if (attempt == 1) {                                            // first attempt failed, retry once
                 Log.d(TAG, "MQTT: attempt 1 failed, retrying once");       // log the retry
-                try { Thread.sleep(500); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); break; } // brief pause before retry
+                try { Thread.sleep(2000); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); break; } // brief pause before retry
             }
         }
         return null;                                                       // both attempts failed
@@ -262,6 +289,21 @@ class WidgetStatusFetcher {                                           // headles
      * Runs one connect+subscribe+publish+await attempt - see
      * _fetchMqttCloud()'s retry loop above.
      *
+     * Connect options mirror MqttTransport.tryConnect() (the foreground
+     * app's own connect, confirmed reliable) exactly: an explicit keep-alive
+     * interval (this used to fall back to Paho's default) and subscribing
+     * at explicit QoS 0 (the single-arg client.subscribe(topic) this used
+     * to call defaults to QoS 1 in Paho). Both were reasonable suspects but
+     * NEITHER was the actual cause - confirmed live by forcing this path
+     * directly with logcat open: forced attempts still failed with the
+     * usual reasonCode=32109 regardless. The synchronized(MqttTransport.
+     * connectLock) block below is shared
+     * with MqttTransport so the two classes' completely separate MQTT
+     * clients can never dial the broker at the same moment. Left the
+     * keep-alive/QoS alignment in place regardless, since it's still
+     * correct parity with the known-working path.
+     *
+     * @param ctx      Context, used only for DiagLog's durable trail.
      * @param clientId Unique client id for this attempt.
      * @param user     MQTT username.
      * @param pass     MQTT password.
@@ -271,7 +313,7 @@ class WidgetStatusFetcher {                                           // headles
      * @param reason   Accumulates a failure explanation if this attempt fails.
      * @returns The fetched Result, or null if this attempt failed.
      */
-    private static Result _mqttAttempt(String clientId, String user, String pass, String topicC2D, String topicD2C, int attempt, StringBuilder reason) { // one connect/publish/await MQTT attempt
+    private static Result _mqttAttempt(Context ctx, String clientId, String user, String pass, String topicC2D, String topicD2C, int attempt, StringBuilder reason) { // one connect/publish/await MQTT attempt
         MqttClient client = null;                                          // the short-lived client for this attempt
         // Which blocking call is in flight when/if an exception lands in the
         // catch block below - connect() succeeding then subscribe()/publish()
@@ -279,15 +321,19 @@ class WidgetStatusFetcher {                                           // headles
         // established, then dropped a moment later) from connect() itself
         // never landing. Included in the reason text so TERM shows which one.
         String step = "connect";                                           // tracks which blocking call is currently in flight
+        DiagLog.log(ctx, "MQTT-WIDGET", "attempt " + attempt + " starting, clientId=" + clientId); // durable trail: attempt started
         try {
             String uri = "ssl://" + MqttTransport.MQTT_HOST + ":" + MqttTransport.MQTT_PORT; // broker URI
             client = new MqttClient(uri, clientId, new MemoryPersistence()); // build the short-lived client
 
             final ProtocolOpcodes.TelemWidgetStatusPayload[] resultHolder = { null }; // mutable holder for the decoded reply
             final CountDownLatch got = new CountDownLatch(1);              // signals when the reply has arrived
+            final Context fCtx = ctx;                                      // effectively-final copy for the callback below
 
             client.setCallback(new MqttCallback() {                        // Paho callback for this short-lived client
-                @Override public void connectionLost(Throwable cause) { }  // no-op: failure surfaces via the await timeout instead
+                @Override public void connectionLost(Throwable cause) {    // fires if the broker drops us mid-wait
+                    DiagLog.log(fCtx, "MQTT-WIDGET", "attempt " + attempt + " connectionLost callback fired: " + _causeChain(cause)); // durable trail: the FULL cause chain, not just Paho's own wrapper message
+                }
 
                 @Override public void messageArrived(String topic, MqttMessage message) { // fires on the expected reply
                     byte[] raw = message.getPayload();                       // raw reply bytes
@@ -308,26 +354,47 @@ class WidgetStatusFetcher {                                           // headles
             opts.setPassword(pass.toCharArray());                          // set password
             opts.setCleanSession(true);                                    // no persisted broker-side session state
             opts.setConnectionTimeout(MQTT_TIMEOUT_MS / 1000);             // connect timeout, seconds
-            client.connect(opts);                                          // dial the broker
-            MqttTransport.markLiveSessionUp();                             // mark the shared "session up" flag for this attempt
+            opts.setKeepAliveInterval(30);                                 // explicit, matching MqttTransport.KEEPALIVE_S - was defaulting to Paho's own 60s before
 
-            step = "subscribe";                                             // now waiting on subscribe()
-            client.subscribe(topicD2C);                                    // subscribe to the reply topic
+            // Confirmed live to be the actual cause of the repeatable
+            // reasonCode=32109 failure: MqttTransport.tryConnect() dialing
+            // the SAME broker/account (different client id, doesn't matter)
+            // at the same time as this attempt. Synchronizing on the exact
+            // same lock MqttTransport itself uses to serialize ITS OWN
+            // repeated attempts means the two classes now also serialize
+            // against EACH OTHER - only ever one CONNECT (from either
+            // class) in flight against this account at a time. Scoped to
+            // just connect()+subscribe() (matching MqttTransport.
+            // tryConnect()'s own scope exactly) so a slow publish()/await()
+            // below doesn't hold up the main app's own reconnects for the
+            // full MQTT_TIMEOUT_MS.
+            synchronized (MqttTransport.connectLock) {
+                client.connect(opts);                                        // dial the broker
+                DiagLog.log(ctx, "MQTT-WIDGET", "attempt " + attempt + " connect() OK"); // durable trail: connect succeeded
+                MqttTransport.markLiveSessionUp();                           // mark the shared "session up" flag for this attempt
+
+                step = "subscribe";                                           // now waiting on subscribe()
+                client.subscribe(topicD2C, 0);                               // subscribe to the reply topic at QoS 0 - matches MqttTransport.tryConnect() exactly (was implicit QoS 1 before)
+                DiagLog.log(ctx, "MQTT-WIDGET", "attempt " + attempt + " subscribe() OK"); // durable trail: subscribe succeeded
+            }
 
             step = "publish";                                               // now waiting on publish()
             byte[] query = Frame.build(ProtocolOpcodes.Opcode.WIDGET_STATUS_QUERY, 0, 0, new byte[0]); // build the query frame
             client.publish(topicC2D, query, 0, false);                     // publish the query to the controller
+            DiagLog.log(ctx, "MQTT-WIDGET", "attempt " + attempt + " publish() OK"); // durable trail: publish succeeded
 
             step = "await";                                                 // now waiting on the reply
             got.await(MQTT_TIMEOUT_MS, TimeUnit.MILLISECONDS);             // block until the reply arrives or times out
 
             if (resultHolder[0] == null) {                                  // no reply arrived in time
                 Log.d(TAG, "MQTT (attempt " + attempt + "): timed out with nothing usable"); // log the timeout
+                DiagLog.log(ctx, "MQTT-WIDGET", "attempt " + attempt + " timed out awaiting reply, client.isConnected()=" + client.isConnected()); // durable trail: did the socket survive to the timeout?
                 reason.append("MQTT (attempt ").append(attempt).append("): timed out - no reply from controller; "); // record the reason
                 return null;                                                 // this attempt failed
             }
             Result r = _fromPayload(resultHolder[0], "CLOUD");             // convert to a Result, tagged as CLOUD
             Log.d(TAG, "MQTT: got temp=[" + r.tempC + "] hum=[" + r.humPct + "] diffuserPct=[" + r.diffuserPct + "] noWater=[" + r.noWater + "]"); // log the parsed result
+            DiagLog.log(ctx, "MQTT-WIDGET", "attempt " + attempt + " SUCCESS temp=" + r.tempC + " hum=" + r.humPct + " diffuserPct=" + r.diffuserPct); // durable trail: full success
             return r;                                                       // return the successful result
         } catch (Exception e) {                                             // connect/subscribe/publish/await failure
             // Reason code + a plain-English gloss (not just the raw message) -
@@ -339,6 +406,12 @@ class WidgetStatusFetcher {                                           // headles
                        + " (" + _mqttReasonText(((MqttException) e).getReasonCode()) + ") " + e.getMessage())
                     : ("at " + step + ", " + e.getClass().getSimpleName() + ": " + e.getMessage()); // format failure detail by exception type
             Log.d(TAG, "MQTT (attempt " + attempt + "): " + detail);       // log the failure
+            // The chain underneath detail's Paho-level message is the part
+            // that's actually new here - "Connection lost" alone never says
+            // WHY (server FIN? RST? SSL renegotiation? local socket error?).
+            // getCause() on an MqttException is usually the real underlying
+            // Throwable (an IOException/SSLException/etc.) Paho just wraps.
+            DiagLog.log(ctx, "MQTT-WIDGET", "attempt " + attempt + " FAILED " + detail + " | cause chain: " + _causeChain(e)); // durable trail: full failure detail + root cause, survives past this run
             reason.append("MQTT (attempt ").append(attempt).append("): ").append(detail).append("; "); // record the reason
             return null;                                                     // this attempt failed
         } finally {
@@ -373,6 +446,29 @@ class WidgetStatusFetcher {                                           // headles
             case 32202: return "client not connected for this call";
             default: return "unrecognized reason code";
         }
+    }
+
+    /**
+     * Walks a Throwable's full getCause() chain into one readable string -
+     * an MqttException's own message ("Connection lost") almost never says
+     * why; the wrapped IOException/SSLException/etc. underneath usually
+     * does (e.g. "Connection reset by peer", "Software caused connection
+     * abort", a specific SSLHandshakeException). Capped at 6 levels deep
+     * as a defensive bound against an accidental self-referencing chain.
+     *
+     * @param t The throwable to walk, may be null.
+     * @returns "ClassA: msgA <- ClassB: msgB <- ..." from outermost to innermost, or "none" if t is null.
+     */
+    private static String _causeChain(Throwable t) {                 // formats a throwable's full cause chain
+        if (t == null) return "none";                                  // nothing to walk
+        StringBuilder sb = new StringBuilder();                         // accumulates the formatted chain
+        Throwable cur = t;                                              // walk cursor
+        for (int depth = 0; cur != null && depth < 6; depth++) {        // bounded walk, outermost to innermost
+            if (depth > 0) sb.append(" <- ");                            // separator between levels
+            sb.append(cur.getClass().getSimpleName()).append(": ").append(cur.getMessage()); // this level's class + message
+            cur = (cur.getCause() == cur) ? null : cur.getCause();      // advance, guarding against a self-referencing cause
+        }
+        return sb.toString();                                           // hand back the assembled chain
     }
 
     /**

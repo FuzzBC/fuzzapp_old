@@ -41,8 +41,14 @@ $versionMajor = if ($versionPropsText -match 'versionMajor\s*=\s*(\d+)') { [int]
 $versionName = "$versionMajor." + $versionCode.ToString('000')
 $tag = "V$versionName"
 
-$apkPath = "D:\AndroidBuilds\$(Split-Path $root -Leaf)\app\outputs\apk\release\app-release.apk"
-if (-not (Test-Path $apkPath)) { Write-Error "APK not found at $apkPath - build the release variant first."; exit 1 }
+# outputFileName now bakes in a build timestamp + git commit (see
+# app/build.gradle's androidComponents.onVariants block), so it can no
+# longer be hardcoded here - grab the most recently built release APK from
+# the output directory instead.
+$releaseApkDir = "D:\AndroidBuilds\$(Split-Path $root -Leaf)\app\outputs\apk\release"
+$builtApk = Get-ChildItem -Path $releaseApkDir -Filter '*.apk' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if (-not $builtApk) { Write-Error "No release APK found in $releaseApkDir - build the release variant first."; exit 1 }
+$apkPath = $builtApk.FullName
 $apkName = "FuZzLED_$tag.apk"
 
 # Pull this version's entry out of CHANGELOG.md (see AGENTS.md) for the

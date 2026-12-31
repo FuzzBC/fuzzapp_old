@@ -1,0 +1,291 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- DBG > REALTIME popup: title bar (icon/name/sub/live-dot/close), a
+     tab-underline interval row (OFF + 7 ms presets), a solid-fill pill
+     row for the TV sense pin + the two motion pins (whole pill green
+     when on, red when off - see MainActivity._setPillState()), and a
+     "label chips" readout row for the remaining numeric fields.
+     Values are set in code (MainActivity._openRealtimeMonitor()) as
+     TELEM_LIVE_MONITOR frames arrive - see LiveMonitorBridge. Static
+     colors set directly here (same convention as lay_debug_item.xml);
+     only state-dependent colors (interval tabs, the live dot, the pill
+     fills/names, the chip values) are set in code. -->
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@drawable/_stroke_line"
+    android:padding="4dp">
+
+    <!-- title bar -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="4dp">
+
+        <TextView
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:gravity="center"
+            android:textSize="15sp"
+            android:text="📡" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:layout_marginStart="8dp">
+
+            <TextView
+                android:id="@+id/rtm_title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="REALTIME — ALL SENSORS"
+                android:textColor="@color/contrast_text_light"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/rtm_sub"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="streaming while this is open"
+                android:textColor="@color/text_muted_grey"
+                android:textSize="9sp" />
+
+        </LinearLayout>
+
+        <View
+            android:id="@+id/rtm_live_dot"
+            android:layout_width="7dp"
+            android:layout_height="7dp"
+            android:layout_marginEnd="10dp" />
+
+        <TextView
+            android:id="@+id/rtm_close"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="✕"
+            android:textColor="@color/text_muted_grey"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:padding="4dp"
+            android:clickable="true"
+            android:focusable="true" />
+
+    </LinearLayout>
+
+    <!-- interval control - tab-underline row, OFF + 7 ms presets. Tapping
+         an option live-switches the re-arm cadence (or disarms on OFF,
+         without closing the popup) - see MainActivity._openRealtimeMonitor()
+         / _selectIntervalTab(). Each option is a label above a thin
+         underline bar; both are recolored in code, bright+accent for the
+         active one, muted+invisible for the rest. -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center"
+        android:paddingStart="4dp"
+        android:paddingEnd="4dp"
+        android:paddingBottom="8dp">
+
+        <LinearLayout android:id="@+id/rtm_iv_off" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center" android:clickable="true" android:focusable="true">
+            <TextView android:id="@+id/rtm_iv_lbl_off" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="OFF" android:textColor="@color/text_muted_grey" android:textStyle="bold" android:textSize="9.5sp" android:fontFamily="monospace" />
+            <View android:id="@+id/rtm_iv_ul_off" android:layout_width="22dp" android:layout_height="2dp" android:layout_marginTop="4dp" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/rtm_iv_300" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center" android:clickable="true" android:focusable="true">
+            <TextView android:id="@+id/rtm_iv_lbl_300" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="300" android:textColor="@color/text_muted_grey" android:textStyle="bold" android:textSize="9.5sp" android:fontFamily="monospace" />
+            <View android:id="@+id/rtm_iv_ul_300" android:layout_width="22dp" android:layout_height="2dp" android:layout_marginTop="4dp" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/rtm_iv_500" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center" android:clickable="true" android:focusable="true">
+            <TextView android:id="@+id/rtm_iv_lbl_500" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="500" android:textColor="@color/text_muted_grey" android:textStyle="bold" android:textSize="9.5sp" android:fontFamily="monospace" />
+            <View android:id="@+id/rtm_iv_ul_500" android:layout_width="22dp" android:layout_height="2dp" android:layout_marginTop="4dp" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/rtm_iv_1000" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center" android:clickable="true" android:focusable="true">
+            <TextView android:id="@+id/rtm_iv_lbl_1000" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="1000" android:textColor="@color/text_muted_grey" android:textStyle="bold" android:textSize="9.5sp" android:fontFamily="monospace" />
+            <View android:id="@+id/rtm_iv_ul_1000" android:layout_width="22dp" android:layout_height="2dp" android:layout_marginTop="4dp" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/rtm_iv_1500" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center" android:clickable="true" android:focusable="true">
+            <TextView android:id="@+id/rtm_iv_lbl_1500" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="1500" android:textColor="@color/text_muted_grey" android:textStyle="bold" android:textSize="9.5sp" android:fontFamily="monospace" />
+            <View android:id="@+id/rtm_iv_ul_1500" android:layout_width="22dp" android:layout_height="2dp" android:layout_marginTop="4dp" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/rtm_iv_2000" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center" android:clickable="true" android:focusable="true">
+            <TextView android:id="@+id/rtm_iv_lbl_2000" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="2000" android:textColor="@color/text_muted_grey" android:textStyle="bold" android:textSize="9.5sp" android:fontFamily="monospace" />
+            <View android:id="@+id/rtm_iv_ul_2000" android:layout_width="22dp" android:layout_height="2dp" android:layout_marginTop="4dp" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/rtm_iv_3000" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center" android:clickable="true" android:focusable="true">
+            <TextView android:id="@+id/rtm_iv_lbl_3000" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="3000" android:textColor="@color/text_muted_grey" android:textStyle="bold" android:textSize="9.5sp" android:fontFamily="monospace" />
+            <View android:id="@+id/rtm_iv_ul_3000" android:layout_width="22dp" android:layout_height="2dp" android:layout_marginTop="4dp" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/rtm_iv_4000" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center" android:clickable="true" android:focusable="true">
+            <TextView android:id="@+id/rtm_iv_lbl_4000" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="4000" android:textColor="@color/text_muted_grey" android:textStyle="bold" android:textSize="9.5sp" android:fontFamily="monospace" />
+            <View android:id="@+id/rtm_iv_ul_4000" android:layout_width="22dp" android:layout_height="2dp" android:layout_marginTop="4dp" />
+        </LinearLayout>
+
+    </LinearLayout>
+
+    <!-- LED indicator strip - lit/dim dots for the TV sense pin and the
+         two motion pins, same "is it on" language a physical LED panel
+         would use. -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center"
+        android:paddingTop="4dp"
+        android:paddingBottom="12dp">
+
+        <!-- each pin is a pill: a small dot (lit green/dim red, set in code)
+             + its name, both inside one rounded neutral badge -->
+        <LinearLayout
+            android:id="@+id/rtm_pill_tv"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
+            android:layout_marginEnd="10dp">
+            <TextView
+                android:id="@+id/rtm_name_tv"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="TV"
+                android:textStyle="bold"
+                android:textSize="10sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/rtm_pill_com"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
+            android:layout_marginEnd="10dp">
+            <TextView
+                android:id="@+id/rtm_name_com"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="COM"
+                android:textStyle="bold"
+                android:textSize="10sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/rtm_pill_bed"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp">
+            <TextView
+                android:id="@+id/rtm_name_bed"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="BED"
+                android:textStyle="bold"
+                android:textSize="10sp" />
+        </LinearLayout>
+
+    </LinearLayout>
+
+    <!-- compact readout - "label chips": one small rounded box per
+         remaining numeric field, dim uppercase label above a bold value;
+         LUX gets a 4-block bracket-level dashboard bar and RSSI gets a
+         5-bar WiFi-style signal icon underneath (see MainActivity.
+         _setSegBar()). Values are set in code as TELEM_LIVE_MONITOR
+         frames arrive; each box keeps showing its last value until a
+         genuinely fresh frame arrives (see MainActivity.
+         _openRealtimeMonitor()'s doc comment). -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="10dp">
+
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginEnd="6dp" android:orientation="vertical" android:gravity="center" android:background="@drawable/_debug_cell" android:paddingTop="6dp" android:paddingBottom="6dp">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="PIN" android:textColor="@color/text_muted_grey" android:textSize="8.5sp" />
+            <TextView android:id="@+id/rtm_chip_pin_val" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" android:textColor="@color/contrast_text_light" android:textStyle="bold" android:textSize="12sp" android:fontFamily="monospace" android:layout_marginTop="2dp" />
+        </LinearLayout>
+
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginEnd="6dp" android:orientation="vertical" android:gravity="center" android:background="@drawable/_debug_cell" android:paddingTop="6dp" android:paddingBottom="6dp">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="LUX" android:textColor="@color/text_muted_grey" android:textSize="8.5sp" />
+            <TextView android:id="@+id/rtm_chip_lux_val" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—/—" android:textColor="@color/contrast_text_light" android:textStyle="bold" android:textSize="12sp" android:fontFamily="monospace" android:layout_marginTop="2dp" />
+            <!-- dashboard-style level bar: 3 equal blocks, lit count =
+                 light_bracket - 1 so the indicator reads as levels 0/1/2/3
+                 (Lisens.cpp's 4 brackets, 0-indexed, 3 = max/brightest) -
+                 see MainActivity._setSegBar(). Unlit blocks stay dim. -->
+            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:orientation="horizontal">
+                <View android:id="@+id/rtm_chip_lux_seg1" android:layout_width="10dp" android:layout_height="5dp" android:layout_marginEnd="2dp" android:background="#3A3226" />
+                <View android:id="@+id/rtm_chip_lux_seg2" android:layout_width="10dp" android:layout_height="5dp" android:layout_marginEnd="2dp" android:background="#3A3226" />
+                <View android:id="@+id/rtm_chip_lux_seg3" android:layout_width="10dp" android:layout_height="5dp" android:background="#3A3226" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginEnd="6dp" android:orientation="vertical" android:gravity="center" android:background="@drawable/_debug_cell" android:paddingTop="6dp" android:paddingBottom="6dp">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="RSSI" android:textColor="@color/text_muted_grey" android:textSize="8.5sp" />
+            <TextView android:id="@+id/rtm_chip_rssi_val" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" android:textColor="@color/contrast_text_light" android:textStyle="bold" android:textSize="12sp" android:fontFamily="monospace" android:layout_marginTop="2dp" />
+            <!-- classic WiFi signal icon: 5 ascending-height bars, lit
+                 count derived from the dBm value in code (_setSegBar(),
+                 same "unusable..excellent" thresholds Android's own status
+                 bar uses, extended to a 5th bar); unlit bars stay dim. -->
+            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:orientation="horizontal" android:gravity="bottom">
+                <View android:id="@+id/rtm_chip_rssi_b1" android:layout_width="3dp" android:layout_height="4dp" android:layout_marginEnd="2dp" android:background="#3A3226" />
+                <View android:id="@+id/rtm_chip_rssi_b2" android:layout_width="3dp" android:layout_height="6dp" android:layout_marginEnd="2dp" android:background="#3A3226" />
+                <View android:id="@+id/rtm_chip_rssi_b3" android:layout_width="3dp" android:layout_height="8dp" android:layout_marginEnd="2dp" android:background="#3A3226" />
+                <View android:id="@+id/rtm_chip_rssi_b4" android:layout_width="3dp" android:layout_height="10dp" android:layout_marginEnd="2dp" android:background="#3A3226" />
+                <View android:id="@+id/rtm_chip_rssi_b5" android:layout_width="3dp" android:layout_height="12dp" android:background="#3A3226" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center" android:background="@drawable/_debug_cell" android:paddingTop="6dp" android:paddingBottom="6dp">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="RAM" android:textColor="@color/text_muted_grey" android:textSize="8.5sp" />
+            <TextView android:id="@+id/rtm_chip_ram_val" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" android:textColor="@color/contrast_text_light" android:textStyle="bold" android:textSize="12sp" android:fontFamily="monospace" android:layout_marginTop="2dp" />
+        </LinearLayout>
+
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center"
+        android:paddingBottom="6dp">
+
+        <TextView
+            android:id="@+id/rtm_ago"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text=""
+            android:textColor="@color/text_muted_grey"
+            android:textSize="8.5sp"
+            android:fontFamily="monospace" />
+
+    </LinearLayout>
+
+</LinearLayout>

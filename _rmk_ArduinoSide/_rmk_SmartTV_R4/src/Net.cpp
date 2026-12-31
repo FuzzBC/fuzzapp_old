@@ -15,6 +15,7 @@
 #include "AppLink.h"                                                 // APP::UdpSet(), APP::termMsgLog
 #include "DifLink.h"                                                 // DIF::UdpSet()
 #include "Debug.h"                                                   // DLOG_NET/DLOGV_NET macros
+#include "WifiFx.h"                                                  // WIFIFX::Wait()
 #include <string.h>                                                  // strlen (Debug())
 
 namespace NET {                                                       // WiFi and clock subsystem
@@ -69,15 +70,13 @@ static void applyTimezone() {                                         // keeps t
 /**
  * Pauses for a short interval while allowing background tasks to run
  * (yield() in a tight loop) - used for network retry/DHCP polling delays.
+ * The WiFi connecting effect keeps moving meanwhile.
  *
  * @param ms Milliseconds to wait.
  * @returns void — blocks for ms milliseconds, yielding, as a side effect.
  */
 static void WaitWithYield(uint32_t ms) {                            // busy-waits for ms while yielding to background tasks
-    unsigned long start = millis();                                  // start timestamp
-    while ((millis() - start) < ms) {                                 // loop until the requested duration has elapsed
-        yield();                                                       // let background tasks (WiFi stack, etc.) run
-    }
+    WIFIFX::Wait(ms);                                                 // draws the connecting effect and yields
 }
 
 /**
@@ -91,6 +90,8 @@ static void WaitWithYield(uint32_t ms) {                            // busy-wait
  * @returns void — initializes WiFi/NTP and schedules the health-check task as a side effect.
  */
 void Setup() {                                                        // initializes the network stack at boot
+    const uint32_t fxStart = millis();                                 // start of the connecting effect
+    WIFIFX::Tick();                                                    // start it before the first question to the WiFi chip
     Connect();                                                         // start the WiFi handshake
 
     uint8_t ticks = (uint8_t)(NET_CONNECT_TIMEOUT * 2);                // 500ms ticks within the connect timeout
@@ -104,7 +105,10 @@ void Setup() {                                                        // initial
     (void)elapsed;                                                     // unused beyond tracking, silence the warning
 
     if (IsConnected()) {                                               // WiFi came up within the timeout
+        while (millis() - fxStart < WIFIFX_BOOT_MIN_MS) WaitWithYield(WIFIFX_FRAME_MS); // a fast link would hide the effect, show it for its minimum time
         NET_WifiSt = netWifiOK;                                        // mark WiFi state as OK
+        NET_Connected = true;                                          // the cached state is not refreshed before loop() runs
+        WIFIFX::Wait(WIFIFX_BLINKS * WIFIFX_BLINK_MS + WIFIFX_FRAME_MS); // show the green blinks before the slow steps below
         IPAddress ip = getIP();                                        // wait for a DHCP-assigned IP
         APP::termMsgLog(APP_LOG_INF, APP_SRC_NET, "NET", "Setup", "WiFi connected, IP [%d.%d.%d.%d] RSSI [%d] dBm",
             ip[0], ip[1], ip[2], ip[3], (int)WiFi.RSSI());             // log the successful connection
@@ -178,7 +182,7 @@ void Connect() {                                                      // disconn
     strcpy_P(passBuf, WIFI_PASS);                                      // copy the password out of PROGMEM
     DLOG_NET("WiFi.begin(\"%s\")", ssidBuf);                          // log the attempt (name only, never the password)
     g_lastBegin = millis();                                           // remember when this attempt started
-    WiFi.setTimeout(TimeNow == 0 ? NET_CONNECT_TIMEOUT * 1000UL : NET_BEGIN_WAIT_MS); // booting: wait for the link; running: return at once, the WiFi chip keeps connecting in the background
+    WiFi.setTimeout(NET_BEGIN_WAIT_MS);                               // return at once, the WiFi chip keeps connecting in the background; Setup() does its own waiting
     WiFi.begin(ssidBuf, passBuf);                                      // start the WiFi handshake
 }
 

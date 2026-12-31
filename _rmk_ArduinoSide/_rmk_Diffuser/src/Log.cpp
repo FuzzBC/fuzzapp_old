@@ -72,6 +72,7 @@ void cmdDebugInfo() {                                                 // serial/
     uint8_t code = STRIP::stripStatusCode();                          // encoded current strip mode/effect
     dbgPrintf ("%-14s: %u (%s)   dual=%s\n", "Status", code, STRIP::stripStatusName(code), g_effectDual ? "yes" : "no"); // decoded status name and dual-colour flag
     dbgPrintf ("%-14s: %u/255\n", "Brightness", g_stripBrightness);  // current brightness scale
+    dbgPrintf ("%-14s: %u/255\n", "Max bright", STRIP::maxBrightness()); // strip maximum set by the user
     dbgPrintf ("%-14s: %ums/frame\n", "Speed", g_effectTickMs);      // current animated-effect frame period
     dbgPrintf ("%-14s: #%02X%02X%02X\n", "Base1", g_effectBase1.r, g_effectBase1.g, g_effectBase1.b); // primary effect seed colour
     dbgPrintf ("%-14s: #%02X%02X%02X\n", "Base2", g_effectBase2.r, g_effectBase2.g, g_effectBase2.b); // secondary effect seed colour

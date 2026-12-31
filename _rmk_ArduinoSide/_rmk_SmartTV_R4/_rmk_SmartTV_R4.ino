@@ -34,7 +34,7 @@
  *   AppLink    phone protocol, colour sync      DifLink   diffuser commands
  *   Net        WiFi and NTP clock               Mqtt      cloud link
  *   Eeprom     settings, colours                MqttCred  cloud login
- *   Telnet, Debug, Diag                         console, log, reports
+ *   WifiFx     WiFi connecting effect (COM)     Telnet, Debug, Diag  console, log, reports
  *
  * HOW IT RUNS
  *   There are no interrupts and no threads of our own. loop() polls the
@@ -56,7 +56,10 @@
 #include "src/Eeprom.h"                                               // settings and colours saved in EEPROM
 #include "src/Udpraw.h"                                               // ambilight stream receiver
 #include "src/Bme.h"                                                  // BME280 temperature and humidity
+#include "src/PowerTest.h"                                            // supply stability test
+#include "src/Ina.h"                                                  // INA219 supply voltage and current
 #include "src/Net.h"                                                  // WiFi link and NTP clock
+#include "src/WifiFx.h"                                               // WiFi connecting effect on the COM LEDs
 #include "src/AppLink.h"                                              // phone-app protocol
 #include "src/DifLink.h"                                              // link to the aroma diffuser
 #include "src/Mqtt.h"                                                 // MQTT cloud link
@@ -72,6 +75,7 @@ void setup() {                                                        // runs on
 
     Debug::log("~ SETUP ~ %s", FW_NAME);                              // announce the boot
 
+    LED::Setup();           // NeoPixel strips + pixel-order shuffle + refresh task; comes first, the WiFi connecting effect needs it
     NET::Setup();           // WiFi connect (blocking, bounded) + first NTP attempt
     NET::RTC_Begin();       // NTP sync (must follow WiFi) - no-op if Setup() already got it
     UDPRAW::UdpSet();       // ambilight UDP socket, port 5568 (see UDPRAW::Setup()'s own WiFi guard)
@@ -83,16 +87,15 @@ void setup() {                                                        // runs on
     BME::Setup();           // I2C temperature/humidity
     LISENS::Setup();        // analog ambient light sensor
     EE::Read();             // load persisted settings (schema+CRC gated, see Eeprom.cpp)
+    LED::LoadLimits();      // maximum-brightness settings that were never set get their default
     EE::SelfTest();         // verify last boot's EEPROM pattern actually survived
-
-    LED::Setup();           // NeoPixel strips + pixel-order shuffle + refresh task
 
     TELNET::Setup();        // listens on port 23, mirroring stays OFF until SET_TELNET_ENABLE
 
     pinMode(MOTION_PIN_COM, INPUT);                                   // COM motion sensor, drives its line itself, HIGH = motion
     pinMode(MOTION_PIN_BED, INPUT_PULLUP);                            // BED motion sensor, pull-up keeps the line defined, LOW = motion
 
-    delay(1000);                                                      // let the motion sensors settle
+    WIFIFX::Wait(1000);                                               // let the motion sensors settle, the connecting effect keeps moving
 
     NET::SetModemWait(NET_MODEM_WAIT_MS);                             // from here on a lost modem answer may cost 1 s, not 10 s
     Debug::log("~ LOOP ~");                                           // boot finished
@@ -127,6 +130,7 @@ void loop() {                                                         // runs fo
     wasSerialLive = isSerialLive;                                     // remember for the next pass
 
     PROF(PH_APP_LOOP, APP::Loop());                                   // read and run commands from the phone (UDP)
+    WIFIFX::Tick();                                                   // WiFi connecting effect, also while an ambilight stream runs
     PROF(PH_DIF_LOOP, DIF::Loop());                                   // read answers from the diffuser
     PROF(PH_DIF_TICK_ASYNC, DIF::TickAsyncSend());   // advance any staged diffuser send one non-blocking step
     PROF(PH_SCHED_RUN, SCHED::RunTasks(TimeNow));                     // run every task that is due (animations, polls, saves)
@@ -155,7 +159,7 @@ void loop() {                                                         // runs fo
     // UDPRAW::Loop() above), so the very tick a stream starts already
     // stops competing for the WiFi link. DIF::Loop() stays ungated - the
     // profiler showed it's cheap (avg ~1.4ms), not a contributor.
-    if (!UDPRAW::State.Status) {                                      // no ambilight stream running
+    if (!UDPRAW::State.Status && !WIFIFX::Finishing()) {              // no ambilight stream, and no green blinks that a cloud login would freeze
         PROF(PH_MQTT_LOOP, MQTT::Loop());                             // service the cloud link
     }
 
@@ -181,6 +185,9 @@ void loop() {                                                         // runs fo
     } else {                                                          // lights switched off: only the console still needs service
         PROF(PH_TELNET_LOOP, TELNET::Loop());                         // service the Telnet console
     }
+
+    INA::Tick(TimeNow);                                               // read the supply voltage and current once per second
+    PWRTEST::Tick(TimeNow);                                           // supply stability test, does nothing unless LEDsTools started it
 
     // Coalesced app colour sync: flush at most one TELEM_COLOR_SYNC frame
     // per FPS period, draining every LED marked dirty since the last flush.

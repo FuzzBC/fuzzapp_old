@@ -77,6 +77,14 @@
 // used to be two separate values (120 / 100); merged into one so the
 // dial, the gamma curve, and every cap in Led.cpp agree on one number.
 #define LED_BRIGHTNESS_MAX  100                                        // shared brightness ceiling for every zone including HB
+// Maximum brightness per part, settings EE_HB_MAX, EE_TV_MAX and EE_DIF_MAX.
+// Output is scaled so that brightness 100 becomes this LED level (0-255), so
+// they, not the ceiling above, decide the highest current. HeartBeat starts lower because that strip hangs on the
+// 5 V converter, which sagged to 4.4 V with the whole strip white at 100.
+#define LED_HB_MAX_DEFAULT   80                                        // HeartBeat strip
+#define LED_TV_MAX_DEFAULT  100                                        // 12 V strips: TV, COM, UCOM, BED and LAMP
+#define DIF_MAX_DEFAULT     255                                        // diffuser strip, 255 = the full strip; stored in the diffuser, our setting mirrors it
+#define LED_MAX_LOWEST       20                                        // lowest value accepted for these settings
 #define LED_REFRESH_TIME   1000                                        // periodic full-strip refresh interval, ms
 #define LED_FPS_OPTIONS_TOTAL   9                                      // number of selectable FPS presets
 #define LED_FPS_DEFAULT_INDEX   5                                      // default FPS preset index
@@ -115,7 +123,7 @@ extern const uint8_t LED_FPS_TABLE[LED_FPS_OPTIONS_TOTAL] PROGMEM;    // per-tic
 #define NET_CONNECT_TIMEOUT 10UL                                       // max time to wait for an initial WiFi connect, seconds
 #define NET_RETRY_DELAY     30UL                                      // delay between two WiFi.begin() attempts, seconds
 #define NET_RETRY_POLL       3UL                                      // how often a running attempt is checked, seconds
-#define NET_BEGIN_WAIT_MS  100UL                                      // longest WiFi.begin() may block once loop() is running, ms
+#define NET_BEGIN_WAIT_MS  100UL                                      // longest WiFi.begin() may block, ms
 #define NET_MODEM_WAIT_MS 1000UL                                      // longest wait for one answer of the WiFi chip while running, ms (library default: 10000)
 #define NET_SEND_WAIT_MS   100UL                                      // the same limit while sending one UDP packet to the app, ms
 #define NET_SEND_LIMIT_MS  500UL                                      // longest time spent on repeating one failed UDP packet, ms
@@ -124,6 +132,17 @@ extern const uint8_t LED_FPS_TABLE[LED_FPS_OPTIONS_TOTAL] PROGMEM;    // per-tic
 #define NET_IP_TIMEOUT      10UL                                       // max time to wait for a DHCP-assigned IP, seconds
 #define NET_TIMEZONE             2                                    // winter (standard) offset from UTC, hours; Net.cpp adds 1 h in EU summer time
 #define NET_CHECK_INTERVAL     500                                     // minimum interval between cached-connectivity refreshes, ms
+
+// WiFi connecting effect on the COM LEDs, see WifiFx.cpp
+#define WIFIFX_BRIGHTNESS     60                                      // effect brightness before the room-light correction, 0-APP_BRIGHT
+#define WIFIFX_FRAME_MS     30UL                                      // time between two frames, ms
+#define WIFIFX_FILL_MS    1300UL                                      // time the light needs from the centre to both ends, ms
+#define WIFIFX_CYCLE_MS   1500UL                                      // one fill plus its fade-out, ms
+#define WIFIFX_BLINK_ON_MS 350UL                                      // lit part of one green blink, ms
+#define WIFIFX_BLINK_MS    600UL                                      // one green blink with its pause, ms
+#define WIFIFX_BLINKS        2UL                                      // number of green blinks once connected
+#define WIFIFX_DEBOUNCE_MS 1500UL                                     // a lost link must stay down this long before the effect starts, ms
+#define WIFIFX_BOOT_MIN_MS 3000UL                                     // shortest time the blue effect shows at power-on, ms (two cycles)
 #define _HH  0                                                          // hour field index into a 6-element time array
 #define _MI  1                                                          // minute field index into a 6-element time array
 #define _SS  2                                                          // second field index into a 6-element time array
@@ -143,6 +162,7 @@ extern const uint8_t LED_FPS_TABLE[LED_FPS_OPTIONS_TOTAL] PROGMEM;    // per-tic
 #define APP_TRANSPORT_UDP        0                                     // transport id: local UDP
 #define APP_TRANSPORT_MQTT       1                                     // transport id: MQTT cloud
 #define APP_ACK_DEDUP_MS      3000   /* re-ack (don't re-run) a repeated seq within this window */ // dedup window for a resent command seq, ms
+#define POWER_REPEAT_MS   10000                                       // an unchanged supply reading is sent again after this long, ms
 #define KeepAlive_MS      10000                                       // app-link keep-alive ping interval, ms
 #define APP_ALIVE_TIMEOUT_MS  30000   /* aligned with LIVENESS_TIMEOUT_MS below - same 30s ceiling across app/Telnet/Serial */ // app-link liveness timeout, ms
 #define APP_FAULT_WIFI        0x0001                                   // fault bit: WiFi unstable
@@ -321,6 +341,7 @@ enum EE_Settings {                                                      // setti
     // Led.cpp's setDualColorMapping(), which is the single place that pulls
     // every zone's dual-color brightness fresh from EEPROM.
     EE_HB_BRIGHTNESS = 45,                                            // HeartBeat brightness in dual-colour mode
+    EE_HB_MAX = 46, EE_TV_MAX = 47, EE_DIF_MAX = 48,                  // maximum brightness of HeartBeat, the 12 V strips and the diffuser, LED_MAX_LOWEST..255
 };
 
 /* =========================================================================== */

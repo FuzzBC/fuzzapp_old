@@ -20,6 +20,10 @@ void stripOff();                                                        // turn 
 uint8_t stripStatusCode();                                              // encode current strip mode/effect as status code
 const char* stripStatusName(uint8_t code);                             // decode status code to display name
 void tickStripEffect();                                                 // timed tick driving animated effect frames
+void loadMaxBrightness();                                               // read the strip maximum from EEPROM
+bool setMaxBrightness(uint8_t pct);                                     // change the strip maximum, false = out of range
+uint8_t maxBrightness();                                                // current strip maximum, 0-255
+void tickMaxBrightness();                                               // save a changed maximum once it settled
 void tickStripFade();                                                   // timed tick fading current colours toward targets
 void tickStripOowChase();                                               // timed tick driving out-of-water chase
 void tickStripParfumBreathe();                                          // timed tick driving parfum breathe effect

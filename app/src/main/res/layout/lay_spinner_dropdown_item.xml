@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dropdown-list row for the DBG > REALTIME popup's interval Spinner
+     (MainActivity._openRealtimeMonitor()) - see lay_spinner_item.xml's
+     doc comment for why this needs its own explicit colors. Gives each
+     row its own dark background (not just text color) since the popup
+     window itself would otherwise use AppCompat.Light's default light
+     background, regardless of what color this TextView's text is. -->
+<TextView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@color/debug_cell_bg"
+    android:textColor="@color/contrast_text_light"
+    android:textSize="11sp"
+    android:fontFamily="monospace"
+    android:padding="10dp" />

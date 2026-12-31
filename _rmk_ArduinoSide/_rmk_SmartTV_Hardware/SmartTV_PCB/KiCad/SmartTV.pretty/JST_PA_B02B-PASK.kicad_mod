@@ -1,0 +1,108 @@
+(footprint "JST_PA_B02B-PASK"
+	(version 20241229)
+	(generator "pcbnew")
+	(generator_version "9.0")
+	(layer "F.Cu")
+	(property "Reference" "REF**"
+		(at 0 0 0)
+		(layer "F.SilkS")
+		(hide yes)
+		(uuid "7a8bb392-9e38-4b75-824c-b63b98379d49")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Value" "B02B-PASK"
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "872f906c-cb7d-48a1-92e3-513b797bcbbf")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Datasheet" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "d38fc0b0-126c-4429-adc2-062f79b32040")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Description" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "9eb08a05-afb9-40cf-bc66-cc0c7dbecd9c")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(attr through_hole)
+	(fp_rect
+		(start -3.12 -3.52)
+		(end 3.12 3.52)
+		(stroke
+			(width 0.12)
+			(type default)
+		)
+		(fill no)
+		(layer "F.SilkS")
+		(uuid "871223e5-20c9-495e-a02c-4ae1cf101315")
+	)
+	(fp_rect
+		(start -3.5 -3.9)
+		(end 3.5 3.9)
+		(stroke
+			(width 0.05)
+			(type default)
+		)
+		(fill no)
+		(layer "F.CrtYd")
+		(uuid "05f5df2f-e486-4d73-b8d9-ceef9188b4d5")
+	)
+	(pad "1" thru_hole roundrect
+		(at -1 0)
+		(size 1.3 1.75)
+		(drill 0.8)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(roundrect_rratio 0.25)
+		(thermal_bridge_angle 45)
+		(uuid "92587934-b227-436d-a2b0-dd668776fec1")
+	)
+	(pad "2" thru_hole oval
+		(at 1 0)
+		(size 1.3 1.75)
+		(drill 0.8)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(thermal_bridge_angle 45)
+		(uuid "e352336e-d9dd-48bc-a86b-d9820eae81b3")
+	)
+	(embedded_fonts no)
+	(model "${KIPRJMOD}/m/PA2.step"
+		(offset
+			(xyz 0 0 0)
+		)
+		(scale
+			(xyz 1 1 1)
+		)
+		(rotate
+			(xyz 0 0 0)
+		)
+	)
+)

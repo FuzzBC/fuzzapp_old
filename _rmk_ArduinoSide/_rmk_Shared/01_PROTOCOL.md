@@ -144,13 +144,16 @@ which SmartTV mostly relays unmodified). `Dir` = `→` sender-initiated command,
 | 0x30 | `TELEM_STATUS` | ⇐ | tv(1B) + motion(1B) + udpraw(1B) + ambient(1B) + diffuser-summary(1B) | — | dirty-gated |
 | 0x31 | `TELEM_CLIMATE` | ⇐ | temp(1B signed) + humidity(1B) | — | dirty-gated |
 | 0x32 | `TELEM_LUX` | ⇐ | level (1B, 1-5) | — | dirty-gated |
-| 0x33 | `TELEM_LINK` | ⇐ | rssi-bucket(1B, 0-4) + wifi-state(1B) | — | dirty on bucket change |
+| 0x33 | `TELEM_LINK` | ⇐ | rssi-bucket(1B, the signal as \|dBm\|, 0=no link) + wifi-state(1B, 0=ok, 1=lost, 2=retrying) | — | sent when the bar count (0-4) or the state changes |
 | 0x34 | `TELEM_FAULTS` | ⇐ | bitmask (2B) | — | on transition, and unconditionally re-synced on welcome/reconnect |
 | 0x35 | `TELEM_TEST_MODE` | ⇐ | mode (1B) | — | on entry + self-cancel |
 | 0x36 | `TELEM_DEVICE_ID` | ⇐ | device_id (12B ASCII hex, `NET::DeviceId()`) | — | on HELLO burst only |
 | 0x37 | `TELEM_DEBUG_FLAGS` | ⇐ | normal_mask(2B) + verbose_mask(2B) | — | reply to `DEBUG_FLAGS_QUERY`, pushed after every `SET_DEBUG_FLAGS` |
 | 0x38 | `WIDGET_STATUS_QUERY` | → | — | none | on demand (widget background/manual refresh) |
 | 0x39 | `TELEM_WIDGET_STATUS` | ⇐ | temp(1B signed) + humidity(1B) + diffuser_pct(1B, 0xFF="still learning") + no_water(1B, 0/1) | — | reply to `WIDGET_STATUS_QUERY` |
+| 0x3C | `TELEM_POWER` | ⇐ | millivolts(2B) + milliamps(2B) + status(1B, 0=no sensor, 1=ok, 2=over range) | — | read every 1 s (5 s during an ambilight stream), sent on a change of ≥20 mV / ≥10 mA or of status, repeated about every 10 s even if unchanged (10-20 s without a sensor), and once after `HELLO` |
+| 0x3D | `SET_POWER_TEST` | → | mode(1B, 0=end, 1=measure, 2=measure at maximum load, 3=renew) + max_ma(2B) + min_mv(2B) | FAST | supply stability test, see below; ends 6 s after the last command |
+| 0x3E | `TELEM_POWER_TEST` | ⇐ | state(1B, 0=ended, 1=measuring, 2=maximum load) + level_pct(1B) + reason(1B, 0=none, 1=over current, 2=low voltage, 3=over 3.2 A, 4=sensor lost, 5=complete) + diffuser(1B, 1=takes part) + millivolts(2B) + milliamps(2B) + status(1B, as in `TELEM_POWER`) | — | every 0.5 s while the test runs |
 
 `TELEM_DEVICE_ID` was originally how the app learned this board's MQTT
 device id when it was derived from the WiFi MAC, but that required a local
@@ -165,6 +168,38 @@ screen widget's background/manual refresh: one request, one reply, no HELLO
 handshake or settings/color burst - shrinks the widget's connect-to-done
 window on a background MQTT fetch down to the minimum possible round trip
 (see `WidgetStatusFetcher.java`).
+
+`TELEM_POWER` carries the 12 V supply voltage and current from the INA219
+(I2C 0x40, 0.1 ohm shunt, up to 3.2 A) to the pill next to the Arduino/WiFi
+badge in the app's TERM tab. It is its own opcode instead of extra fields in
+`TELEM_LINK`, because `TELEM_LINK` is only sent when the number of WiFi bars
+changes, which can be hours apart. Without a sensor the board sends status 0
+with 0 mV and 0 mA and the app shows zeros. The app shows dashes, never the
+last value, only while it gets nothing from the board; the 10 s repeat brings
+the value back after a reconnect. App versions before 8.059 do not know this
+opcode and print "OPCODE NOT HANDLED" for each one, so update the app first.
+LEDsTools shows the same reading in the "Supply" tile at the top of its
+SmartTV tab, by the same zeros/dashes rule. It stays live only while the board
+has the tool as its client; the board stops sending 30 s after the tool's last
+message, and then the tile shows dashes (Keep-alive on prevents that).
+
+`SET_POWER_TEST`/`TELEM_POWER_TEST` are the supply stability test behind
+LEDsTools' Supply graph (a click on the Supply tile). The board measures and
+sends every 0.5 s; mode 2 also drives every load to its maximum, in 20 % steps
+of 4 s: all LEDs white up to `LED_BRIGHTNESS_MAX`, diffuser continuous with
+white light. The board checks `max_ma`/`min_mv` on every reading, drops the
+load by itself when one is crossed, after 120 s, or 6 s after the last command,
+and puts the LEDs and the diffuser back. Without a sensor mode 2 runs too, but
+then no limit is checked; only the time, the stop command and the 6 s remain.
+The PC sends mode 3 (renew) about
+every 2 s. Mode 3 never starts anything, so a board that restarted under load
+answers BLOCKED instead of starting again. The phone app uses modes 0, 1 and 3
+for its own graph (a tap on the supply pill in the TERM tab), without an ACK
+and never mode 2. While mode 2
+runs, the board remembers normal colour, turn-on and shutdown requests for the
+diffuser and applies them only at the end. Nothing is written to the EEPROM.
+The sensor sits on the 12 V side: a drop on the 5 V converter's output does not
+show in these values.
 
 ### Ambient / Test Mode (0x40-0x4F, Link B)
 
@@ -216,10 +251,11 @@ these flags let through in the first place.
 | 0x65 | `DIFFUSER_TURN_ON` | → | mode(1B) + dual-flag(1B) + r1,g1,b1[,r2,g2,b2] + brightness(1B) + effect(1B) + speedMs(1B) | RELAY (B) / FAST (A) | on demand |
 | 0x66 | `DIFFUSER_PARFUM_START` | → | minutes (2B, 1-360) + mode (1B) | RELAY (B) / FAST (A) | on demand |
 | 0x67 | `DIFFUSER_PARFUM_CANCEL` | → | — | RELAY (B) / FAST (A) | on demand |
-| 0x69 | `TELEM_DIFFUSER_STATUS` | ⇐ | mode(1B) + strip(1B) + parfumMin(2B) + usageMin(2B) + avgMin(2B) + refillCount(1B) + lifetimeRefills(2B) — 11B, replaces the old `Ds` 24-char ASCII reply on both links | — | on query / dirty push |
+| 0x69 | `TELEM_DIFFUSER_STATUS` | ⇐ | mode(1B) + strip(1B) + parfumMin(2B) + usageMin(2B) + avgMin(2B) + refillCount(1B) + lifetimeRefills(2B) + forcedShutdown(1B) + maxBrightness(1B, 0-255) — 13B, replaces the old `Ds` 24-char ASCII reply on both links | — | on query / dirty push |
 | 0x6A | `TELEM_DIFFUSER_HISTORY` | ⇐ | count(1B) + up to 10×minutes(2B) | — | on `DIFFUSER_HISTORY_QUERY` |
 | 0x6B | `TELEM_DIFFUSER_USAGE` | ⇐ | accumMin(2B)+avgMin(2B)+refillCount(1B)+lifetimeRefills(2B) | — | dirty-gated, diffuser-reachable only |
 | 0x6C | `TELEM_PARFUM_REMAINING` | ⇐ | minutes (2B) | — | while active, or on drop-to-0 |
+| 0x6D | `DIFFUSER_SET_MAX_BRIGHTNESS` | → | level (1B, 20-255) | FAST (A) | on demand, answered with `TELEM_DIFFUSER_STATUS` |
 
 Result: **8 telemetry+control families instead of the old scheme's ~30 unrelated one-letter prefixes**, one codec
 entry point per family instead of a length-sniffing `switch` on the first 1-2 characters.
@@ -349,3 +385,10 @@ is also a live, continuous correctness check on the codec itself.
   firmware logic, not protocol — covered in 00_PLAN.md, not here.
 - Settings *semantics* (which id means what, ranges, defaults) are a data-model concern — see 00_PLAN.md §5.4;
   this document only defines how a settings id/value pair travels on the wire.
+  Three ids are documented here because app, LEDsTools and board must agree on them. All take 20-255, any other
+  value is refused by `SETTINGS_WRITE` (and replaced by the default if it is what the EEPROM holds):
+  46 `HB_MAX_BRIGHTNESS` (default 80), 47 `TV_MAX_BRIGHTNESS` (default 100, all 12 V strips: TV, COM, UCOM, BED,
+  LAMP), 48 `DIF_MAX_BRIGHTNESS` (default 255). The board scales its output so that brightness 100 becomes this
+  value. Id 48 is only a mirror: the board forwards it with `DIFFUSER_SET_MAX_BRIGHTNESS` (0x6D), the diffuser
+  applies it and keeps it in its own EEPROM, and the board takes over whatever `TELEM_DIFFUSER_STATUS` reports.
+  Mode 2 of `SET_POWER_TEST` respects all three.

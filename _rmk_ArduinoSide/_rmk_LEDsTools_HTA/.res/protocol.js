@@ -151,6 +151,12 @@ var Engine = (function () {                                             // IIFE 
     var ts = nowStamp();                                                // timestamp for this line
     var line = { ts: ts, tag: tag, cls: cls, text: text };             // structured line object, passed to listeners
     logLines.push('[' + ts + '] [' + tag + '] ' + text);               // flat text form, for saveLog()
+    // NOTE: durable auto-logging (Net.appendAutoLog) is NOT hooked here -
+    // this only ever sees device UDP/TCP command/reply traffic. It's hooked
+    // once, in ui.js's recordActivityLine() instead, which is the one point
+    // this feed (via subscribeLog below), compiler/flash output, and the
+    // live Telnet/Serial monitor console all funnel through exactly once -
+    // hooking both would double-log this feed's own lines.
     for (var i = 0; i < logListeners.length; i++) logListeners[i](line); // notify every subscriber
   }
   /**

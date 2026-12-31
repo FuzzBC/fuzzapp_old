@@ -640,6 +640,45 @@ var Net = (function () {                                                // IIFE 
     return parseMonitorStatusFile(text);                               // decode the on-disk status text
   }
   /**
+   * Reads the SmartTV's last supply reading from the %TEMP% status file.
+   * @returns {{seen:number, mv:number|null, ma:number|null, status:number|null}|null} seen = when the board last spoke (epoch ms); nulls until a reading arrived; null if there is no file or it couldn't be read this tick.
+   */
+  function powerStatusFromFile() {
+    var path = shell.ExpandEnvironmentStrings('%TEMP%') + '\\ledstools_power_status.txt'; // fixed status-file path under %TEMP%
+    if (!fso.FileExists(path)) return null;                            // the board has not spoken yet
+    var text;                                                            // holds the file's full contents
+    try {                                                                // reading can race the writer's own atomic rename
+      var stream = fso.OpenTextFile(path, 1, false, 0);                // ForReading, ASCII
+      text = stream.ReadAll();                                          // read the entire file
+      stream.Close();                                                    // release the file handle
+    } catch (e) { return null; }                                         // transient - just retry next poll
+    var lines = text.replace(/\r\n/g, '\n').split('\n');               // epoch ms, mV, mA, status
+    var seen = parseInt(lines[0], 10), mv = parseInt(lines[1], 10), ma = parseInt(lines[2], 10), st = parseInt(lines[3], 10); // '-' parses to NaN
+    if (isNaN(seen)) return null;                                       // unusable file
+    var has = !isNaN(mv) && !isNaN(ma) && !isNaN(st);                  // whether a reading is in there
+    return { seen: seen, mv: has ? mv : null, ma: has ? ma : null, status: has ? st : null }; // hand back the decoded values
+  }
+  /**
+   * Reads the last samples of the supply stability test from the %TEMP% status file.
+   * @returns {Object[]} {stamp (epoch ms), state, level, reason, dif, mv, ma, status}, oldest first; empty if there are none or the file couldn't be read this tick.
+   */
+  function powerTestSamples() {
+    var path = shell.ExpandEnvironmentStrings('%TEMP%') + '\\ledstools_power_test.txt', text; // fixed status-file path under %TEMP%
+    if (!fso.FileExists(path)) return [];                              // no test since the relay started
+    try {                                                                // reading can race the writer's own atomic rename
+      var stream = fso.OpenTextFile(path, 1, false, 0);                // ForReading, ASCII
+      text = stream.ReadAll();                                          // read the entire file
+      stream.Close();                                                    // release the file handle
+    } catch (e) { return []; }                                           // transient - just retry next poll
+    var out = [];                                                       // decoded samples
+    text.replace(/\r\n/g, '\n').split('\n').forEach(function (l) {     // one sample per line
+      var f = l.split(' '); if (f.length !== 8) return;                // blank last line
+      for (var i = 0; i < 8; i++) f[i] = parseInt(f[i], 10);           // all fields are whole numbers
+      out.push({ stamp: f[0], state: f[1], level: f[2], reason: f[3], dif: f[4], mv: f[5], ma: f[6], status: f[7] });
+    });
+    return out;
+  }
+  /**
    * Parses on-disk monitor status text.
    * @param {string} body - the raw file contents.
    * @returns {{serial:Object, telnet:Object}} decoded status for each monitor kind.
@@ -689,6 +728,34 @@ var Net = (function () {                                                // IIFE 
   function ensureFolder(path) {
     if (!fso.FolderExists(path)) fso.CreateFolder(path);               // only create it if it isn't already there
   }
+
+  // ---------------------------------------------------------- auto-log
+  // Durable, zero-effort record of every activity-log line (protocol.js's
+  // logAppend() calls this on every SENT/RECV/error line) - one file per
+  // calendar day, next to the HTA under .\logs\, append-only. Exists so a
+  // session's full command/reply trail survives even if nobody ever clicks
+  // "Save Log" - the exact gap that lost the diffuser history entry: the
+  // in-memory logLines[] (and the console UI built from it) both die with
+  // the window, this doesn't. Same "must never itself break anything"
+  // reasoning as debugLog() above - best-effort, swallow every failure.
+  /**
+   * Appends a timestamped line to today's auto-log file.
+   * @param {string} line - the fully-formatted "[ts] [tag] text" line to append.
+   * @returns {void}
+   */
+  function appendAutoLog(line) {
+    try {                                                                // must never itself be the thing that breaks
+      var dir = BASE_DIR + '\\logs';                                     // logs live next to the HTA, not buried in %TEMP%
+      ensureFolder(dir);                                                  // create the folder on first use
+      var d = new Date();                                                 // today's date, for the daily filename
+      var mm = (d.getMonth() + 1 < 10 ? '0' : '') + (d.getMonth() + 1); // zero-padded month
+      var dd = (d.getDate() < 10 ? '0' : '') + d.getDate();              // zero-padded day
+      var path = dir + '\\LEDsTools-rmk-' + d.getFullYear() + '-' + mm + '-' + dd + '.log'; // one file per calendar day
+      var stream = fso.OpenTextFile(path, 8, true, 0); // 8 = ForAppending, create if missing, ASCII # open (or create) today's auto-log
+      stream.WriteLine(line);                                             // append this line
+      stream.Close();                                                     // release the file handle
+    } catch (e) { /* must never be the thing that breaks - best effort only */ } // swallow any failure - logging is best-effort only
+  }
   /**
    * Opens a file in Notepad.
    * @param {string} path - the file path to open.
@@ -702,7 +769,8 @@ var Net = (function () {                                                // IIFE 
     baseDir: BASE_DIR, resDir: RES_DIR,
     sendUdp: sendUdp, sendTcp: sendTcp,
     opCompile: opCompile, opFlash: opFlash, opStop: opStop, opOutput: opOutput, opStatusFromFile: opStatusFromFile,
-    monitorConnect: monitorConnect, monitorDisconnect: monitorDisconnect, monitorStatusFromFile: monitorStatusFromFile,
-    writeTextFile: writeTextFile, ensureFolder: ensureFolder, openInNotepad: openInNotepad, debugLog: debugLog
+    monitorConnect: monitorConnect, monitorDisconnect: monitorDisconnect, monitorStatusFromFile: monitorStatusFromFile, powerStatusFromFile: powerStatusFromFile, powerTestSamples: powerTestSamples,
+    writeTextFile: writeTextFile, ensureFolder: ensureFolder, openInNotepad: openInNotepad, debugLog: debugLog,
+    appendAutoLog: appendAutoLog
   };
 })();

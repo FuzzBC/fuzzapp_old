@@ -90,7 +90,8 @@ void setup() {                                                        // runs on
     g_buzBaseline = sum / BUZZER_CAL_SAMPLES;                        // average the samples into the resting baseline
     LOG::logMsg("BUZZ", "baseline: %d", g_buzBaseline);              // report the calibrated baseline value
 
-    EEPROM.begin(EE_USAGE_SIZE);                                     // reserve the EEPROM emulation region for usage state
+    EEPROM.begin(EE_TOTAL_SIZE);                                     // reserve the EEPROM emulation region
+    STRIP::loadMaxBrightness();                                      // strip maximum set by the user
     USAGE::loadUsageFromEeprom();                                    // load/validate persisted usage state via schema+CRC check
 
     unsigned long now = millis();                                     // reference time for seeding every periodic tick timer
@@ -138,6 +139,7 @@ void loop() {                                                         // runs fo
     STRIP::tickStripEffect();                                        // drive the active animated effect (0-7) animation frame
     STRIP::tickStripOowChase();                                      // drive the out-of-water single-LED chase animation
     STRIP::tickStripParfumBreathe();                                 // drive the parfum breathing fill/drain animation
+    STRIP::tickMaxBrightness();                                      // save a changed strip maximum
     STRIP::tickStripFade();                                          // fade current LED colours toward their targets
 
     TELNET::tickSerial();                                             // collect Serial console characters without blocking, dispatch each full line

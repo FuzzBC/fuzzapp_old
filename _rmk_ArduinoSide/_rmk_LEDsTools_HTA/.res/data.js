@@ -94,7 +94,6 @@ var CATEGORY_META = {                                                   // secti
   'UDP :8472 - settings':          { title: 'Settings',                 color: 'green',  badge: 'SET',  icon: '▣' },
   'UDP :8472 - test mode':         { title: 'Test mode',                color: 'amber',  badge: 'TST',  icon: '▶' },
   'UDP :8472 - ambient/telnet':    { title: 'Ambient / remote telnet',  color: 'purple', badge: 'AMB',  icon: '◐' },
-  'UDP :8472 - mqtt':              { title: 'MQTT cloud credentials',   color: 'muted',  badge: 'MQTT', icon: '☁' },
   'UDP :8472 - diffuser relay':    { title: 'Diffuser relay',           color: 'amber',  badge: 'REL',  icon: '◆' },
   // Runtime debug/verbose flags (DebugConfig.h) - ONE tile like the Android
   // app's single "LOG FLAGS" popup (was 4 separate tiles, one per group -
@@ -207,8 +206,8 @@ var DIFFUSER_COMMANDS = [
   { id: 'DifHistory', opcode: 'DIFFUSER_HISTORY_QUERY', transport: 'udp', section: 'UDP :8439', name: 'Get refill history', label: 'DIFFUSER_HISTORY_QUERY',
     desc: 'Full refill-cycle history on demand -> TELEM_DIFFUSER_HISTORY', params: [], build: buildNoPayload, render: { type: 'diffuser_history' }, custom_panel: 'diffuser_history' },
   { id: 'DifHistoryRemove', opcode: 'DIFFUSER_HISTORY_REMOVE', transport: 'udp', section: 'UDP :8439', name: 'Remove one history entry', label: 'DIFFUSER_HISTORY_REMOVE',
-    desc: 'Removes one stored refill cycle by index; everything after it shifts down',
-    params: [{ key: 'index', type: 'number', label: 'Index', min: 0, max: 9, 'default': 0 }],
+    desc: 'Removes one stored refill cycle by 1-based index (matches Usage.cpp::removeHistoryEntryAt()); everything after it shifts down',
+    params: [{ key: 'index', type: 'number', label: 'Index (1-based)', min: 1, max: 10, 'default': 1 }],
     build: function (v) { return Proto.packDiffuserHistoryRemove(v.index); } },
   { id: 'DifManualRefill', opcode: 'DIFFUSER_MANUAL_REFILL', transport: 'udp', section: 'UDP :8439', name: 'Log a manual refill', label: 'DIFFUSER_MANUAL_REFILL',
     desc: 'Records a refill cycle manually (no physical mode change)', params: [], build: buildNoPayload },
@@ -242,6 +241,14 @@ var DIFFUSER_COMMANDS = [
     ], build: function (v) { return Proto.packDiffuserParfumStart(v.min, parseInt(v.mode, 10)); } },
   { id: 'DifParfumCancel', opcode: 'DIFFUSER_PARFUM_CANCEL', transport: 'udp', section: 'UDP :8439', name: 'Cancel parfum timer', label: 'DIFFUSER_PARFUM_CANCEL',
     desc: 'Cancel an active parfum window', params: [], build: buildNoPayload },
+  { id: 'DifMaxBrightness', opcode: 'DIFFUSER_SET_MAX_BRIGHTNESS', transport: 'udp', section: 'UDP :8439', name: 'Set max brightness', label: 'DIFFUSER_SET_MAX_BRIGHTNESS',
+    desc: 'Strip maximum 20-255 (255 = the full strip), kept in the diffuser\'s own EEPROM',
+    params: [{ key: 'level', type: 'number', label: 'Level', min: 20, max: 255, 'default': 255 }],
+    build: function (v) { return Proto.packDiffuserSetMaxBrightness(v.level); }, render: { type: 'diffuser_status' } },
+  { id: 'DifForceShutdown', opcode: 'DIFFUSER_FORCE_SHUTDOWN', transport: 'udp', section: 'UDP :8439', name: 'Force shutdown (lock)', label: 'DIFFUSER_FORCE_SHUTDOWN',
+    desc: 'Shuts down and locks the diffuser: DIFFUSER_TURN_ON/PARFUM_START get BLOCKED until a plain DIFFUSER_SHUTDOWN is received. Refused (LOCKED) while a Parfum window is active',
+    params: [], build: buildNoPayload,
+    confirm: 'Shut down AND lock the diffuser against further mode changes until a plain shutdown is sent?' },
 
   { id: 'Mode', transport: 'console', section: 'Console (Telnet :23)', name: 'Force mode directly', label: 'M0-M4',
     desc: 'Drive to mode directly. Confirmation is async (real buzzer beep) - re-check with S shortly after',
@@ -276,6 +283,7 @@ var EE_SETTINGS_TABLE = [                                                // [id,
   [0, 'TV', 'select', 10, 0, 0, 'ON EFFECT', ['default', 'random + static', 'mid to out (sep)', 'mid to out (all)', 'half run', 'half run random', '4-anchor expand', '2-anchor expand', 'COM scanner', 'TV center sweep', 'liquid fill', 'pixel boot']],
   [1, 'TV', 'select', 6, 0, 0, 'OFF EFFECT', ['default', 'delay (w tv off)', 'delay (all)', 'Slow TV ~ C ~ UC ~ B ~ L', 'countdown', 'bomb countdown', 'random half', 'TV center sweep']],
   [2, 'TV', 'bar', 0, 0, 180, 'OFF EFFECT TIME (s)', null],
+  [47, 'TV', 'bar', 100, 20, 255, 'MAX BRIGHTNESS', null],
   [17, 'TV', 'bar', 7, 0, 100, 'BRIGHTNESS TV', null],
   [3, 'TV', 'bar', 7, 0, 100, 'BRIGHTNESS COM', null],
   [4, 'TV', 'bar', 40, 0, 100, 'BRIGHTNESS uCOM', null],
@@ -300,12 +308,14 @@ var EE_SETTINGS_TABLE = [                                                // [id,
   [31, 'HB', 'switch', 1, 0, 1, 'DUAL COLOR', null],
   [32, 'HB', 'select', 0, 0, 0, 'EFFECT', ['static', 'white move', 'heartbeat', 'random fade', 'traveling shadow', 'expanding raindrops', 'colors', 'shooting star random', 'random sparkling pop', 'gliding aurora', 'the glitch matrix', 'stochastic plasma', 'digital rain', 'dual pulse sinusoidal', 'rainbow wave pulse']],
   [33, 'HB', 'bar', 8, 1, 150, 'EFFECT SPEED (ms)', null],
+  [46, 'HB', 'bar', 80, 20, 255, 'MAX BRIGHTNESS (above 80 the 5 V supply may drop)', null],
   [34, 'HB', 'select', 3, 0, 0, 'TV ON HB EFFECT', ['fade on', 'center bloom', 'linear sweep', 'quad point']],
   [9, 'AMBILIGHT', 'bar', 60, 0, 100, 'BRIGHTNESS', null],
   // ids 29/30 (BR/CL DELAY + INCREMENT) removed - same reasoning as ids
   // 23-26 above.
   [35, 'DIFFUSER', 'select', 0, 0, 0, 'EFFECT', ['Static', 'Fade', 'Pulse', 'Random', 'Rainbow', 'Sparkle', 'Fire', 'Bounce', 'Confetti']],
   [43, 'DIFFUSER', 'bar', 40, 0, 100, 'BRIGHTNESS', null],
+  [48, 'DIFFUSER', 'bar', 255, 20, 255, 'MAX BRIGHTNESS', null],
   [44, 'DIFFUSER', 'bar', 30, 1, 150, 'EFFECT SPEED (ms)', null],
   [36, 'DIFFUSER', 'select', 2, 0, 0, 'MODE TV', DIF_MODE_CHOICES],
   [37, 'DIFFUSER', 'select', 1, 0, 0, 'MODE MOTION', DIF_MODE_CHOICES],
@@ -329,12 +339,8 @@ var SMARTTV_COMMANDS = [
   { id: 'Keepalive', opcode: 'KEEPALIVE', transport: 'udp', section: 'UDP :8472 - session', ack: false, name: 'Keep-alive ping', label: 'KEEPALIVE',
     desc: 'No ack expected - board suspends TX if it hears nothing for a while', params: [], build: buildNoPayload },
   { id: 'DiagHealth', opcode: 'DIAG_HEALTH', transport: 'udp', section: 'UDP :8472 - session', name: 'Diagnostic - category dump', label: 'DIAG_HEALTH',
-    desc: 'Read-only diagnostic dump, one of 7 real categories - see AppLink.cpp\'s DiagCategory enum (app-side SettingsManager.SET_Debug must stay index-parallel)',
-    direct_buttons: [
-      [Proto.packDiagHealth(0), 'Health'], [Proto.packDiagHealth(1), 'Network'], [Proto.packDiagHealth(2), 'LED'],
-      [Proto.packDiagHealth(3), 'Motion'], [Proto.packDiagHealth(4), 'TV'], [Proto.packDiagHealth(5), 'Task'],
-      [Proto.packDiagHealth(6), 'EEPROM']
-    ] },
+    desc: 'Read-only diagnostic dump, one of 16 categories (Health + one real dump per firmware module) - see Diag.h\'s DIAG::Category enum. This file\'s DIAG_CATEGORIES (below), the Android app\'s SettingsManager.SET_Debug, and the firmware enum must all stay index-parallel.',
+    custom_panel: 'diag_categories' },
 
   { id: 'LedSetColor', opcode: 'LED_SET_COLOR', transport: 'udp', section: 'UDP :8472 - LED', name: 'Set LED color', label: 'LED_SET_COLOR',
     desc: 'Set solid colour on the selected LEDs',
@@ -449,7 +455,25 @@ var SMARTTV_COMMANDS = [
     desc: 'Requests a fresh TELEM_DEBUG_FLAGS push - use to see which modules/tiers are currently live',
     params: [], build: buildNoPayload },
 
-  { id: 'SetMqttCreds', opcode: 'SET_MQTT_CREDENTIALS', transport: 'udp', section: 'UDP :8472 - mqtt', name: 'Set MQTT cloud credentials', label: 'SET_MQTT_CREDENTIALS',
+  // DBG > REALTIME popup's live-monitor stream. Picking a preset segment
+  // (OFF, or one of the ms values) doesn't just send one arm request -
+  // it also starts/re-times a JS-side re-arm loop (see
+  // buildLiveMonitorPanel() in ui.js) that resends SET_LIVE_MONITOR(on=1)
+  // at that cadence for as long as it stays selected, since the board
+  // auto-disarms on its own ~5s after the last arm/re-arm if nothing
+  // re-arms it. Picking a different preset takes effect immediately, no
+  // separate stop-first step; OFF disarms immediately. Watch
+  // TELEM_LIVE_MONITOR arrive in the activity log below (or the auto-log
+  // file) while armed - one frame every ~200ms, decoded generically like
+  // every other opcode (see protocol.js's decodePayload()).
+  { id: 'SetLiveMonitor', opcode: 'SET_LIVE_MONITOR', transport: 'udp', section: 'UDP :8472 - session', name: 'Start/stop live-monitor stream', label: 'SET_LIVE_MONITOR',
+    desc: 'Pick an interval to arm/re-arm SET_LIVE_MONITOR(on=1) at that cadence (keeping the board\'s ~5s lease alive) - switching presets takes effect immediately, live. OFF sends on=0 once. Payload: TV sense pin (raw+debounced), motion COM/BED, light sensor (raw+bracket), WiFi RSSI + free RAM.',
+    custom_panel: 'live_monitor',
+    // preset choices for the interval segmented control (buildLiveMonitorPanel(),
+    // ui.js), all comfortably under the board's ~5s lease (see the note above).
+    interval_presets_ms: [300, 500, 1000, 1500, 2000, 3000, 4000] },
+
+  { id: 'SetMqttCreds', opcode: 'SET_MQTT_CREDENTIALS', transport: 'udp', section: 'UDP :8472 - session', name: 'Set MQTT cloud credentials', label: 'SET_MQTT_CREDENTIALS',
     desc: 'userLen(u8)+user+passLen(u8)+pass, raw bytes - hand-built (raw field in protocol_table.json)',
     params: [
       { key: 'user', type: 'text', label: 'Username', 'default': '' },
@@ -488,7 +512,11 @@ var SMARTTV_COMMANDS = [
     ], build: function (v) { return Proto.packDiffuserParfumStart(v.min, parseInt(v.mode, 10)); }, timeout_ms: 4500 },
   { id: 'DifParfumCancel_relay', opcode: 'DIFFUSER_PARFUM_CANCEL', transport: 'udp', section: 'UDP :8472 - diffuser relay', name: 'Cancel diffuser parfum timer (relay)', label: 'DIFFUSER_PARFUM_CANCEL',
     desc: 'Cancel active parfum via the relay. Ack is REJECTED, not OK, if parfum was not actually running',
-    params: [], build: buildNoPayload, timeout_ms: 4500 }
+    params: [], build: buildNoPayload, timeout_ms: 4500 },
+  { id: 'DifForceShutdown_relay', opcode: 'DIFFUSER_FORCE_SHUTDOWN', transport: 'udp', section: 'UDP :8472 - diffuser relay', name: 'Force shutdown diffuser (relay, lock)', label: 'DIFFUSER_FORCE_SHUTDOWN',
+    desc: 'Shuts down and locks the diffuser via the relay: TURN_ON/PARFUM_START get BLOCKED until a plain DIFFUSER_SHUTDOWN is received. Ack is deferred until the diffuser itself answers - allow extra time',
+    params: [], build: buildNoPayload, timeout_ms: 4500,
+    confirm: 'Shut down AND lock the diffuser against further mode changes until a plain shutdown is sent?' }
 ];
 
 /* Runtime debug/verbose flags (DebugConfig.h) - one row per SmartTV
@@ -535,5 +563,23 @@ var DEBUG_FLAG_ENTRIES = DBG_FLAG_MODULES.map(function (m) {           // synthe
     ] };
 });
 SMARTTV_COMMANDS = SMARTTV_COMMANDS.concat(DEBUG_FLAG_ENTRIES);         // append the synthesized per-module debug-flag commands
+
+/* DiagHealth's 16 categories (HEALTH + one per DBG::Module), derived
+ * straight from DBG_FLAG_MODULES above so the two lists' group ids can
+ * never drift apart - only the display name differs from the raw module
+ * name for a few entries (matches the Android app's SettingsManager.
+ * SET_Debug labels, both index-parallel with Diag.h's DIAG::Category
+ * enum). Consumed by ui.js's buildDiagCategories() - the pinned-HEALTH +
+ * grouped-drill-down panel behind the DiagHealth command's cmd-item. */
+var DIAG_CATEGORY_DISPLAY_NAME = {                                       // module name -> friendlier display name, only where they differ
+  NET: 'NETWORK', HB: 'HEARTBEAT', EE: 'EEPROM', UDPRAW: 'AMBILIGHT',
+  BME: 'CLIMATE', LISENS: 'LIGHT SENSOR', APP: 'APP LINK', DIF: 'DIFFUSER',
+  MQTTCRED: 'MQTT CREDS', TASK: 'SCHEDULER'
+};
+var DIAG_CATEGORIES = [{ idx: 0, name: 'HEALTH', group: null }].concat(  // category 0 = HEALTH, pinned - no group
+  DBG_FLAG_MODULES.map(function (m) {
+    return { idx: m.idx + 1, name: DIAG_CATEGORY_DISPLAY_NAME[m.name] || m.name, group: m.group };
+  })
+);
 
 var COMMAND_TABLES = { diffuser: DIFFUSER_COMMANDS, smarttv: SMARTTV_COMMANDS }; // device key -> that device's full command list, consumed by ui.js

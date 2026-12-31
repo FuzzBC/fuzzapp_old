@@ -1,0 +1,16 @@
+PRINTARE, fiecare folder separat. Intai 3.Teste, apoi 1.Cutie si 2.Capac.
+
+3.Teste (72 x 106 x 41 mm)
+  00_all_tests.stl are toate cele 3 probe: clema, monitorul de baterie, sursa de 5V.
+1.Cutie (149 x 171 x 55 mm)
+2.Capac (149 x 171 x 15 mm)
+Clemele se pun cu firele in jos, cu clapetele spre mijlocul cutiei. Firele se prind in clema inainte de a o apasa in suport.
+Suportul pentru INA219 face parte din cutie, nu se printeaza separat.
+
+Suruburi: capac 4 x M3 x 12 cu cap ingropat, placa PCB 4 x M3 x 6 (nu mai lungi), Arduino 4 x M3 x 8.
+
+Inainte de cutie si capac verifica grosimea cablurilor. Maximum (mm):
+  TV 5, LUMINA 5, PIR BED 6, COM+BME 7, LED semnal 6, alimentare benzi LED (TV+BED, HB inceput, HB sfarsit) 7 fiecare, locul liber 14 x 8, toate firele de 12V impreuna 11.
+  Mai subtiri e in regula. Cablurile nu se prind; bride sunt doar la sursa de 5V (2 bucati, max 4,8 mm latime).
+
+Toate: PLA, umplere 100%, strat 0,2 mm, 3 pereti, fara suporturi. Fisierele sunt deja asezate corect.

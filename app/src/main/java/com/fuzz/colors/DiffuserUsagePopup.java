@@ -48,6 +48,7 @@ import android.widget.TextView;                                       // header/
  *                    -----------o-----------
  *                    [ CONTINUOUS ][ 10 SEC ]
  *                    [    OFF    ][  START  ]
+ *                [    FORCE SHUTDOWN    ]      &lt;- locks the diffuser off
  *                [        CLOSE      ]
  *
  *              The Parfum section is a true inline accordion, not a
@@ -65,11 +66,24 @@ import android.widget.TextView;                                       // header/
  *              directly, so ParfumPopup itself is no longer reachable from
  *              anywhere in the app - see its own class doc.
  *
+ *              FORCE SHUTDOWN (below the Parfum accordion) is the "shut the
+ *              diffuser down for this session, no matter what" option: it
+ *              immediately turns the diffuser off and locks it against any
+ *              further mode-changing command - this app's own turn-on/parfum-
+ *              start, and just as importantly SmartTV_R4's automatic auto-on/
+ *              idle-pulse triggers - until a plain shutdown is received
+ *              (SmartTV's own auto-off when everything goes idle, most
+ *              commonly). There's deliberately no "unlock" button here: the
+ *              lock is meant to be cleared by that natural cycle, not by
+ *              re-tapping this. See DataSend.sendDiffuserForceShutdown() and
+ *              ProtoLink.cpp's DIFFUSER_FORCE_SHUTDOWN case (Diffuser
+ *              firmware) for the actual lock behavior.
+ *
  *              Usage (see StatusManager.init()):
  *                new DiffuserUsagePopup(Main).show(anchor,
  *                    diffuserRefillPercent, accumMin, avgMin, refillCount,
  *                    totalRefills, parfumActive, parfumRemainingMin,
- *                    isOutOfWater);
+ *                    isOutOfWater, forceShutdownActive);
  *
  *              isOutOfWater short-circuits the whole REMAINING/LEARNING
  *              estimate with an OUT OF WATER headline instead - the
@@ -139,10 +153,13 @@ public class DiffuserUsagePopup {                                     // diffuse
      *                           overrides the whole REMAINING/LEARNING estimate below, since
      *                           accumMin reads ~0 right after a real OOW event and would
      *                           otherwise be misread as "just refilled".
+     * @param forceShutdownActive True while the diffuser's force-shutdown lock is engaged -
+     *                           shows the locked banner and disables the FORCE SHUTDOWN button.
      * @returns void — displays the popup as a side effect.
      */
     public void show(View anchor, int percent, int accumMin, int avgMin, int refillCount, int totalRefills,
-                      boolean parfumActive, int parfumRemainingMin, boolean isOutOfWater) { // builds and shows the refill/Parfum dialog
+                      boolean parfumActive, int parfumRemainingMin, boolean isOutOfWater,
+                      boolean forceShutdownActive) { // builds and shows the refill/Parfum dialog
         // Guards against WindowManager.BadTokenException if the anchor's
         // activity finished (or the view detached) before this ran - see
         // ColorWheelPopup.show() for the full explanation.
@@ -662,6 +679,56 @@ public class DiffuserUsagePopup {                                     // diffuse
         parfumHeader.setBackground(initialHeaderBg);                        // apply initial header background
 
         body.addView(parfumGroup);                                          // add the whole Parfum group to body
+
+        // FORCE SHUTDOWN - see the class doc for the full behavior. Plain
+        // tap (not hold-confirm like refill above): shutting the diffuser
+        // down is not a destructive/data-losing action, so it doesn't need
+        // the same accidental-touch guard.
+        if (forceShutdownActive) {                                          // lock is currently engaged
+            TextView lockBanner = new TextView(ctx);                       // "LOCKED" banner, same language as Parfum's ACTIVE banner
+            lockBanner.setText("🔒  FORCED OFF THIS SESSION");    // lock glyph + status text
+            lockBanner.setAllCaps(true);                                    // force uppercase display
+            lockBanner.setLetterSpacing(0.06f);                             // slight letter spacing for banner style
+            lockBanner.setTypeface(null, Typeface.BOLD);                    // bold banner text
+            lockBanner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);        // banner text size, sp
+            lockBanner.setTextColor(ContextCompat_getColor(R.color.status_off_red)); // red status-accent colored banner
+            lockBanner.setGravity(Gravity.CENTER);                          // center banner text
+            lockBanner.setPadding(0, (int) (12 * dp), 0, 0);              // top gap above the banner
+            body.addView(lockBanner);                                       // add banner to body
+        }
+
+        TextView forceShutdownBtn = new TextView(ctx);                     // "FORCE SHUTDOWN" button
+        forceShutdownBtn.setText(forceShutdownActive ? "LOCKED" : "FORCE SHUTDOWN"); // label reflects current lock state
+        forceShutdownBtn.setAllCaps(true);                                   // force uppercase display
+        forceShutdownBtn.setLetterSpacing(0.06f);                            // slight letter spacing for button style
+        forceShutdownBtn.setTypeface(null, Typeface.BOLD);                   // bold button label
+        forceShutdownBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);       // button text size, sp
+        forceShutdownBtn.setGravity(Gravity.CENTER);                         // center button text
+        forceShutdownBtn.setPadding(0, (int) (8 * dp), 0, (int) (8 * dp)); // vertical padding around button text
+        forceShutdownBtn.setClickable(!forceShutdownActive);                // already locked - nothing more this button can do
+        forceShutdownBtn.setFocusable(!forceShutdownActive);                // matches clickable state
+        forceShutdownBtn.setEnabled(!forceShutdownActive);                  // matches clickable state
+        forceShutdownBtn.setAlpha(forceShutdownActive ? 0.4f : 1f);        // dim when disabled, same convention as parfumOff above
+        GradientDrawable forceShutdownBg = new GradientDrawable();          // button background
+        forceShutdownBg.setColor(android.graphics.Color.TRANSPARENT);       // transparent fill, outlined style - matches parfumOff
+        forceShutdownBg.setCornerRadius(10 * dp);                            // rounded button corners
+        forceShutdownBg.setStroke((int) dp, ContextCompat_getColor(R.color.status_off_red)); // red outline
+        forceShutdownBtn.setBackground(forceShutdownBg);                    // apply button background
+        forceShutdownBtn.setTextColor(ContextCompat_getColor(R.color.status_off_red)); // red button text
+        LinearLayout.LayoutParams forceShutdownLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT); // full width, wrap height
+        forceShutdownLp.setMargins(0, (int) (10 * dp), 0, 0);              // gap above the button
+        forceShutdownBtn.setLayoutParams(forceShutdownLp);                   // apply layout params
+        forceShutdownBtn.setOnClickListener(v -> {                          // tapping the button engages the lock
+            if (ctx instanceof MainActivity) {                               // only act if hosted in MainActivity
+                MainActivity main = (MainActivity) ctx;                      // cast to access app state
+                main.DATAs.sendDiffuserForceShutdown();                       // send the force-shutdown command
+                main._Toast("{ DIFFUSER FORCED OFF }");                      // confirm via toast
+                main._Console(false, "►►", "DIFFUSER FORCE SHUTDOWN {#R}ON{##}"); // log to the app console
+            }
+            if (popup != null) popup.dismiss();                             // close the popup after acting
+        });
+        body.addView(forceShutdownBtn);                                     // add button to body
 
         // CLOSE
         TextView closeBtn = new TextView(ctx);                             // "CLOSE" footer button

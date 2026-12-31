@@ -1,0 +1,18 @@
+﻿Cod TME,Producator / cod,Bucati,Pret net USD/buc,Total lei cu TVA,Pentru,Link
+TBG-5-KW-4P-GN,XINYA XY2500R-D(5.08)-4PIN,5,0.22,6.67,"J1 intrare alimentare, pe placa (minim 5)",https://www.tme.eu/en/details/tbg-5-kw-4p-gn/pluggable-terminal-blocks/xinya/xy2500r-d-5-08-4pin/
+TBW-5.08-K-4P,XINYA XY2500F-B(5.08)-4P,5,0.42,12.73,"J1 mufa pe cablu, cu surub, pana la 2.5 mm2 (minim 5)",https://www.tme.eu/en/details/tbw-5.08-k-4p/pluggable-terminal-blocks/xinya/xy2500f-b-5-08-4p/
+TB-3.5-P-2P/GY,NINIGI,8,0.27,13.09,"J11-J17 cleme Arduino (7 + 1 rezerva), inlocuieste KF350-3.5-2P",https://www.tme.eu/en/details/tb-3.5-p-2p_gy/pcb-terminal-blocks/ninigi/
+TB-3.5-P-3P/BL,NINIGI,2,0.43,5.21,"J18 clema Arduino (minim 2), inlocuieste KF350-3.5-3P",https://www.tme.eu/en/details/tb-3.5-p-3p_bl/pcb-terminal-blocks/ninigi/
+B02B-PASK-1,JST,1,0.18,1.09,"J2 TV, pe placa; se taie piciorusul de plastic de dedesubt",https://www.tme.eu/en/details/b02b-pask-1/raster-signal-connectors-2-00mm/jst
+PAP-02V-S,JST,1,0.09,0.55,"J2 TV, pe cablu",https://www.tme.eu/en/details/pap-02v-s/raster-signal-connectors-2-00mm/jst/
+B02B-XASK-1,JST,20,0.05,6.06,"J3 lumina, pe placa (minim 20)",
+XAP-02V-1,JST,1,0.07,0.42,"J3 lumina, pe cablu",
+B04B-XASK-1,JST,1,0.12,0.73,"J4 PIR BED, pe placa",
+XAP-04V-1,JST,1,0.09,0.55,"J4 PIR BED, pe cablu",https://www.tme.eu/en/details/xap-04v-1/raster-signal-connectors-2-50mm/jst/
+B05B-XASK-1,JST,1,0.11,0.67,"J5 COM+BME, pe placa",https://www.tme.eu/en/details/b05b-xask-1/raster-signal-connectors-2-50mm/jst/
+XAP-05V-1,JST,1,0.1,0.61,"J5 COM+BME, pe cablu",https://www.tme.eu/en/details/xap-05v-1/raster-signal-connectors-2-50mm/jst/
+B03B-XASK-1,JST,10,0.06,3.64,"J6 LED, pe placa (minim 10)",
+XAP-03V-1,JST,1,0.1,0.61,"J6 LED, pe cablu",
+SXA-001T-P0.6,JST (varianta cu minim 1 buc),25,0.03,4.55,contacte XA (14 necesare + rezerve),https://www.tme.eu/en/details/sxa-001t-p0.6_c/raster-signal-connectors-2-50mm/jst/sxa-001t-p0-6/
+SPHD-001T-P0.5,JST,10,0.03,1.82,contacte PA (2 necesare + rezerve),https://www.tme.eu/en/details/sphd-001t-p0.5/raster-signal-connectors-2-00mm/jst/
+ZL201-40G,CONNFLY DS1021-1*40SF11-B,10,0.33,20.00,"OPTIONAL bara pini 1x40 (minim 10; ajunge una, sari daca ai deja)",

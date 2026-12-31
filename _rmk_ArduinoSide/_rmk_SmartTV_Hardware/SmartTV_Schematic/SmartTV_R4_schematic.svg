@@ -1,0 +1,371 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1680 1188" width="420mm" height="297mm" font-family="DejaVu Sans, Arial, sans-serif" xmlns:c2pa="http://c2pa.org/manifest">
+<rect width="1680" height="1188" fill="#fff"/>
+<rect x="12" y="12" width="1656" height="1164" fill="#fff" stroke="#111" stroke-width="2"/>
+<text x="40" y="52" font-size="16" fill="#0b4f9e" text-anchor="start" font-weight="bold">ALIMENTARE</text>
+<rect x="40" y="105" width="100" height="90" fill="#fff" stroke="#111" stroke-width="2.2"/>
+<text x="90" y="146" font-size="13" fill="#111" text-anchor="middle">Intrare</text>
+<text x="90" y="163" font-size="14" fill="#111" text-anchor="middle" font-weight="bold">12 V, 5 A</text>
+<text x="131" y="134" font-size="14" fill="#111" text-anchor="end">+</text>
+<text x="131" y="184" font-size="14" fill="#111" text-anchor="end">−</text>
+<polyline points="140,130 330,130" fill="none" stroke="#111" stroke-width="2"/>
+<rect x="185" y="115" width="50" height="30" fill="#fff" stroke="#111" stroke-width="2.2"/>
+<text x="210" y="135" font-size="13" fill="#111" text-anchor="middle" font-weight="bold">X1</text>
+<text x="210" y="105" font-size="12" fill="#111" text-anchor="middle">clemă +12V</text>
+<circle cx="270" cy="130" r="4.5" fill="#111"/>
+<polyline points="270,130 270,86 290,86" fill="none" stroke="#111" stroke-width="2"/>
+<polygon points="290,86 299,76 347,76 347,96 299,96" fill="#8a4b00" stroke="#8a4b00" stroke-width="1.6"/>
+<text x="323" y="91" font-size="13" fill="#fff" text-anchor="middle" font-weight="bold">+12V</text>
+<polyline points="270,130 270,250" fill="none" stroke="#111" stroke-width="2"/>
+<text x="277" y="152" font-size="11" fill="#0b4f9e" text-anchor="start">verde</text>
+<circle cx="270" cy="195" r="21" fill="#fff" stroke="#111" stroke-width="2.2"/>
+<text x="270" y="201" font-size="18" fill="#111" text-anchor="middle" font-weight="bold">V</text>
+<text x="240" y="191" font-size="12" fill="#111" text-anchor="end" font-weight="bold">PV1</text>
+<text x="240" y="206" font-size="12" fill="#111" text-anchor="end">voltmetru</text>
+<rect x="330" y="100" width="120" height="95" fill="#fff" stroke="#111" stroke-width="2.2"/>
+<text x="390" y="120" font-size="13" fill="#111" text-anchor="middle" font-weight="bold">PS1</text>
+<text x="390" y="152" font-size="13" fill="#111" text-anchor="middle">Convertor</text>
+<text x="390" y="168" font-size="13" fill="#111" text-anchor="middle" font-weight="bold">5 V, 2–3 A</text>
+<text x="336" y="135" font-size="11" fill="#111" text-anchor="start">IN</text>
+<text x="444" y="135" font-size="11" fill="#111" text-anchor="end">OUT</text>
+<text x="390" y="190" font-size="11" fill="#111" text-anchor="middle">GND</text>
+<polyline points="450,130 555,130" fill="none" stroke="#111" stroke-width="2"/>
+<rect x="480" y="115" width="50" height="30" fill="#fff" stroke="#111" stroke-width="2.2"/>
+<text x="505" y="135" font-size="13" fill="#111" text-anchor="middle" font-weight="bold">X4</text>
+<text x="505" y="105" font-size="12" fill="#111" text-anchor="middle">clemă +5V</text>
+<polygon points="555,130 564,120 612,120 612,140 564,140" fill="#fff" stroke="#c00000" stroke-width="1.6"/>
+<text x="588.0" y="135" font-size="13" fill="#c00000" text-anchor="middle" font-weight="bold">+5V</text>
+<text x="452" y="160" font-size="11" fill="#0b4f9e" text-anchor="start">galben/negru</text>
+<polyline points="140,180 160,180 160,250 560,250" fill="none" stroke="#111" stroke-width="2"/>
+<polyline points="390,195 390,250" fill="none" stroke="#111" stroke-width="2"/>
+<circle cx="270" cy="250" r="4.5" fill="#111"/>
+<circle cx="390" cy="250" r="4.5" fill="#111"/>
+<rect x="430" y="235" width="90" height="30" fill="#fff" stroke="#111" stroke-width="2.2"/>
+<text x="475" y="255" font-size="13" fill="#111" text-anchor="middle" font-weight="bold">X2 + X3</text>
+<text x="475" y="283" font-size="12" fill="#111" text-anchor="middle">cleme GND</text>
+<polygon points="560,250 569,240 617,240 617,260 569,260" fill="#fff" stroke="#333" stroke-width="1.6"/>
+<text x="593.0" y="255" font-size="13" fill="#333" text-anchor="middle" font-weight="bold">GND</text>
+<rect x="640" y="130" width="220" height="805" fill="#f3f7fc" stroke="#111" stroke-width="2.6"/>
+<text x="750" y="300" font-size="18" fill="#111" text-anchor="middle" font-weight="bold">U1</text>
+<text x="750" y="325" font-size="15" fill="#111" text-anchor="middle" font-weight="bold">Arduino UNO</text>
+<text x="750" y="345" font-size="15" fill="#111" text-anchor="middle" font-weight="bold">R4 WiFi</text>
+<text x="750" y="372" font-size="12" fill="#111" text-anchor="middle">alimentat pe pinul 5V</text>
+<text x="750" y="388" font-size="12" fill="#111" text-anchor="middle">(mufa jack nefolosită)</text>
+<polyline points="610,440 640,440" fill="none" stroke="#111" stroke-width="2"/>
+<text x="648" y="445" font-size="14" fill="#111" text-anchor="start" font-weight="bold">5V</text>
+<polyline points="610,480 640,480" fill="none" stroke="#111" stroke-width="2"/>
+<text x="648" y="485" font-size="14" fill="#111" text-anchor="start" font-weight="bold">GND</text>
+<polyline points="610,520 640,520" fill="none" stroke="#111" stroke-width="2"/>
+<text x="648" y="525" font-size="14" fill="#111" text-anchor="start" font-weight="bold">3V3</text>
+<polyline points="610,560 640,560" fill="none" stroke="#111" stroke-width="2"/>
+<text x="648" y="565" font-size="14" fill="#111" text-anchor="start" font-weight="bold">A0</text>
+<polyline points="610,620 640,620" fill="none" stroke="#111" stroke-width="2"/>
+<text x="648" y="625" font-size="14" fill="#111" text-anchor="start" font-weight="bold">A1</text>
+<text x="648" y="640" font-size="11" fill="#555" text-anchor="start">LIGHT_SENSOR</text>
+<polyline points="610,740 640,740" fill="none" stroke="#111" stroke-width="2"/>
+<text x="648" y="745" font-size="14" fill="#111" text-anchor="start" font-weight="bold">A3 (17)</text>
+<text x="648" y="760" font-size="11" fill="#555" text-anchor="start">TV_PIN</text>
+<polyline points="570,440 610,440" fill="none" stroke="#111" stroke-width="2"/>
+<polygon points="570,440 561,430 513,430 513,450 561,450" fill="#fff" stroke="#c00000" stroke-width="1.6"/>
+<text x="537.0" y="445" font-size="13" fill="#c00000" text-anchor="middle" font-weight="bold">+5V</text>
+<text x="606" y="434" font-size="11" fill="#0b4f9e" text-anchor="end">roșu</text>
+<polyline points="570,480 610,480" fill="none" stroke="#111" stroke-width="2"/>
+<polygon points="570,480 561,470 513,470 513,490 561,490" fill="#fff" stroke="#333" stroke-width="1.6"/>
+<text x="537.0" y="485" font-size="13" fill="#333" text-anchor="middle" font-weight="bold">GND</text>
+<text x="610" y="474" font-size="11" fill="#0b4f9e" text-anchor="end">negru</text>
+<polyline points="570,520 610,520" fill="none" stroke="#111" stroke-width="2"/>
+<polygon points="570,520 561,510 513,510 513,530 561,530" fill="#fff" stroke="#a0008a" stroke-width="1.6"/>
+<text x="537.0" y="525" font-size="13" fill="#a0008a" text-anchor="middle" font-weight="bold">+3V3</text>
+<text x="606" y="514" font-size="11" fill="#0b4f9e" text-anchor="end">roșu</text>
+<polyline points="604,554 616,566" fill="none" stroke="#111" stroke-width="2"/>
+<polyline points="604,566 616,554" fill="none" stroke="#111" stroke-width="2"/>
+<text x="596" y="565" font-size="12" fill="#111" text-anchor="end">liber (randomSeed)</text>
+<text x="40" y="585" font-size="16" fill="#0b4f9e" text-anchor="start" font-weight="bold">LUMINĂ</text>
+<rect x="40" y="598" width="230" height="77" fill="#fff" stroke="#111" stroke-width="2.2"/>
+<text x="52" y="625" font-size="14" fill="#111" text-anchor="start" font-weight="bold">Senzor lumină</text>
+<text x="52" y="643" font-size="12" fill="#111" text-anchor="start">(modul cu S, G, V)</text>
+<polyline points="270,620 610,620" fill="none" stroke="#111" stroke-width="2"/>
+<text x="440" y="613" font-size="11" fill="#0b4f9e" text-anchor="middle">negru</text>
+<polyline points="270,655 300,655" fill="none" stroke="#111" stroke-width="2"/>
+<polygon points="300,655 309,645 357,645 357,665 309,665" fill="#fff" stroke="#a0008a" stroke-width="1.6"/>
+<text x="333.0" y="660" font-size="13" fill="#a0008a" text-anchor="middle" font-weight="bold">+3V3</text>
+<text x="372" y="660" font-size="11" fill="#0b4f9e" text-anchor="start">roșu</text>
+<text x="262" y="625" font-size="11" fill="#111" text-anchor="end">SIG</text>
+<text x="262" y="660" font-size="11" fill="#111" text-anchor="end">V+</text>
+<circle cx="290" cy="598" r="10" fill="#d06a00"/>
+<text x="290" y="602.5" font-size="12" fill="#fff" text-anchor="middle" font-weight="bold">1</text>
+<polyline points="530,620 530,632" fill="none" stroke="#111" stroke-width="2"/>
+<circle cx="530" cy="620" r="4.5" fill="#111"/>
+<rect x="521" y="632" width="18" height="50" fill="#fff" stroke="#111" stroke-width="2.2"/>
+<text x="515" y="654" font-size="13" fill="#111" text-anchor="end" font-weight="bold">R1 pe modul</text>
+<text x="515" y="670" font-size="12" fill="#111" text-anchor="end">≈ 11,8 kΩ</text>
+<polyline points="530,682 530,690" fill="none" stroke="#111" stroke-width="2"/>
+<polyline points="516,690 544,690" stroke="#111" stroke-width="2"/><polyline points="521,695 539,695" stroke="#111" stroke-width="2"/><polyline points="526,700 534,700" stroke="#111" stroke-width="2"/>
+<text x="40" y="712" font-size="16" fill="#0b4f9e" text-anchor="start" font-weight="bold">TV PORNIT / OPRIT</text>
+<rect x="40" y="722" width="180" height="60" fill="#fff" stroke="#111" stroke-width="2.2"/>
+<text x="52" y="745" font-size="14" fill="#111" text-anchor="start" font-weight="bold">Detecție TV</text>
+<text x="52" y="763" font-size="12" fill="#111" text-anchor="start">(fir alb spre TV)</text>
+<text x="212" y="745" font-size="11" fill="#111" text-anchor="end">SIG</text>
+<polyline points="220,740 280,740" fill="none" stroke="#111" stroke-width="2"/>
+<rect x="280" y="731" width="60" height="18" fill="#fff" stroke="#111" stroke-width="2.2"/>
+<text x="310" y="726" font-size="13" fill="#111" text-anchor="middle" font-weight="bold">R4</text>
+<text x="310" y="745" font-size="12" fill="#111" text-anchor="middle">2,2 kΩ</text>
+<polyline points="340,740 610,740" fill="none" stroke="#111" stroke-width="2"/>
+<text x="250" y="733" font-size="11" fill="#0b4f9e" text-anchor="middle">alb</text>
+<text x="560" y="733" font-size="11" fill="#0b4f9e" text-anchor="middle">alb</text>
+<circle cx="400" cy="740" r="4.5" fill="#111"/>
+<polyline points="400,740 400,752" fill="none" stroke="#111" stroke-width="2"/>
+<rect x="391" y="752" width="18" height="50" fill="#fff" stroke="#111" stroke-width="2.2"/>
+<text x="385" y="774" font-size="13" fill="#111" text-anchor="end" font-weight="bold">R5</text>
+<text x="385" y="790" font-size="12" fill="#111" text-anchor="end">2 kΩ</text>
+<polyline points="400,802 400,812" fill="none" stroke="#111" stroke-width="2"/>
+<polyline points="386,812 414,812" fill="none" stroke="#111" stroke-width="2"/>
+<polyline points="391,817 409,817" fill="none" stroke="#111" stroke-width="2"/>
+<polyline points="396,822 404,822" fill="none" stroke="#111" stroke-width="2"/>
+<polygon points="479,762 501,762 490,784" fill="#fff" stroke="#999" stroke-width="2"/>
+<polyline points="479,785 501,785" fill="none" stroke="#999" stroke-width="3"/>
+<text x="507" y="779" font-size="13" fill="#999" text-anchor="start" font-weight="bold">D2</text>
+<text x="490" y="803" font-size="11" fill="#c00000" text-anchor="middle" font-weight="bold">ANULATĂ</text>
+<circle cx="445" cy="770" r="10" fill="#d06a00"/>
+<text x="445" y="774.5" font-size="12" fill="#fff" text-anchor="middle" font-weight="bold">2</text>
+<text x="960" y="52" font-size="16" fill="#0b4f9e" text-anchor="start" font-weight="bold">SENZOR MIȘCARE COM + TEMPERATURĂ / UMIDITATE</text>
+<polyline points="860,180 890,180" fill="none" stroke="#111" stroke-width="2"/>
+<text x="852" y="185" font-size="14" fill="#111" text-anchor="end" font-weight="bold">SCL</text>
+<polyline points="860,220 890,220" fill="none" stroke="#111" stroke-width="2"/>
+<text x="852" y="225" font-size="14" fill="#111" text-anchor="end" font-weight="bold">SDA</text>
+<polyline points="860,260 890,260" fill="none" stroke="#111" stroke-width="2"/>
+<text x="852" y="265" font-size="14" fill="#111" text-anchor="end" font-weight="bold">D4</text>
+<text x="852" y="280" font-size="11" fill="#555" text-anchor="end">MOTION_COM</text>
+<polyline points="890,180 1190,180" fill="none" stroke="#111" stroke-width="2"/>
+<polyline points="890,220 1190,220" fill="none" stroke="#111" stroke-width="2"/>
+<polyline points="890,260 1190,260" fill="none" stroke="#111" stroke-width="2"/>
+<text x="905" y="174" font-size="11" fill="#0b4f9e" text-anchor="start">albastru</text>
+<text x="905" y="214" font-size="11" fill="#0b4f9e" text-anchor="start">alb</text>
+<text x="905" y="254" font-size="11" fill="#0b4f9e" text-anchor="start">gri</text>
+<rect x="951" y="275" width="18" height="50" fill="#fff" stroke="#999" stroke-width="2.2"/>
+<text x="975" y="297" font-size="13" fill="#999" text-anchor="start" font-weight="bold">R6</text>
+<text x="975" y="313" font-size="12" fill="#999" text-anchor="start">470 Ω</text>
+<polyline points="960,325 960,337" fill="none" stroke="#999" stroke-width="2" stroke-dasharray="7 5"/>
+<polygon points="949,337 971,337 960,359" fill="#fff" stroke="#999" stroke-width="2"/>
+<polyline points="949,360 971,360" fill="none" stroke="#999" stroke-width="3"/>
+<text x="977" y="354" font-size="13" fill="#999" text-anchor="start" font-weight="bold">D1</text>
+<text x="960" y="377" font-size="11" fill="#c00000" text-anchor="middle" font-weight="bold">ANULATE</text>
+<circle cx="1015" cy="350" r="10" fill="#d06a00"/>
+<text x="1015" y="354.5" font-size="12" fill="#fff" text-anchor="middle" font-weight="bold">4</text>
+<rect x="1190" y="135" width="55" height="230" fill="#fff" stroke="#111" stroke-width="2.2"/>
+<text x="1217" y="125" font-size="14" fill="#111" text-anchor="middle" font-weight="bold">J1</text>
+<text x="1217" y="185" font-size="13" fill="#111" text-anchor="middle">4</text>
+<polyline points="1245,180 1330,180" fill="none" stroke="#111" stroke-width="2"/>
+<text x="1217" y="225" font-size="13" fill="#111" text-anchor="middle">5</text>
+<polyline points="1245,220 1330,220" fill="none" stroke="#111" stroke-width="2"/>
+<text x="1217" y="265" font-size="13" fill="#111" text-anchor="middle">3</text>
+<polyline points="1245,260 1330,260" fill="none" stroke="#111" stroke-width="2"/>
+<text x="1217" y="305" font-size="13" fill="#111" text-anchor="middle">2</text>
+<polyline points="1245,300 1330,300" fill="none" stroke="#111" stroke-width="2"/>
+<text x="1217" y="345" font-size="13" fill="#111" text-anchor="middle">1</text>
+<polyline points="1245,340 1330,340" fill="none" stroke="#111" stroke-width="2"/>
+<polyline points="1150,300 1190,300" fill="none" stroke="#111" stroke-width="2"/>
+<polygon points="1150,300 1141,290 1093,290 1093,310 1141,310" fill="#fff" stroke="#333" stroke-width="1.6"/>
+<text x="1117.0" y="305" font-size="13" fill="#333" text-anchor="middle" font-weight="bold">GND</text>
+<text x="1155" y="294" font-size="11" fill="#0b4f9e" text-anchor="start">negru</text>
+<polyline points="1150,340 1190,340" fill="none" stroke="#111" stroke-width="2"/>
+<polygon points="1150,340 1141,330 1093,330 1093,350 1141,350" fill="#fff" stroke="#c00000" stroke-width="1.6"/>
+<text x="1117.0" y="345" font-size="13" fill="#c00000" text-anchor="middle" font-weight="bold">+5V</text>
+<text x="1153" y="334" font-size="11" fill="#0b4f9e" text-anchor="start">galben</text>
+<rect x="1330" y="135" width="310" height="230" fill="#fff" stroke="#111" stroke-width="2.2"/>
+<text x="1338" y="185" font-size="12" fill="#111" text-anchor="start">SCL</text>
+<text x="1338" y="225" font-size="12" fill="#111" text-anchor="start">SDA</text>
+<text x="1338" y="265" font-size="12" fill="#111" text-anchor="start">OUT</text>
+<text x="1338" y="305" font-size="12" fill="#111" text-anchor="start">GND</text>
+<text x="1338" y="345" font-size="12" fill="#111" text-anchor="start">+5V</text>
+<text x="1400" y="195" font-size="15" fill="#111" text-anchor="start" font-weight="bold">BME280</text>
+<text x="1400" y="213" font-size="12" fill="#111" text-anchor="start">temperatură / umiditate, I²C</text>
+<text x="1400" y="265" font-size="15" fill="#111" text-anchor="start" font-weight="bold">Senzor mișcare COM</text>
+<text x="1400" y="283" font-size="12" fill="#111" text-anchor="start">activ HIGH</text>
+<text x="1400" y="330" font-size="11" fill="#555" text-anchor="start">(la capătul cablului, nu apar în poze)</text>
+<text x="1287" y="174" font-size="11" fill="#0b4f9e" text-anchor="middle">cablu</text>
+<text x="960" y="418" font-size="16" fill="#0b4f9e" text-anchor="start" font-weight="bold">BENZI LED (TV COM + BED LAMP: un cablu de 12 V, HeartBeat: 5 V)</text>
+<polyline points="860,460 890,460" fill="none" stroke="#111" stroke-width="2"/>
+<text x="852" y="465" font-size="14" fill="#111" text-anchor="end" font-weight="bold">D10</text>
+<text x="852" y="480" font-size="11" fill="#555" text-anchor="end">LED_FRONT</text>
+<polyline points="890,460 980,460" fill="none" stroke="#111" stroke-width="2"/>
+<rect x="980" y="451" width="60" height="18" fill="#fff" stroke="#111" stroke-width="2.2"/>
+<text x="1010" y="446" font-size="13" fill="#111" text-anchor="middle" font-weight="bold">R1</text>
+<text x="1010" y="465" font-size="12" fill="#111" text-anchor="middle">270 Ω?</text>
+<polyline points="1040,460 1330,460" fill="none" stroke="#111" stroke-width="2"/>
+<text x="905" y="454" font-size="11" fill="#0b4f9e" text-anchor="start">verde</text>
+<rect x="1330" y="426" width="240" height="74" fill="#fff" stroke="#111" stroke-width="2.2"/>
+<text x="1338" y="465" font-size="12" fill="#111" text-anchor="start">DIN</text>
+<text x="1380" y="448" font-size="14" fill="#111" text-anchor="start" font-weight="bold">TV COM, 42 LED</text>
+<text x="1380" y="467" font-size="12" fill="#111" text-anchor="start">TV 30 + COM 10 + UCOM 2</text>
+<text x="1380" y="485" font-size="12" fill="#111" text-anchor="start" font-weight="bold">alimentare 12 V</text>
+<polyline points="1570,444 1590,444" fill="none" stroke="#111" stroke-width="2"/>
+<polygon points="1590,444 1599,434 1647,434 1647,454 1599,454" fill="#8a4b00" stroke="#8a4b00" stroke-width="1.6"/>
+<text x="1623.0" y="449" font-size="13" fill="#fff" text-anchor="middle" font-weight="bold">+12V</text>
+<polyline points="1570,480 1590,480" fill="none" stroke="#111" stroke-width="2"/>
+<polygon points="1590,480 1599,470 1647,470 1647,490 1599,490" fill="#fff" stroke="#333" stroke-width="1.6"/>
+<text x="1623.0" y="485" font-size="13" fill="#333" text-anchor="middle" font-weight="bold">GND</text>
+<polyline points="860,555 890,555" fill="none" stroke="#111" stroke-width="2"/>
+<text x="852" y="560" font-size="14" fill="#111" text-anchor="end" font-weight="bold">D11</text>
+<text x="852" y="575" font-size="11" fill="#555" text-anchor="end">LED_BACK</text>
+<polyline points="890,555 980,555" fill="none" stroke="#111" stroke-width="2"/>
+<rect x="980" y="546" width="60" height="18" fill="#fff" stroke="#111" stroke-width="2.2"/>
+<text x="1010" y="541" font-size="13" fill="#111" text-anchor="middle" font-weight="bold">R2</text>
+<text x="1010" y="560" font-size="12" fill="#111" text-anchor="middle">100 Ω?</text>
+<polyline points="1040,555 1330,555" fill="none" stroke="#111" stroke-width="2"/>
+<text x="905" y="549" font-size="11" fill="#0b4f9e" text-anchor="start">albastru</text>
+<rect x="1330" y="521" width="240" height="74" fill="#fff" stroke="#111" stroke-width="2.2"/>
+<text x="1338" y="560" font-size="12" fill="#111" text-anchor="start">DIN</text>
+<text x="1380" y="543" font-size="14" fill="#111" text-anchor="start" font-weight="bold">BED LAMP, 18 LED</text>
+<text x="1380" y="562" font-size="12" fill="#111" text-anchor="start">BED 8 + LAMP 10</text>
+<text x="1380" y="580" font-size="12" fill="#111" text-anchor="start" font-weight="bold">alimentare 12 V</text>
+<polyline points="1570,539 1590,539" fill="none" stroke="#111" stroke-width="2"/>
+<polygon points="1590,539 1599,529 1647,529 1647,549 1599,549" fill="#8a4b00" stroke="#8a4b00" stroke-width="1.6"/>
+<text x="1623.0" y="544" font-size="13" fill="#fff" text-anchor="middle" font-weight="bold">+12V</text>
+<polyline points="1570,575 1590,575" fill="none" stroke="#111" stroke-width="2"/>
+<polygon points="1590,575 1599,565 1647,565 1647,585 1599,585" fill="#fff" stroke="#333" stroke-width="1.6"/>
+<text x="1623.0" y="580" font-size="13" fill="#333" text-anchor="middle" font-weight="bold">GND</text>
+<polyline points="860,650 890,650" fill="none" stroke="#111" stroke-width="2"/>
+<text x="852" y="655" font-size="14" fill="#111" text-anchor="end" font-weight="bold">D7</text>
+<text x="852" y="670" font-size="11" fill="#555" text-anchor="end">LED_HB</text>
+<polyline points="890,650 1130,650" fill="none" stroke="#111" stroke-width="2"/>
+<polyline points="1200,650 1330,650" fill="none" stroke="#111" stroke-width="2"/>
+<text x="1265" y="644" font-size="11" fill="#0b4f9e" text-anchor="middle">roșu (semnal)</text>
+<text x="905" y="644" font-size="11" fill="#0b4f9e" text-anchor="start">verde/roșu</text>
+<rect x="1330" y="616" width="240" height="74" fill="#fff" stroke="#111" stroke-width="2.2"/>
+<text x="1338" y="655" font-size="12" fill="#111" text-anchor="start">DIN</text>
+<text x="1380" y="638" font-size="14" fill="#111" text-anchor="start" font-weight="bold">Bandă HeartBeat</text>
+<text x="1380" y="657" font-size="12" fill="#111" text-anchor="start">178 LED, 5 V la ambele capete</text>
+<text x="1380" y="675" font-size="12" fill="#c00000" text-anchor="start" font-weight="bold">doar 5 V, niciodată 12 V</text>
+<polyline points="1570,634 1590,634" fill="none" stroke="#111" stroke-width="2"/>
+<polygon points="1590,634 1599,624 1647,624 1647,644 1599,644" fill="#fff" stroke="#c00000" stroke-width="1.6"/>
+<text x="1623.0" y="639" font-size="13" fill="#c00000" text-anchor="middle" font-weight="bold">+5V</text>
+<polyline points="1570,670 1590,670" fill="none" stroke="#111" stroke-width="2"/>
+<polygon points="1590,670 1599,660 1647,660 1647,680 1599,680" fill="#fff" stroke="#333" stroke-width="1.6"/>
+<text x="1623.0" y="675" font-size="13" fill="#333" text-anchor="middle" font-weight="bold">GND</text>
+<rect x="1130" y="637" width="70" height="26" fill="#fff" stroke="#111" stroke-width="2.2"/>
+<text x="1165" y="655" font-size="12" fill="#111" text-anchor="middle">300 Ω</text>
+<circle cx="1165" cy="622" r="10" fill="#d06a00"/>
+<text x="1165" y="626.5" font-size="12" fill="#fff" text-anchor="middle" font-weight="bold">5</text>
+<polyline points="860,745 890,745" fill="none" stroke="#111" stroke-width="2"/>
+<text x="852" y="750" font-size="14" fill="#111" text-anchor="end" font-weight="bold">D8</text>
+<text x="852" y="765" font-size="11" fill="#555" text-anchor="end">MOTION_BED</text>
+<polyline points="890,745 980,745" fill="none" stroke="#111" stroke-width="2"/>
+<text x="905" y="739" font-size="11" fill="#0b4f9e" text-anchor="start">galben</text>
+<rect x="980" y="736" width="60" height="18" fill="#fff" stroke="#111" stroke-width="2.2"/>
+<text x="1010" y="731" font-size="13" fill="#111" text-anchor="middle" font-weight="bold">R3</text>
+<text x="1010" y="750" font-size="12" fill="#111" text-anchor="middle">2,2 kΩ</text>
+<polyline points="1040,745 1330,745" fill="none" stroke="#111" stroke-width="2"/>
+<circle cx="1062" cy="437" r="10" fill="#d06a00"/>
+<text x="1062" y="441.5" font-size="12" fill="#fff" text-anchor="middle" font-weight="bold">6</text>
+<rect x="1330" y="711" width="240" height="74" fill="#fff" stroke="#111" stroke-width="2.2"/>
+<text x="1338" y="750" font-size="12" fill="#111" text-anchor="start">OUT</text>
+<text x="1380" y="734" font-size="14" fill="#111" text-anchor="start" font-weight="bold">Senzor mișcare BED</text>
+<text x="1380" y="753" font-size="12" fill="#111" text-anchor="start">activ LOW (pull-up intern)</text>
+<text x="1380" y="771" font-size="12" fill="#111" text-anchor="start" font-weight="bold">alimentare 5 V</text>
+<text x="960" y="812" font-size="16" fill="#9a9a9a" text-anchor="start" font-weight="bold">BLUETOOTH</text>
+<rect x="1090" y="798" width="110" height="20" fill="#fff" stroke="#c00000" stroke-width="1.6"/>
+<text x="1145" y="813" font-size="13" fill="#c00000" text-anchor="middle" font-weight="bold">DEZACTIVAT</text>
+<polyline points="860,850 890,850" fill="none" stroke="#9a9a9a" stroke-width="2"/>
+<text x="852" y="855" font-size="14" fill="#9a9a9a" text-anchor="end" font-weight="bold">D6</text>
+<polyline points="860,895 890,895" fill="none" stroke="#9a9a9a" stroke-width="2"/>
+<text x="852" y="900" font-size="14" fill="#9a9a9a" text-anchor="end" font-weight="bold">D5</text>
+<polyline points="890,850 1330,850" fill="none" stroke="#9a9a9a" stroke-width="2" stroke-dasharray="7 5"/>
+<polyline points="890,895 980,895" fill="none" stroke="#9a9a9a" stroke-width="2" stroke-dasharray="7 5"/>
+<rect x="980" y="886" width="60" height="18" fill="#fff" stroke="#9a9a9a" stroke-width="2.2"/>
+<text x="1010" y="881" font-size="13" fill="#9a9a9a" text-anchor="middle" font-weight="bold">
+</text>
+<text x="1010" y="900" font-size="12" fill="#9a9a9a" text-anchor="middle">?</text>
+<polyline points="1040,895 1330,895" fill="none" stroke="#9a9a9a" stroke-width="2" stroke-dasharray="7 5"/>
+<text x="905" y="844" font-size="11" fill="#0b4f9e" text-anchor="start">albastru închis</text>
+<text x="905" y="889" font-size="11" fill="#0b4f9e" text-anchor="start">verde</text>
+<circle cx="1060" cy="873" r="10" fill="#d06a00"/>
+<text x="1060" y="877.5" font-size="12" fill="#fff" text-anchor="middle" font-weight="bold">7</text>
+<rect x="1330" y="820" width="240" height="100" fill="#fff" stroke="#9a9a9a" stroke-width="2.2" stroke-dasharray="7 5"/>
+<text x="1338" y="855" font-size="12" fill="#9a9a9a" text-anchor="start">TXD</text>
+<text x="1338" y="900" font-size="12" fill="#9a9a9a" text-anchor="start">RXD</text>
+<text x="1385" y="855" font-size="14" fill="#777" text-anchor="start" font-weight="bold">U3  HC-05 / HC-06</text>
+<text x="1385" y="873" font-size="12" fill="#777" text-anchor="start">modulul cu LED roșu,</text>
+<text x="1385" y="889" font-size="12" fill="#777" text-anchor="start">încă alimentat</text>
+<polyline points="1570,850 1590,850" fill="none" stroke="#9a9a9a" stroke-width="2"/>
+<polygon points="1590,850 1599,840 1647,840 1647,860 1599,860" fill="#fff" stroke="#c00000" stroke-width="1.6"/>
+<text x="1623.0" y="855" font-size="13" fill="#c00000" text-anchor="middle" font-weight="bold">+5V</text>
+<polyline points="1570,890 1590,890" fill="none" stroke="#9a9a9a" stroke-width="2"/>
+<polygon points="1590,890 1599,880 1647,880 1647,900 1599,900" fill="#fff" stroke="#333" stroke-width="1.6"/>
+<text x="1623.0" y="895" font-size="13" fill="#333" text-anchor="middle" font-weight="bold">GND</text>
+<text x="40" y="880" font-size="16" fill="#9a9a9a" text-anchor="start" font-weight="bold">ADAPTOR DE NIVEL 3,3 V ↔ 5 V</text>
+<rect x="345" y="866" width="110" height="20" fill="#fff" stroke="#c00000" stroke-width="1.6"/>
+<text x="400" y="881" font-size="13" fill="#c00000" text-anchor="middle" font-weight="bold">DEZACTIVAT</text>
+<rect x="215" y="900" width="200" height="140" fill="#fff" stroke="#9a9a9a" stroke-width="2.2" stroke-dasharray="7 5"/>
+<text x="315" y="960" font-size="14" fill="#777" text-anchor="middle" font-weight="bold">U2</text>
+<text x="315" y="978" font-size="12" fill="#777" text-anchor="middle">4 canale</text>
+<text x="315" y="995" font-size="11" fill="#777" text-anchor="middle">(canalele 2–4 libere)</text>
+<text x="222" y="930" font-size="12" fill="#9a9a9a" text-anchor="start">LV1</text>
+<text x="408" y="930" font-size="12" fill="#9a9a9a" text-anchor="end">HV1</text>
+<text x="222" y="970" font-size="12" fill="#9a9a9a" text-anchor="start">LV</text>
+<text x="408" y="970" font-size="12" fill="#9a9a9a" text-anchor="end">HV</text>
+<text x="222" y="1020" font-size="12" fill="#9a9a9a" text-anchor="start">GND</text>
+<text x="408" y="1020" font-size="12" fill="#9a9a9a" text-anchor="end">GND</text>
+<polyline points="150,925 215,925" fill="none" stroke="#9a9a9a" stroke-width="2" stroke-dasharray="7 5"/>
+<polyline points="144,919 156,931" fill="none" stroke="#c00000" stroke-width="2"/>
+<polyline points="144,931 156,919" fill="none" stroke="#c00000" stroke-width="2"/>
+<text x="40" y="945" font-size="11" fill="#0b4f9e" text-anchor="start">galben/negru, capăt liber</text>
+<polyline points="415,925 480,925" fill="none" stroke="#9a9a9a" stroke-width="2" stroke-dasharray="7 5"/>
+<polyline points="474,919 486,931" fill="none" stroke="#c00000" stroke-width="2"/>
+<polyline points="474,931 486,919" fill="none" stroke="#c00000" stroke-width="2"/>
+<text x="432" y="945" font-size="11" fill="#0b4f9e" text-anchor="start">alb/verde, capăt liber</text>
+<polyline points="180,965 215,965" fill="none" stroke="#9a9a9a" stroke-width="2"/>
+<polygon points="180,965 171,955 123,955 123,975 171,975" fill="#fff" stroke="#a0008a" stroke-width="1.6"/>
+<text x="147.0" y="970" font-size="13" fill="#a0008a" text-anchor="middle" font-weight="bold">+3V3</text>
+<text x="40" y="990" font-size="11" fill="#0b4f9e" text-anchor="start">maro/galben</text>
+<polyline points="415,965 450,965" fill="none" stroke="#9a9a9a" stroke-width="2"/>
+<polygon points="450,965 459,955 507,955 507,975 459,975" fill="#fff" stroke="#c00000" stroke-width="1.6"/>
+<text x="483.0" y="970" font-size="13" fill="#c00000" text-anchor="middle" font-weight="bold">+5V</text>
+<text x="520" y="970" font-size="11" fill="#0b4f9e" text-anchor="start">roșu</text>
+<polyline points="180,1015 215,1015" fill="none" stroke="#9a9a9a" stroke-width="2"/>
+<polygon points="180,1015 171,1005 123,1005 123,1025 171,1025" fill="#fff" stroke="#333" stroke-width="1.6"/>
+<text x="147.0" y="1020" font-size="13" fill="#333" text-anchor="middle" font-weight="bold">GND</text>
+<polyline points="415,1015 450,1015" fill="none" stroke="#9a9a9a" stroke-width="2"/>
+<polygon points="450,1015 459,1005 507,1005 507,1025 459,1025" fill="#fff" stroke="#333" stroke-width="1.6"/>
+<text x="483.0" y="1020" font-size="13" fill="#333" text-anchor="middle" font-weight="bold">GND</text>
+<rect x="590" y="955" width="650" height="210" fill="#fff" stroke="#111" stroke-width="1.4"/>
+<text x="602" y="975" font-size="14" fill="#d06a00" text-anchor="start" font-weight="bold">Note</text>
+<circle cx="613" cy="993" r="10" fill="#d06a00"/>
+<text x="613" y="997.5" font-size="12" fill="#fff" text-anchor="middle" font-weight="bold">1</text>
+<text x="630" y="998" font-size="12.5" fill="#111" text-anchor="start">Rezistorul e pe modul, RP2 rămâne gol. G ia GND prin cablul BME280 (nemăsurat).</text>
+<circle cx="613" cy="1017" r="10" fill="#d06a00"/>
+<text x="613" y="1021.5" font-size="12" fill="#fff" text-anchor="middle" font-weight="bold">2</text>
+<text x="630" y="1022" font-size="12.5" fill="#111" text-anchor="start">Lămurit: semnalul de la TV are maximum 5 V. D2 este anulată.</text>
+<circle cx="613" cy="1041" r="10" fill="#d06a00"/>
+<text x="613" y="1045.5" font-size="12" fill="#fff" text-anchor="middle" font-weight="bold">3</text>
+<text x="630" y="1046" font-size="12.5" fill="#111" text-anchor="start">Lămurit: SCL și SDA nu au rezistoare. Probabil sunt pe modulul BME280.</text>
+<circle cx="613" cy="1065" r="10" fill="#d06a00"/>
+<text x="613" y="1069.5" font-size="12" fill="#fff" text-anchor="middle" font-weight="bold">4</text>
+<text x="630" y="1070" font-size="12.5" fill="#111" text-anchor="start">D1 este anulată, deci nici R6 (470 Ω) nu mai este necesară.</text>
+<circle cx="613" cy="1089" r="10" fill="#d06a00"/>
+<text x="613" y="1093.5" font-size="12" fill="#fff" text-anchor="middle" font-weight="bold">5</text>
+<text x="630" y="1094" font-size="12.5" fill="#111" text-anchor="start">Lămurit: D7 trece prin 300 Ω, sub banda izolatoare, spre firul roșu de date HeartBeat.</text>
+<circle cx="613" cy="1113" r="10" fill="#d06a00"/>
+<text x="613" y="1117.5" font-size="12" fill="#fff" text-anchor="middle" font-weight="bold">6</text>
+<text x="630" y="1118" font-size="12.5" fill="#111" text-anchor="start">R1 și R2: una are 100 Ω (măsurat), cealaltă 270 Ω (din culori). Nu se mută pe placa nouă.</text>
+<circle cx="613" cy="1137" r="10" fill="#d06a00"/>
+<text x="613" y="1141.5" font-size="12" fill="#fff" text-anchor="middle" font-weight="bold">7</text>
+<text x="630" y="1142" font-size="12.5" fill="#111" text-anchor="start">Modul identificat după pini. Pe linia D5 pare să fie o piesă în serie.</text>
+<rect x="1260" y="955" width="395" height="210" fill="#fff" stroke="#111" stroke-width="1.4"/>
+<text x="1272" y="977" font-size="17" fill="#111" text-anchor="start" font-weight="bold">SmartTV R4: schemă electrică</text>
+<text x="1272" y="996" font-size="12" fill="#111" text-anchor="start">poze, măsurători, firmware · 30.12.2026 · rev. E11, finală</text>
+<polyline points="1260,1006 1655,1006" fill="none" stroke="#111" stroke-width="1.2"/>
+<polyline points="1272,1026 1322,1026" fill="none" stroke="#111" stroke-width="2"/>
+<text x="1332" y="1031" font-size="12.5" fill="#111" text-anchor="start">conexiune văzută în poze / firmware</text>
+<polyline points="1272,1050 1322,1050" fill="none" stroke="#d06a00" stroke-width="2" stroke-dasharray="7 5"/>
+<text x="1332" y="1055" font-size="12.5" fill="#111" text-anchor="start">neconfirmat, de verificat</text>
+<polyline points="1272,1074 1322,1074" fill="none" stroke="#9a9a9a" stroke-width="2" stroke-dasharray="7 5"/>
+<text x="1332" y="1079" font-size="12.5" fill="#111" text-anchor="start">montat, dar dezactivat / nefolosit de firmware</text>
+<text x="1272" y="1103" font-size="12" fill="#0b4f9e" text-anchor="start">verde</text>
+<text x="1332" y="1103" font-size="12.5" fill="#111" text-anchor="start">culoarea firului</text>
+<text x="1272" y="1127" font-size="14" fill="#111" text-anchor="start" font-weight="bold">?</text>
+<text x="1332" y="1127" font-size="12.5" fill="#111" text-anchor="start">valoare necunoscută sau de confirmat</text>
+<text x="1272" y="1151" font-size="12.5" fill="#111" text-anchor="start">Rolul fiecărui pin e luat din firmware. Difuzorul e pe WiFi.</text>
+<metadata>
+<c2pa:manifest>AAAWgmp1bWIAAAAeanVtZGMycGEAEQAQgAAAqgA4m3EDYzJwYQAAABZcanVtYgAAAEdqdW1kYzJtYQARABCAAACqADibcQN1cm46YzJwYTpkODM3MmVmOS0zY2Q2LTQzYzEtYWI2Zi1mMTZmYzBhZDUyMWUAAAADl2p1bWIAAAApanVtZGMyYXMAEQAQgAAAqgA4m3EDYzJwYS5hc3NlcnRpb25zAAAAALxqdW1iAAAARGp1bWRjYm9yABEAEIAAAKoAOJtxE2MycGEuaW5ncmVkaWVudC52MwAAAAAYYzJzaK12+QXsa1F7IAD/WXhGOQEAAABwY2JvcqNpZGM6Zm9ybWF0bWltYWdlL3N2Zyt4bWxqaW5zdGFuY2VJRHgseG1wOmlpZDo1YWZiYTQ1Yi0yYjRiLTRkNDUtODkzMS03ZTJhZjY0MWMyOGZscmVsYXRpb25zaGlwaHBhcmVudE9mAAAB4mp1bWIAAABBanVtZGNib3IAEQAQgAAAqgA4m3ETYzJwYS5hY3Rpb25zLnYyAAAAABhjMnNo/W4V7gFIi/I8hi8cE7wXJAAAAZljYm9yomdhY3Rpb25zgqJmYWN0aW9ua2MycGEub3BlbmVkanBhcmFtZXRlcnOha2luZ3JlZGllbnRzgaJjdXJseC1zZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmluZ3JlZGllbnQudjNkaGFzaFgg8UPsgIq7YEHUIz0ggLe1HiYLOcR5cvyam/IZeLM3JDakZmFjdGlvbngdY29tLmFudGhyb3BpYy5jbGF1ZGUucHJvdmlkZWRqcGFyYW1ldGVyc6F4H2NvbS5hbnRocm9waWMub3JpZ2luLWNvbmZpZGVuY2VndW5rbm93bmtkZXNjcmlwdGlvbnhmQ2xhdWRlIHByb3ZpZGVkIHRoaXMgZmlsZSBhdCB0aGUgcmVxdWVzdCBvZiBhIHVzZXIgYW5kIG1heSBoYXZlIGNyZWF0ZWQgb3IgbW9kaWZpZWQgdGhlIGZpbGUgY29udGVudHMubXNvZnR3YXJlQWdlbnShZG5hbWVmQ2xhdWRlcmFsbEFjdGlvbnNJbmNsdWRlZPUAAADIanVtYgAAAEBqdW1kY2JvcgARABCAAACqADibcRNjMnBhLmhhc2guZGF0YQAAAAAYYzJzaAXxStpAffwNWcnH/l4nwRgAAACAY2JvcqVjYWxnZnNoYTI1NmNwYWRMAAAAAAAAAAAAAAAAZGhhc2hYIBnHoZp1RZNyLyISFSSBngNwdXm7IXoAP0DzKgIQVT0IZG5hbWVuanVtYmYgbWFuaWZlc3RqZXhjbHVzaW9uc4GiZXN0YXJ0GYX4Zmxlbmd0aBkeBAAAAj5qdW1iAAAAJ2p1bWRjMmNsABEAEIAAAKoAOJtxA2MycGEuY2xhaW0udjIAAAACD2Nib3KlY2FsZ2ZzaGEyNTZpc2lnbmF0dXJleE1zZWxmI2p1bWJmPS9jMnBhL3VybjpjMnBhOmQ4MzcyZWY5LTNjZDYtNDNjMS1hYjZmLWYxNmZjMGFkNTIxZS9jMnBhLnNpZ25hdHVyZWppbnN0YW5jZUlEeCx4bXA6aWlkOmVlOWU4OGRkLWQ5OGMtNGRhYy1iYzcxLTg1YjY2MGU3ODZlOXJjcmVhdGVkX2Fzc2VydGlvbnODomN1cmx4LXNlbGYjanVtYmY9YzJwYS5hc3NlcnRpb25zL2MycGEuaW5ncmVkaWVudC52M2RoYXNoWCDxQ+yAirtgQdQjPSCAt7UeJgs5xHly/Jqb8hl4szckNqJjdXJseCpzZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmFjdGlvbnMudjJkaGFzaFggX6/Phn56kF7bgfG/bmNTyozLFlVg6mMrsgsgO3fr61GiY3VybHgpc2VsZiNqdW1iZj1jMnBhLmFzc2VydGlvbnMvYzJwYS5oYXNoLmRhdGFkaGFzaFggZGsAr0A7XfT/8K4Ky5aaHz9r3Ts1TL+acHv+pvz8hIp0Y2xhaW1fZ2VuZXJhdG9yX2luZm+jZG5hbWVvQW50aHJvcGljIEZpbGVzZ3ZlcnNpb25lMS4wLjBrc3BlY1ZlcnNpb25lMi40LjAAABA4anVtYgAAAChqdW1kYzJjcwARABCAAACqADibcQNjMnBhLnNpZ25hdHVyZQAAABAIY2JvctKEWQISogEmGCFZAgowggIGMIIBjaADAgECAhRA5aAK7sI50L64g/oGQgU9Z1UTADAKBggqhkjOPQQDAzBJMRcwFQYDVQQKEw5BbnRocm9waWMsIFBCQzEuMCwGA1UEAxMlQW50aHJvcGljIENvbnRlbnQgQ3JlZGVudGlhbHMgUm9vdCBDQTAeFw0yNjA4MDcxODQzNTZaFw0yODA4MDYxOTQzNTZaMEQxFzAVBgNVBAoTDkFudGhyb3BpYywgUEJDMSkwJwYDVQQDEyBBbnRocm9waWMgQ2xhdWRlIENvbnRlbnQgU2lnbmluZzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABJh6CmvLUBgFFNU0vUKlOVtE6djd17L5SuwX0LemFisBM3dkd/3cyjxFA3Qo5S46fX0/ihY0VZ7mfb9KF703t5OjWDBWMA4GA1UdDwEB/wQEAwIHgDAVBgNVHSUEDjAMBgorBgEEAYPoXgIBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUzlHiBIFOZFsj+OPEz5o+nMHXXMIwCgYIKoZIzj0EAwMDZwAwZAIwMXMdFJ4BetLLVY7ORuE9noqbbAZOZn/aArXyTwFAZfKrPzxF2vPoJNf1+UCdg1XGAjBwX1zd9WGqYkqmL5SFqw1QySjr1zJfpJM9+1rdDwSPLMOPOjKuiXjoU/pUUeG9RwmhY3BhZFkNngAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPZYQJyZ92HtdLQZJKVjAei91F+C2iuBVY3Y9HvqnWxrJYek5w456zn6xqHrbVMkAnzlos+mHmuEMSv+7J+PNmTqRfE=</c2pa:manifest>
+</metadata>
+</svg>

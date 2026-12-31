@@ -21,6 +21,18 @@ def appVersionCode = project.hasProperty('testVersionCode')
 def appVersionMajor = versionProps['versionMajor'] ? versionProps['versionMajor'].toInteger() : 1
 def appVersionName = "${appVersionMajor}." + String.format("%03d", appVersionCode)
 
+// Resolves the current commit's short hash for the APK filename below.
+// Same helper as FuzzBC/GadgetBridge's app/build.gradle.
+final def getGitHashShort = { ->
+    try {
+        return providers.exec {
+            commandLine('git', 'rev-parse', '--short', 'HEAD')
+        }.standardOutput.asText.get().trim()
+    } catch (ignored) {
+        return null
+    }
+}
+
 android {
     compileSdk 34
     //buildToolsVersion "27"
@@ -66,6 +78,59 @@ android {
         abortOnError false
     }
 
+}
+
+// Shared with copyApksToCommonFolder below so the per-project output
+// subfolder always matches the app name baked into the APK filename,
+// regardless of what rootProject.name defaults to (the root folder name).
+def appName = "FuZzAPP"
+
+// Build APK filename: <appname>-<buildType>-<dateTime>-<commit>.apk
+// AGP 9's ApplicationExtension no longer exposes the legacy
+// applicationVariants DSL at all (not just deprecated - fully removed), so
+// this has to go through the modern Variant API instead.
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.outputs.forEach { output ->
+            def dateTime = new Date().format('yyyyMMdd-HHmmss')
+            def gitCommit = getGitHashShort()
+            def commitSuffix = gitCommit ? "-${gitCommit}" : ""
+            def buildType = variant.buildType
+            output.outputFileName.set("${appName}-${buildType}-${dateTime}${commitSuffix}.apk")
+        }
+    }
+}
+
+// Task to copy APKs to common build folder
+tasks.register('copyApksToCommonFolder') {
+    group = "build"
+    description = "Copy built APKs to common AndroidBuilds folder"
+
+    doLast {
+        def outputDir = file("D:/Works_DriveUpload/__AndroidBuilds/${appName}")
+        outputDir.mkdirs()
+
+        // buildDir is redirected (see root build.gradle) to keep Drive sync
+        // from churning on every build - the output path must follow it,
+        // not assume the default "<module>/build" location.
+        def apkFiles = fileTree("${buildDir}/outputs/apk") {
+            include "**/*.apk"
+        }
+
+        apkFiles.each { apkFile ->
+            copy {
+                from apkFile
+                into outputDir
+            }
+            println "Copied APK to: ${new File(outputDir, apkFile.name).absolutePath}"
+        }
+    }
+}
+
+// Make assemble tasks depend on copy task
+afterEvaluate {
+    tasks.findByName('assembleDebug')?.finalizedBy 'copyApksToCommonFolder'
+    tasks.findByName('assembleRelease')?.finalizedBy 'copyApksToCommonFolder'
 }
 
 dependencies {
@@ -139,7 +204,7 @@ dependencies {
 }
 
 // Custom task registration to run the batch script before compiling
-tasks.register('executeDeleteBuild', Exec) {                                    // Creates a new Exec type task named executeDeleteBuild
+tasks.register('cleanJunkFiles', Exec) {                                    // Creates a new Exec type task named cleanJunkFiles
     workingDir "${rootDir}"                                                    // Instructs Gradle to look for the script in the root project folder
     // Full path, not a bare filename - cmd's relative-filename resolution
     // breaks for project folders starting with "_~" (confirmed on
@@ -183,9 +248,16 @@ tasks.register('bumpVersionForNextBuild') {
 // Hooking the tasks into the official Android compilation pipeline
 afterEvaluate {                                                                // Executes configuration rules once the project evaluation completes
     tasks.named('preBuild').configure {                                        // Targets Android's internal initial compilation setup task
-        dependsOn 'executeDeleteBuild'                                         // Tells Gradle that DeleteBuild.bat must finish executing before building begins
+        dependsOn 'cleanJunkFiles'                                         // Tells Gradle that DeleteBuild.bat must finish executing before building begins
         dependsOn 'copyChangelog'                                              // Keep the bundled "What's new" text in sync with the repo
     }                                                                          // Ends configuration block
+    
+    // Make all build tasks depend on cleanJunkFiles
+    tasks.whenTaskAdded {
+        if (name == 'assembleDebug' || name == 'assembleRelease' || name == 'build') {
+            dependsOn 'cleanJunkFiles'
+        }
+    }
     tasks.named('assembleRelease').configure {
         finalizedBy 'publishReleaseToGitHub'                                   // Auto-publish once a release APK is actually built
     }

@@ -126,6 +126,9 @@ void TickAsyncSend() {                                               // advances
    in Loop()'s dispatch) can be forwarded to the right app seq, even if
    another relayed command is sent before this one is answered. */
 static uint8_t g_pendingRelayAppSeq = 0xFF;   // armed by ArmRelay(), consumed by the next SendCommand() // app seq to relay the next command's ACK to, 0xFF = none
+static uint32_t s_maxSentAt    = 0;                                   // when SendMaxBrightness() last ran
+static bool    s_testHold      = false;                               // the supply stability test owns the diffuser, see TurnOnMax()
+static uint8_t s_modeAfterTest = 0;                                   // mode to go to when that test ends, 0 = off
 
 /**
  * Arms the app seq that the next sendCommand() call's eventual ACK should
@@ -309,6 +312,15 @@ static void handleStatus(const ParsedFrame &f) {                    // updates t
     // Both matter on this board, whose free RAM is down to a razor-thin
     // margin against its fixed heap/stack reservation.
     if (wasForced != DIF::State.ForcedShutdown) APP::RelayDiffuserStatus(f.payload, f.payloadLen); // lock state changed - forward the raw frame
+
+    // The diffuser owns its strip maximum; follow it, unless a new value is
+    // still on its way there and this report is older.
+    if (s.max_brightness != EE::Get(EE_DIF_MAX) && s.max_brightness >= LED_MAX_LOWEST
+            && TimeNow - s_maxSentAt > 2000) { // it holds another value
+        EE::Set(EE_DIF_MAX, s.max_brightness);                        // take it over
+        EE::WriteTime();                                              // and save it later
+        APP::SendSetting(EE_DIF_MAX);                                 // the app shows it too
+    }
 
     APP::updStatus("DIF::handleStatus");                               // push an app status update immediately
 }
@@ -592,6 +604,7 @@ void PushLiveIfActive(const DIF_Colorx *colorOverride) {            // re-pushes
  */
 void TurnOn(uint8_t mode, uint8_t effect, const DIF_Colorx *colorOverride) { // sends DIFFUSER_TURN_ON with mode/color/brightness/effect
     if (mode > DIF_MODE_MAX || effect > DIF_EFFECT_COUNT) return;      // out-of-range mode/effect, ignore
+    if (s_testHold) { s_modeAfterTest = mode; g_pendingRelayAppSeq = 0xFF; return; } // the supply test owns the diffuser, do this afterwards
 
     const bool    dual       = EE::Get(EE_HB_DUAL_COLOR);              // whether the TV strip is currently in dual-colour mode
     const uint8_t rawBr      = (uint8_t)constrain(LED::getLuxBrightness(EE::Get(EE_DIF_BRIGHTNESS)), 0, LED_BRIGHTNESS_MAX); // lux-compensated brightness, TV scale
@@ -615,12 +628,45 @@ void TurnOn(uint8_t mode, uint8_t effect, const DIF_Colorx *colorOverride) { // 
 }
 
 /**
+ * Switches the diffuser to its highest load for the supply stability test
+ * and holds it there: until RestoreAfterTest() the normal turn-on, colour
+ * and shutdown requests are only remembered, not sent (a light sensor or
+ * colour change would otherwise replace the white within seconds). May be
+ * called again to repeat the command in case a packet got lost.
+ * The settings are not changed; the diffuser applies its own maximum.
+ *
+ * @returns void - sends the DIFFUSER_TURN_ON command as a side effect.
+ */
+void TurnOnMax() {                                                    // continuous, white, full brightness
+    if (!s_testHold) { s_testHold = true; s_modeAfterTest = State.Mode; } // first call: remember what it does now
+    const uint8_t payload[8] = { 1, 0, 255, 255, 255, 255, 0, EE::Get(EE_DIF_SPEED) }; // mode 1 (continuous), one colour, white, brightness, no effect, speed
+    sendCommand(Opcode::DIFFUSER_TURN_ON, payload, sizeof(payload));  // send it
+}
+
+/**
+ * Ends the hold of TurnOnMax() and puts the diffuser back. An active
+ * source (TV, motion, ...) decides first, otherwise the last mode asked for
+ * during the test, or the one from before it.
+ *
+ * @returns void - sends one command as a side effect, none without a hold.
+ */
+void RestoreAfterTest() {                                             // puts back what TurnOnMax() replaced
+    if (!s_testHold) return;                                          // not held, or a forced shutdown ended it
+    s_testHold = false;                                               // normal requests go out again
+    const uint8_t setting = ActiveModeSetting();                      // which source is active now
+    if (setting != 0xFF && EE::Get(setting) != 0) { PushLiveIfActive(); return; } // that one decides
+    if (s_modeAfterTest == 0) Shutdown();                             // it was off, or was asked to go off
+    else TurnOn(s_modeAfterTest, EE::Get(EE_DIF_EFFECT));             // it was on by hand
+}
+
+/**
  * Sends DIFFUSER_SHUTDOWN. While a parfum window is active, the diffuser
  * queues this instead of applying it immediately.
  *
  * @returns void — sends the DIFFUSER_SHUTDOWN command as a side effect.
  */
 void Shutdown() {                                                     // sends the DIFFUSER_SHUTDOWN command
+    if (s_testHold) { s_modeAfterTest = 0; g_pendingRelayAppSeq = 0xFF; return; } // the supply test owns the diffuser, do this afterwards
     sendCommand(Opcode::DIFFUSER_SHUTDOWN, NULL, 0);                   // no payload needed
 }
 
@@ -633,6 +679,7 @@ void Shutdown() {                                                     // sends t
  * @returns void — sends the DIFFUSER_FORCE_SHUTDOWN command as a side effect.
  */
 void ForceShutdown() {                                                // sends the DIFFUSER_FORCE_SHUTDOWN command
+    s_testHold = false;                                                // the user's lock wins over the supply test
     sendCommand(Opcode::DIFFUSER_FORCE_SHUTDOWN, NULL, 0);             // no payload needed
 }
 
@@ -679,6 +726,18 @@ void ParfumCancel() {                                                 // sends t
  */
 void ManualRefill() {                                                 // sends the DIFFUSER_MANUAL_REFILL command
     sendCommand(Opcode::DIFFUSER_MANUAL_REFILL, NULL, 0);               // no payload needed
+}
+
+/**
+ * Sends the strip maximum (setting EE_DIF_MAX) to the diffuser, which keeps
+ * it in its own EEPROM. Our setting only mirrors it, see handleStatus().
+ *
+ * @returns void - sends one command as a side effect.
+ */
+void SendMaxBrightness() {                                            // forwards the strip maximum
+    const uint8_t level = EE::Get(EE_DIF_MAX);                          // value just set by the app or PC
+    s_maxSentAt = TimeNow;                                            // ignore older reports for a moment
+    sendCommand(Opcode::DIFFUSER_SET_MAX_BRIGHTNESS, &level, 1);        // send it
 }
 
 /**

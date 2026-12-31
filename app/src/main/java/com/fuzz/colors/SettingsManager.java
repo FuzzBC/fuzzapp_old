@@ -126,6 +126,8 @@ public class SettingsManager {                                        // builds 
     public final int SET_TvOnHBEffect     = 34;  /* HB effect played while TV is turning on (HB_ON_HANDLERS) */
 
     private final int LED_MAX_BAR_BRIGHTNESS    = 120;               // maximum brightness the app allows on the SeekBar
+    private final int LED_MAX_LIMIT_MIN         = 20;                // lowest MAX BRIGHTNESS the board accepts (LED_MAX_LOWEST)
+    private final int LED_MAX_LIMIT_MAX         = 255;               // highest one, the full LED level
 
     private final int LED_MAX_BAR_MAX_TIME      = 180;               // maximum time (seconds) for the off-effect timer
 
@@ -157,20 +159,26 @@ public class SettingsManager {                                        // builds 
     // Debug / TestMode string tables  (read-only)
     // --------------------------------------------------------
     /**
-     * Debug category names shown in the debug grid dialog. Index sent to
-     * the SmartTV via DATAs.sendDebug(index) as DIAG_HEALTH's `category`
-     * field - the order here MUST match AppLink.cpp's DiagCategory enum
-     * exactly, or the grid fires the wrong dump.
+     * Debug category names shown in the debug dialog (pinned HEALTH row +
+     * tabbed grid). Index sent to the SmartTV via DATAs.sendDebug(index)
+     * as DIAG_HEALTH's `category` field - the order here MUST match
+     * Diag.h's DIAG::Category enum exactly, or the grid fires the wrong
+     * dump. Index 0 (HEALTH) is pinned above the tabs in MainActivity's
+     * dialog; 1-15 are grouped into tabs by SET_DebugFlagGroup[index-1]
+     * (same grouping already used by the LOG FLAGS popup - category index
+     * lines up with SET_DebugFlagModule index + 1 by construction, both
+     * mirroring the firmware's DBG::Module order).
      *
-     * Deliberately small: the original 22-item list was a straight port
-     * of the old firmware's ASCII 'K'+index per-module dump, which never
-     * got a wire opcode in this protocol (see Debug.h's class doc) - every
-     * one of those 22 entries silently fired the exact same generic health
-     * dump regardless of which was tapped. This list only has entries the
-     * firmware actually has distinct data for.
+     * Grew from 7 to 16 entries (2026-09) when the firmware's DIAG_HEALTH
+     * grew from 7 categories to one real dump per DBG::Module (see
+     * Diag.cpp) - this list no longer needs the "only what the firmware
+     * has distinct data for" caveat the smaller list carried, since every
+     * module now has one.
      */
-    public final String[] SET_Debug = {                              // debug category names, index matches AppLink.cpp's DiagCategory enum
-        "HEALTH", "NETWORK", "LED", "MOTION", "TV", "TASK", "EEPROM"
+    public final String[] SET_Debug = {                              // debug category names, index matches Diag.h's DIAG::Category enum
+        "HEALTH", "NETWORK", "LED", "TV", "MOTION", "HEARTBEAT", "EEPROM",
+        "AMBILIGHT", "CLIMATE", "LIGHT SENSOR", "APP LINK", "DIFFUSER",
+        "MQTT", "MQTT CREDS", "TELNET", "SCHEDULER"
     };
 
     /**
@@ -180,13 +188,16 @@ public class SettingsManager {                                        // builds 
      * the same position and throws if any one is short.
      */
     public final String[] SET_DebugSub = {                           // debug category subtitles, index-parallel to SET_Debug
-        "WiFi / RAM / all", "IP / RSSI / MQTT / RTC", "strips / ambilight",
-        "sensor / lux", "pin / status", "scheduler", "every setting"
+        "WiFi / RAM / all", "IP / RSSI / RTC", "strips / selection", "pin / status / log",
+        "PIR / trigger log", "idle effect engine", "every setting", "UDP stream state",
+        "temp / humidity", "lux / thresholds", "phone session", "aroma link",
+        "broker state", "provisioned pair", "console state", "active tasks"
     };
 
     /** Emoji icons parallel to SET_Debug (grid UI only). */
     public final String[] SET_DebugIcon = {                          // debug category emoji icons, index-parallel to SET_Debug
-        "📋", "📶", "🎨", "🏃", "📺", "⚙️", "💾"
+        "📋", "📶", "🎨", "📺", "🏃", "💓", "💾", "📡",
+        "🌡️", "💡", "📱", "🌬️", "☁️", "🔑", "🖥️", "⚙️"
     };
 
     /**
@@ -208,6 +219,12 @@ public class SettingsManager {                                        // builds 
      * 0=NETWORK, 1=VISUAL, 2=SENSOR, 3=SYSTEM - see MainActivity's
      * DEBUG_FLAG_GROUP_COLOR/DEBUG_FLAG_GROUP_NAME for the color+label
      * each id maps to.
+     *
+     * Reused (not duplicated) by the debug dialog's tab strip: SET_Debug
+     * category index `c` (1-15) belongs to tab SET_DebugFlagGroup[c-1] -
+     * true because DIAG::Category's index-1 and DBG::Module are the same
+     * firmware ordering by construction, so one grouping table covers
+     * both UIs.
      */
     public final int[] SET_DebugFlagGroup = {                        // visual group id per debug-flag module, display-only
         0, 1, 3, 2, 1, 3, 1,
@@ -620,6 +637,7 @@ public class SettingsManager {                                        // builds 
         _addSetting(new SettingInfo(1, SettingInfo.CAT_TV, SettingInfo.TYPE_SELECTABLE, 6, 0, 0, "OFF EFFECT", "default","delay (w tv off)","delay (all)", "Slow TV ~ C ~ UC ~ B ~ L","countdown", "bomb countdown","random half", "TV center sweep")); // TV OFF effect picker
         _addSetting(new SettingInfo(2, SettingInfo.CAT_TV, SettingInfo.TYPE_TIME_S, 0, 0, LED_MAX_BAR_MAX_TIME, "OFF EFFECT TIME")); // TV off-effect duration, seconds
         _addSetting(new SettingInfo(15, SettingInfo.CAT_TV, SettingInfo.TYPE_SELECTABLE, 2, 0, 0, "RANDOM COLOR START", "off","random colors","random dual")); // TV auto random-color-on-start mode
+        _addSetting(new SettingInfo(47, SettingInfo.CAT_TV, SettingInfo.TYPE_BRIGHTNESS, 100, LED_MAX_LIMIT_MIN, LED_MAX_LIMIT_MAX, "MAX BRIGHTNESS")); // maximum brightness of the 12 V strips (TV, COM, uCOM, BED, LAMP)
 
         // CAT_DUALCOLOR - per-zone brightness used only when a dual color is
         // set (Led.cpp's setDualColorMapping() pulls each of these fresh from
@@ -656,10 +674,12 @@ public class SettingsManager {                                        // builds 
         _addSetting(new SettingInfo(32, SettingInfo.CAT_HB, SettingInfo.TYPE_SELECTABLE, 0, 0, 0, "EFFECT", "static","white move","heartbeat","random fade", "traveling shadow","expanding raindrops","colors", "shooting star random","random sparkling pop", "gliding aurora","the glitch matrix", "stochastic plasma","digital rain", "dual pulse sinusoidal", "rainbow wave pulse")); // HB idle effect picker
         _addSetting(new SettingInfo(33, SettingInfo.CAT_HB, SettingInfo.TYPE_TIME_MS, 8, 1, LED_MAX_BAR_BRCL_DELAY, "EFFECT SPEED")); // HB idle effect frame period, ms
         _addSetting(new SettingInfo(34, SettingInfo.CAT_HB, SettingInfo.TYPE_SELECTABLE, 3, 0, 0, "TV ON HB EFFECT", "fade on", "center bloom", "linear sweep", "quad point")); // HB TV-on effect picker
+        _addSetting(new SettingInfo(46, SettingInfo.CAT_HB, SettingInfo.TYPE_BRIGHTNESS, 80, LED_MAX_LIMIT_MIN, LED_MAX_LIMIT_MAX, "MAX BRIGHTNESS")); // HeartBeat strip maximum brightness
 
         // CAT_DIFFUSER
         _addSetting(new SettingInfo(35, SettingInfo.CAT_DIFFUSER, SettingInfo.TYPE_SELECTABLE, 0, 0, 0, "EFFECT", "Static", "Fade", "Pulse", "Random", "Rainbow", "Sparkle", "Fire", "Bounce", "Confetti")); // Diffuser strip effect picker
         _addSetting(new SettingInfo(43, SettingInfo.CAT_DIFFUSER, SettingInfo.TYPE_BRIGHTNESS, 40, 0, LED_MAX_BAR_BRIGHTNESS, "BRIGHTNESS")); // Diffuser strip brightness
+        _addSetting(new SettingInfo(48, SettingInfo.CAT_DIFFUSER, SettingInfo.TYPE_BRIGHTNESS, 255, LED_MAX_LIMIT_MIN, LED_MAX_LIMIT_MAX, "MAX BRIGHTNESS")); // Diffuser strip maximum brightness
         _addSetting(new SettingInfo(44, SettingInfo.CAT_DIFFUSER, SettingInfo.TYPE_TIME_MS, 30, 1, LED_MAX_BAR_BRCL_DELAY, "EFFECT SPEED")); // Diffuser effect frame period, ms
         _addSetting(new SettingInfo(36, SettingInfo.CAT_DIFFUSER, SettingInfo.TYPE_SELECTABLE, 2, 0, 0, "MODE TV", "off", "continuous", "10 sec", "2h after sleep", "4h after sleep")); // Diffuser TV-trigger mode
         _addSetting(new SettingInfo(37, SettingInfo.CAT_DIFFUSER, SettingInfo.TYPE_SELECTABLE, 1, 0, 0, "MODE MOTION", "off", "continuous", "10 sec", "2h after sleep", "4h after sleep")); // Diffuser Motion-trigger mode
@@ -1144,7 +1164,10 @@ public class SettingsManager {                                        // builds 
         _updateBarValueLabel(id, progress);                              // refresh the label/steppers
 
         String valueText = _formatBarValue(si, progress);               // formatted value with its unit
-        Main._Toast(si.description() + " > " + valueText);              // confirm via toast
+        String warning = "";                                            // added when the value needs a stronger supply
+        if (id == 46 && progress > si.defaultValue()) warning = "\n5 V supply may drop above " + si.defaultValue(); // HeartBeat hangs on the 5 V converter
+        if (id == 47 && progress > si.defaultValue()) warning = "\n12 V supply load rises above " + si.defaultValue(); // the 12 V strips
+        Main._Toast(si.description() + " > " + valueText + warning);    // confirm via toast
         Main._Console(false, "►►",
                 "SETTING {{#C}" + si.description()
                 + "{##}} > {{#Y}" + valueText + "{##}}");                // log to the app console
@@ -1986,7 +2009,10 @@ public class SettingsManager {                                        // builds 
 
             // Send all defaults, then request fresh values from Arduino
             DATAs.sendSetting(SET_TOTAL, SET_Info, SET_TOTAL);            // send the "reset to defaults" sentinel
-            DATAs.sendSetting(-1,        SET_Info, SET_TOTAL);            // request a fresh full settings dump
+            for (SettingInfo si : SET_Info) applyReceivedSetting(si.id(), si.defaultValue()); // show them right away
+            // The board may still be busy with the write and miss a request
+            // sent right behind it, so ask for the real values a bit later.
+            SET_BTN_Default.postDelayed(() -> DATAs.sendSetting(-1, SET_Info, SET_TOTAL), 1000);
             return true;                                                    // consume the long-click
         });
 

@@ -124,6 +124,15 @@
 #define EE_ADDR_TOTAL_REFILLS   (EE_ADDR_REFILL_HISTORY + REFILL_HISTORY_SIZE * 4) // derived offset, right after the history array
 #define EE_ADDR_CRC16           (EE_ADDR_TOTAL_REFILLS + 4)  // uint16_t over bytes [0, EE_ADDR_CRC16)
 #define EE_USAGE_SIZE           (EE_ADDR_CRC16 + 2)                    // total persisted block size, including the CRC16
+// Placed after the usage block, so that block and its schema stay as they
+// were. Two bytes: the value and the value XOR MAX_BRIGHTNESS_MARK, anything
+// else = never set.
+#define EE_ADDR_MAX_BRIGHTNESS  EE_USAGE_SIZE                          // uint8_t value + uint8_t check
+#define EE_TOTAL_SIZE           (EE_ADDR_MAX_BRIGHTNESS + 2)           // everything the sketch keeps
+#define MAX_BRIGHTNESS_LOWEST   20                                     // lowest accepted maximum, strip level 0-255
+#define MAX_BRIGHTNESS_DEFAULT  255                                    // maximum until one is set, strip level 0-255 (255 = the full strip)
+#define MAX_BRIGHTNESS_MARK     0xA5                                   // check byte pattern; a first version stored percent with 0xFF, those are ignored
+#define MAX_BRIGHTNESS_SAVE_MS  5000UL                                 // saved this long after the last change, so stepping through values costs one flash write
 
 // -- Buzzer A0 detection ------------------------------------------
 #define BUZZER_SAMPLE_MS    5UL                                         // ADC sampling tick period

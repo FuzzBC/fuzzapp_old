@@ -19,6 +19,17 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Foreground-service promotion (above) is necessary but NOT sufficient
+         on several OEM skins (Samsung's own battery/network management
+         chief among them, confirmed live: WidgetUpdateWorker's MQTT connect
+         succeeds, then the socket is torn down mid-subscribe with Paho
+         reasonCode=32109 "connection dropped after being established",
+         even with fgService=[OK]) - the OS still throttles this app's
+         background network unless it's ALSO exempted from battery
+         optimization. MainActivity._maybeRequestBatteryExemption() asks
+         for that exemption, once, only after a real widget-fetch failure -
+         this permission is what lets that ask happen at all. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application
         android:allowBackup="true"

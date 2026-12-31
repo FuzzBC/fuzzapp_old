@@ -5,6 +5,87 @@ Each entry's heading is the exact `versionName` (matches the app's
 
 See AGENTS.md for the rule on keeping this updated.
 
+## 8.059
+- Added: a "MAX BRIGHTNESS" setting (20 to 255) for the TV, HEARTBEAT and
+  AROMA DIFFUSER in the settings screen. It limits how bright each one can
+  get, whatever the colour or effect. The TV value covers TV, COM, uCOM,
+  BED and LAMP. HeartBeat starts at 80, TV at 100 and the diffuser at
+  255. Higher values need more current from the power supply.
+  Requires the latest SmartTV firmware and Diffuser firmware.
+- Fixed: after RESET in the settings screen, the app could keep showing the
+  old values although the board already used the defaults.
+- Added: the TERM tab now shows the supply voltage and current (for
+  example "12.08 V  1.34 A") next to the Arduino/WiFi signal icons. It
+  refreshes about once per second while the values change. Zeros mean the
+  board gets no data from its power sensor, dashes mean the app gets no
+  answer from the board, and a red value means the current is above the
+  3.2 A the sensor can measure.
+  Requires the latest SmartTV firmware and an INA219 sensor.
+- Added: tap the supply voltage in the TERM tab to open a live graph of the
+  voltage and the current for 2 minutes, two readings per second. It shows
+  the limits (11 V and 12.5 V, 3.2 A) and marks the lowest and highest
+  values, so you can see whether the supply is stable.
+- Fixed: the Arduino/WiFi icons in the TERM tab showed red and grey even
+  while the board was connected. They now show the real signal, and turn
+  red and grey only when the connection is lost.
+
+## 8.058
+- Added: a new "REALTIME" entry under DBG > HEALTH SUMMARY - opens a live
+  dashboard showing the SmartTV's TV sense pin, motion sensors, light
+  sensor, and WiFi signal/free memory, updating a few times a second
+  while it's open. Requires the latest SmartTV firmware.
+
+## 8.057
+- No functional changes - version housekeeping (an install step during
+  testing picked up the version bump before this release was actually
+  published).
+
+## 8.056
+- Removed the temporary "MQTT TEST" debug tool (DBG grid, TOOLS tab) and
+  its long-press shortcut, added last version to help track down the cloud
+  widget refresh bug - no longer needed now that it's confirmed fixed.
+
+## 8.055
+- Fixed: home-screen widget cloud refresh (8.053/8.054 didn't fully fix it)
+  - found and fixed the real cause on the phone side: a leftover cached
+  device id could carry a stray hidden character that broke the cloud
+  connection instantly, every time, the moment it tried to check for a
+  reply. Cloud refresh now works from a cold start, phone off WiFi
+  included - verified with the widget's own refresh button, repeatedly,
+  with real temperature/humidity/diffuser data coming back in well under
+  a second.
+- Fixed (SmartTV firmware): even after the phone-side fix, a cloud refresh
+  request could still get no answer if the board's last full app session
+  had been over local WiFi - it was only listening for this kind of quick
+  status check on whichever connection type it considered "current",
+  dropping the cloud request instead of answering it. The board now always
+  answers this specific query back over whichever connection it arrived
+  on, cloud or local, regardless of what its main session is currently
+  using.
+
+## 8.054
+- Fixed: home-screen widget cloud refresh could still fail even with
+  battery optimization already off (8.053 fixed one real cause, but not
+  this one) - the background refresh was connecting to the cloud slightly
+  differently than the main app does, in a way that made the broker cut
+  the connection off right after it opened. Now matches the main app's
+  connection exactly, which already works reliably.
+- Added: a small on-device error log for cloud/widget connection attempts,
+  so a background failure can be diagnosed after the fact instead of only
+  while someone happens to be watching.
+
+## 8.053
+- Fixed: the home-screen widget could fail to refresh over the internet
+  (cloud mode) even when it correctly detected no local WiFi - the cloud
+  connection was succeeding but then getting cut off a moment later before
+  it could finish, most often on phones with aggressive battery management
+  (Samsung especially). The app now asks, once, for permission to skip
+  battery optimization for background refreshes - approving that prompt is
+  what actually fixes cloud widget updates on affected phones.
+- Improved: when a cloud refresh attempt fails, the automatic retry now
+  waits a bit longer before trying again, giving the connection a better
+  chance to succeed the second time.
+
 ## 8.032
 - Added: runtime debug/verbose log control for the SmartTV - a "LOG FLAGS"
   panel (DBG grid) lets you turn detailed logging on/off per module

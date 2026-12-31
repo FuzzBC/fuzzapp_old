@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="ro"><head><meta charset="utf-8">
+<title>Placa SmartTV cu trasee</title>
+<meta name="claude:search" content="Placa de circuit SmartTV rev.F în 3D, cu traseele de cupru de pe față și de pe spate. Apeși pe un pin sau pe un traseu și vezi semnalul, traseul aprins și toți pinii legați de el. Are o listă de verificare a legăturilor dintre Arduino și mufe, în română. Un vizualizator PCB interactiv, cu fundal închis și cupru roșu și albastru.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0a0d18);--ink:light-dark(#10131f,#eef1fb);--dim:light-dark(#50586e,#a9b2cc);--zone:light-dark(#eef2ff,#141a30);--line:light-dark(#cdd5ee,#2b3557);--ok:light-dark(#0b7a48,#54d598)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr) 370px}
+header{grid-column:1/-1;background:#1240e0;color:#fff;padding:10px 18px;display:flex;flex-wrap:wrap;gap:8px 22px;align-items:center}
+h1{font:600 24px/1.1 "Space Grotesk",Inter,sans-serif;margin:0}
+nav{display:flex;gap:6px}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid #ffb300;outline-offset:1px}
+nav button{min-height:44px;padding:0 14px;border:1px solid #ffffff80;border-radius:6px;background:none;color:#fff}
+nav button[aria-pressed=true]{background:#fff;color:#1240e0;font-weight:600}
+#stage{position:relative;overflow:hidden;background:#0b1020;color:#fff;touch-action:none}
+canvas{display:block;outline:none}
+#tip{position:absolute;left:0;top:0;pointer-events:none;background:#ffd23e;color:#15181f;font:600 14px/1.25 Inter,sans-serif;padding:4px 8px;border-radius:5px;white-space:nowrap}
+#tip.soft{background:#fff}
+#tip[hidden]{display:none}
+#opts{position:absolute;left:12px;bottom:12px;right:12px;display:flex;flex-wrap:wrap;gap:6px;pointer-events:none}
+#opts label{pointer-events:auto;background:#1b2340;border-radius:6px;padding:0 12px;min-height:44px;display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer}
+#opts i{width:14px;height:14px;border-radius:3px}
+input{width:18px;height:18px;accent-color:#5b82ff}
+#msg{position:absolute;inset:0;display:grid;place-items:center;padding:20px;text-align:center}
+aside{overflow:auto;border-left:1px solid var(--line);padding:0 0 28px}
+section{padding:16px}
+#info{background:var(--zone);border-bottom:1px solid var(--line)}
+h2{font:600 20px/1.2 "Space Grotesk",Inter,sans-serif;margin:0 0 6px}h3{font:600 16px/1.3 "Space Grotesk",Inter,sans-serif;margin:16px 0 6px}
+p{margin:0 0 8px}small,.dim{color:var(--dim);font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:14px}td{border-top:1px solid var(--line);padding:5px 8px 5px 0;vertical-align:top}td:first-child{color:var(--dim);width:34%}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{min-height:36px;padding:4px 10px;border:1px solid var(--line);background:var(--bg);border-radius:6px;font-size:14px;text-align:left}
+.rows button{width:100%;min-height:44px;background:none;border:0;border-top:1px solid var(--line);padding:7px 0;display:grid;grid-template-columns:24px 1fr;gap:6px;text-align:left}
+.rows button:hover,.chips button:hover{background:var(--zone)}
+.rows svg{width:18px;height:18px;margin-top:3px}
+.rows small{display:block;line-height:1.35}
+#clear{min-height:44px;margin-top:10px;padding:0 14px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+@media(max-width:860px){html,body{height:auto}body{display:block}#stage{height:60vh;min-height:380px}aside{border:0}}
+</style></head><body>
+<header><h1>Placa SmartTV rev.F: trasee și pini</h1><nav id="views" aria-label="Vederi"></nav></header>
+<div id="stage"><div id="msg">Se încarcă placa…</div><div id="tip" hidden></div>
+<div id="opts"><label><input type="checkbox" id="oF" checked autocomplete="off"><i style="background:#f0532d"></i>Trasee față</label><label><input type="checkbox" id="oB" checked autocomplete="off"><i style="background:#3f8cff"></i>Trasee spate</label><label><input type="checkbox" id="oG" autocomplete="off"><i style="background:#3fa877"></i>Masa GND</label><label><input type="checkbox" id="oP" autocomplete="off">Piese</label></div></div>
+<aside><section id="info" aria-live="polite"></section><section id="check"></section></aside>
+<script src="../lib/three.min.js"></script>
+<script src="../lib/OrbitControls.js"></script>
+<script src="board.js"></script>
+<script src="app.js"></script>
+<script>function jump(){const h=location.hash.slice(1);if(window.pcb3d&&PCB.pads.some(p=>p.r+"."+p.n==h))pcb3d.pick(h)}addEventListener("hashchange",jump);jump()</script>
+</body></html>

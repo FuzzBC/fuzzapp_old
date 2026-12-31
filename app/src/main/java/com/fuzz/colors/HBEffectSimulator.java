@@ -890,25 +890,36 @@ public class HBEffectSimulator {                                      // locally
     }
 
     /**
-     * TV-on effect 3: QuadPoint - four symmetric fronts bloom outward
-     * from four evenly-spaced points, then the whole strip fades to full.
+     * TV-on effect 3: QuadPoint - four fronts bloom outward from four
+     * points, then the whole strip fades to full. The 4 points are
+     * 2-per-arm, each centered on half its OWN arm's length (LEFT/RIGHT -
+     * HB's real physical center), matching firmware's
+     * TV::T_EFFECT_H_QuadPoint - this previously still quartered the raw
+     * 178-length strip as if HB were symmetric (evenly-spaced points,
+     * one shared reach with no +1 correction), which neither matched the
+     * real board's anchors nor reliably reached HB's last pixel.
      *
      * @returns true once the whole sequence has completed.
      */
-    private boolean stepQuadPoint() {                              // TV-on effect 3: bloom from four symmetric points
+    private boolean stepQuadPoint() {                              // TV-on effect 3: bloom from four points, anchored on HB's real center
         int inc = TV_ON_STEP_INC;                                       // brightness step increment
-        int segment = NUM >> 2;                                         // strip divided into 4 equal segments
-        int reach = segment >> 1;                                       // how far each bloom point needs to travel
-        int p1 = segment * 0 + segment / 2, p2 = segment + segment / 2,
-            p3 = segment * 2 + segment / 2, p4 = segment * 3 + segment / 2; // the four bloom center points
+        int segL = LEFT  >> 1;                                          // left arm split into 2 halves
+        int segR = RIGHT >> 1;                                          // right arm split into 2 halves
+        int reachL = (segL >> 1) + 1;                                   // left-arm anchors' reach (+1 avoids stranding the arm's last pixel)
+        int reachR = (segR >> 1) + 1;                                   // right-arm anchors' reach
+        int reach = Math.max(reachL, reachR);                           // shared bloom range runs until the slower (larger) arm finishes
+        int p1 = segL * 0 + segL / 2, p2 = segL + segL / 2,             // left arm, first/second-half anchors
+            p3 = LEFT + segR * 0 + segR / 2, p4 = LEFT + segR + segR / 2; // right arm, first/second-half anchors (offset past the real center)
         if (hbPhase == 1) {                                             // still in the bloom-outward phase
             if (hbParamA <= reach) {                                    // bloom hasn't reached full reach yet
-                int[] pts = {
-                        p1 - (int) hbParamA, p1 + (int) hbParamA,
-                        p2 - (int) hbParamA, p2 + (int) hbParamA,
-                        p3 - (int) hbParamA, p3 + (int) hbParamA,
-                        p4 - (int) hbParamA, p4 + (int) hbParamA,
-                };                                                       // the 8 currently-blooming pixel indices
+                boolean inL = hbParamA <= reachL;                       // left-arm anchors still within their own reach
+                boolean inR = hbParamA <= reachR;                       // right-arm anchors still within their own reach
+                int[] pts = {                                            // the 8 currently-blooming pixel indices (-1 = excluded, caught below)
+                        inL ? p1 - (int) hbParamA : -1, inL ? p1 + (int) hbParamA : -1,
+                        inL ? p2 - (int) hbParamA : -1, inL ? p2 + (int) hbParamA : -1,
+                        inR ? p3 - (int) hbParamA : -1, inR ? p3 + (int) hbParamA : -1,
+                        inR ? p4 - (int) hbParamA : -1, inR ? p4 + (int) hbParamA : -1,
+                };
                 boolean active = false;                                 // true if any of the 8 pixels is still moving
                 for (int p : pts) if (p >= 0 && p < NUM && stepBr(p, BASE_BR, inc)) active = true; // step each in-range pixel
                 if (!active && hbParamA < reach) hbParamA++;            // all settled - advance the bloom outward

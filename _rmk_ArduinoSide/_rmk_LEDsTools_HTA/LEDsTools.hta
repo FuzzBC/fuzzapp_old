@@ -55,6 +55,7 @@
 <div class="page"> <!-- main scrollable content column -->
   <div id="hero" class="hero"></div> <!-- populated by ui.js's renderHero() - status/action panel + compiler column -->
 
+  <div id="dashboard-main"> <!-- hidden while the Supply graph is open -->
   <div class="section-title">Categories</div>
   <div id="tile-grid" class="tile-grid"></div> <!-- populated by ui.js's renderTileGrid() - one tile per command category -->
 
@@ -67,6 +68,8 @@
     </div>
   </div>
   <div id="dashboard-console" class="res-console-box dashboard-console"></div> <!-- live serial/telnet monitor output, filled by ui.js -->
+  </div>
+  <div id="power-test" class="power-test"></div> <!-- the Supply graph, built and shown by power-test.js -->
 </div>
 
 <button id="quicktest-fab" class="fab-left hidden">&#9889;</button> <!-- floating quick-test-mode button, shown only while a test mode is active -->
@@ -92,7 +95,7 @@
   <div id="sheet-body" class="sheet-body"></div> <!-- populated with one command row per spec in the open category -->
 </div>
 
-<div id="activity-panel" class="activity-panel"> <!-- slide-out panel showing the full send/receive log, plus a raw-send row -->
+<div id="activity-panel" class="activity-panel"> <!-- slide-out panel showing the full send/receive log -->
   <div class="sheet-head">
     <div class="sheet-title">Activity</div>
     <div class="sheet-head-actions">
@@ -101,14 +104,6 @@
     </div>
   </div>
   <div id="activity-log" class="activity-log"></div> <!-- populated by ui.js's renderActivityLog()/appendActivityLine() -->
-  <div class="raw-row"> <!-- manual raw-frame sender, for debugging/edge cases the UI doesn't cover -->
-    <label>Raw</label>
-    <select id="raw-transport"></select> <!-- UDP/Telnet choice, populated by ui.js's renderRawTransport() -->
-    <select id="raw-opcode" title="Opcode (UDP only - ignored for Telnet)"></select> <!-- opcode picker for the UDP path -->
-    <input id="raw-payload" type="text" placeholder="UDP: hex payload bytes, e.g. 01 for HELLO proto_version=1 / Telnet: plain text">
-    <label><input id="raw-envelope" type="checkbox" checked> framed</label> <!-- whether to wrap the payload in a full v1 frame -->
-    <button id="raw-send-btn" class="pill-btn small">Send</button> <!-- triggers ui.js's sendRaw() -->
-  </div>
 </div>
 
 <!-- protocol_opcodes.js (GENERATED - see gen_protocol.py) must load before
@@ -120,6 +115,7 @@
 <script src=".res/net.js"></script> <!-- HTA-side transport: relay HTTP calls, process launch/shutdown -->
 <script src=".res/controls.js"></script> <!-- reusable form-field widgets (color picker, LED-zone mask, etc.) -->
 <script src=".res/result-view.js"></script> <!-- renders decoded reply payloads as readable cards/tables -->
+<script src=".res/power-test.js"></script> <!-- Supply graph and stability test -->
 <script src=".res/ui.js"></script> <!-- wires every element above together; boot() runs on load -->
 </body>
 </html>
