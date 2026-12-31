@@ -92,6 +92,7 @@ const char* OpcodeName(Opcode op) {
         case Opcode::SET_DEBUG_FLAGS: return "SET_DEBUG_FLAGS";
         case Opcode::DEBUG_FLAGS_QUERY: return "DEBUG_FLAGS_QUERY";
         case Opcode::SET_TEST_FAULTS: return "SET_TEST_FAULTS";
+        case Opcode::SET_TEST_NOTIFY: return "SET_TEST_NOTIFY";
         case Opcode::SET_MQTT_CREDENTIALS: return "SET_MQTT_CREDENTIALS";
         case Opcode::DIFFUSER_STATUS_QUERY: return "DIFFUSER_STATUS_QUERY";
         case Opcode::DIFFUSER_HISTORY_QUERY: return "DIFFUSER_HISTORY_QUERY";
@@ -626,6 +627,18 @@ bool Unpack(const uint8_t* in, size_t len, SetTestFaultsPayload& out) {
     if (len < SET_TEST_FAULTS_SIZE) return false;
     size_t i = 0;
     out.mask = (uint16_t)((in[i] << 8) | in[i+1]); i += 2;
+    return true;
+}
+
+size_t Pack(const SetTestNotifyPayload& p, uint8_t* out) {
+    size_t i = 0;
+    out[i++] = (uint8_t)p.kind;
+    return i;
+}
+bool Unpack(const uint8_t* in, size_t len, SetTestNotifyPayload& out) {
+    if (len < SET_TEST_NOTIFY_SIZE) return false;
+    size_t i = 0;
+    out.kind = in[i++];
     return true;
 }
 

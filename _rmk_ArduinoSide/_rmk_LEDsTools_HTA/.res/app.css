@@ -288,6 +288,12 @@ a { color: inherit; }
 .chip-status { background: #212226; border: 1px solid #2c2d33; color: #7c7972; border-radius: 999px; padding: 4px 11px; font-size: 11px; font-weight: 700; }
 .direct-row { display: flex; flex-wrap: wrap; margin-top: 4px; }
 .direct-row button { background: #212226; border: 1px solid #2c2d33; color: #f0eee9; border-radius: 12px; padding: 8px 13px; font-size: 12px; margin: 0 8px 8px 0; }
+/* TV banner tests (ui.js's buildTvBanners()). */
+.direct-row button[disabled] { opacity: .45; }
+.tvb-status { background: #212226; border-left: 3px solid #5f5e5a; border-radius: 8px; color: #d8d6cf; padding: 9px 12px; margin-top: 10px; font-size: 12.5px; }
+.tvb-status.ok { border-left-color: #4ecf8a; }
+.tvb-status.warn { border-left-color: #e8b555; }
+.tvb-status.bad { border-left-color: #ff6b6b; }
 .result-box { margin-top: 12px; }
 .result-empty { color: #7c7972; font-size: 12px; }
 

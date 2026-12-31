@@ -21,6 +21,7 @@
 #include "Globals.h"                                                 // APP::State, APP::Ard, APP::Am, shared board state
 #include "Led.h"                                                     // LED:: pixel/zone helpers, animation tasks
 #include "PowerTest.h"                                                // PWRTEST::Command
+#include "TvNotify.h"                                                 // TVNOTIFY::Test
 #include "Ina.h"                                                     // INA::State, supply voltage/current
 #include "Lisens.h"                                                  // LISENS::State, LISENS::setLux/ResetTime
 #include "Eeprom.h"                                                  // EE::Get/Set/WriteTime, settings metadata
@@ -1856,6 +1857,13 @@ static void dispatch(Opcode opcode, const uint8_t *payload, size_t len, uint8_t 
 
         case Opcode::SET_TEST_FAULTS: {                                   // forced fault mask override
             handleSetTestFaults(payload, len);                             // apply/clear the override
+            break;                                                    // command handled
+        }
+
+        case Opcode::SET_TEST_NOTIFY: {                               // TV banner on request, or the result of the last one
+            SetTestNotifyPayload q{};                                 // decoded payload
+            if (!Unpack(payload, len, q)) { g_ackResult = AckResult::REJECTED; break; } // malformed payload
+            g_ackResult = TVNOTIFY::Test(q.kind);                     // send it, or tell how it ended
             break;                                                    // command handled
         }
 

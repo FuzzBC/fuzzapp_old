@@ -214,6 +214,7 @@ show in these values.
 | 0x46 | `SET_DEBUG_FLAGS` | → | module(1B, DebugConfig.h's Module enum 0=NET..14=TASK) + normal(1B) + verbose(1B) | FAST | interactive |
 | 0x47 | `DEBUG_FLAGS_QUERY` | → | — | none (reply is `TELEM_DEBUG_FLAGS`) | on demand (sync UI on open) |
 | 0x48 | `SET_TEST_FAULTS` | → | mask (2B, TELEM_FAULTS bit layout) | FAST | on demand (testing) |
+| 0x49 | `SET_TEST_NOTIFY` | → | kind (1B: 1-17 send that TV banner / 0 result of the last one) | FAST | on demand (testing), see section 10 |
 
 `SET_TEST_FAULTS` forces any combination of `TELEM_FAULTS` bits without
 reproducing each real condition - `mask=0` clears the override (back to
@@ -398,7 +399,7 @@ is also a live, continuous correctness check on the codec itself.
 
 ## 10. TV banners (HTTP, SmartTV board → Samsung TV)
 
-Separate from the binary protocol: no opcode, no ACK tier, and nothing changes for the app or the Diffuser. The board
+Separate from the binary protocol, except for the test command `SET_TEST_NOTIFY` below; nothing changes for the app or the Diffuser. The board
 (`src/TvNotify.cpp`) is an HTTP client of the "HA Notify" app on the TV at `192.168.1.249`.
 
 | Step | Request | Success |
@@ -443,3 +444,21 @@ was off, only the present one is announced.
 These banners are held back until the TV sense pin has shown "on" for about 20 s, and are sent then if the problem is
 still there. Without an INA219, and during `SET_POWER_TEST`, the supply is not judged. The states live in RAM, so a
 problem that is still there after a restart of the board is announced again.
+
+### Testing a banner
+
+`SET_TEST_NOTIFY` (LEDsTools, SmartTV, "TV banners") stores one of the banners above, with "(test)" in the title. It then
+takes the normal way to the TV: queue, app start, retry. The watched states do not change and the TV sense pin is not
+checked, so a test with the TV off reports the real error.
+
+| kind | Banner | kind | Banner |
+|---|---|---|---|
+| 1 | Welcome, with the real time and climate | 10 / 11 / 12 | Room temperature too cold / too warm / OK again |
+| 2 | Water is low (15 %) | 13 / 14 / 15 | Voltage too low / too high / OK again |
+| 3 / 4 / 5 | Diffuser out of water / offline / back online | 16 / 17 | Current too high / OK again |
+| 6 | Perfume mode has finished | 7 / 8 / 9 | Humidity too dry / too humid / OK again |
+
+Except for the welcome, the values are examples just outside the limits. ACK: `OK` stored, `BLOCKED` two banners are already
+waiting, `REJECTED` unknown kind. The banner is sent after the ACK, so the tool then asks with `kind=0`: `BLOCKED` still on its
+way (a banner waits until the one before it has left the screen), `OK` the TV accepted it, `REJECTED` it was not shown. A LOG
+line with the reason, `[TVNOTIFY::Test] ...`, comes before `OK` and `REJECTED`.

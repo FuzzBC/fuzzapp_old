@@ -89,6 +89,7 @@ public final class ProtocolOpcodes {
         public static final byte SET_DEBUG_FLAGS = (byte) 0x46;  // link=B dir=cmd ack=FAST
         public static final byte DEBUG_FLAGS_QUERY = (byte) 0x47;  // link=B dir=cmd ack=NONE
         public static final byte SET_TEST_FAULTS = (byte) 0x48;  // link=B dir=cmd ack=FAST
+        public static final byte SET_TEST_NOTIFY = (byte) 0x49;  // link=B dir=cmd ack=FAST
         public static final byte SET_MQTT_CREDENTIALS = (byte) 0x50;  // link=B dir=cmd ack=SLOW
         public static final byte DIFFUSER_STATUS_QUERY = (byte) 0x60;  // link=both dir=cmd ack=RELAY
         public static final byte DIFFUSER_HISTORY_QUERY = (byte) 0x61;  // link=both dir=cmd ack=RELAY
@@ -155,6 +156,7 @@ public final class ProtocolOpcodes {
             case Opcode.SET_DEBUG_FLAGS: return "SET_DEBUG_FLAGS";
             case Opcode.DEBUG_FLAGS_QUERY: return "DEBUG_FLAGS_QUERY";
             case Opcode.SET_TEST_FAULTS: return "SET_TEST_FAULTS";
+            case Opcode.SET_TEST_NOTIFY: return "SET_TEST_NOTIFY";
             case Opcode.SET_MQTT_CREDENTIALS: return "SET_MQTT_CREDENTIALS";
             case Opcode.DIFFUSER_STATUS_QUERY: return "DIFFUSER_STATUS_QUERY";
             case Opcode.DIFFUSER_HISTORY_QUERY: return "DIFFUSER_HISTORY_QUERY";
@@ -888,6 +890,22 @@ public final class ProtocolOpcodes {
             SetTestFaultsPayload p = new SetTestFaultsPayload();
             int i = offset;
             p.mask = ((in[i] & 0xFF) << 8) | (in[i+1] & 0xFF); i += 2;
+            return p;
+        }
+    }
+    public static final class SetTestNotifyPayload {
+        public int kind;
+        public static final int SIZE = 1;
+        public byte[] pack() {
+            byte[] out = new byte[SIZE];
+            int i = 0;
+            out[i++] = (byte) kind;
+            return out;
+        }
+        public static SetTestNotifyPayload unpack(byte[] in, int offset) {
+            SetTestNotifyPayload p = new SetTestNotifyPayload();
+            int i = offset;
+            p.kind = in[i++] & 0xFF;
             return p;
         }
     }

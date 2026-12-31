@@ -1181,6 +1181,7 @@
       item.appendChild(head); item.appendChild(body2);
       body.appendChild(item);
       allItems.push(item);
+      if (spec.start_open) head.click();                               // the only command of its tile, no need to unfold it
     });
     addClass($('sheet'), 'open');                                       // slide the sheet into view
     removeClass($('sheet-scrim'), 'hidden');                            // show the dimming backdrop
@@ -1361,6 +1362,7 @@
     if (spec.custom_panel === 'diffuser_history') { buildDiffuserHistory(host, spec, deviceKey); return; } // delegate to the refill-history manager
     if (spec.custom_panel === 'settings_write') { buildSettingsWrite(host, spec, deviceKey); return; } // delegate to the write-one-setting panel
     if (spec.custom_panel === 'diag_categories') { buildDiagCategories(host, spec, deviceKey); return; } // delegate to the DiagHealth category picker
+    if (spec.custom_panel === 'tv_banners') { buildTvBanners(host, spec, deviceKey); return; } // delegate to the TV banner test buttons
     if (spec.custom_panel === 'live_monitor') { buildLiveMonitorPanel(host, spec, deviceKey); return; } // delegate to the live-monitor Start/Stop + re-arm loop panel
 
     var controls = {}, previewEl;                                       // built form controls, and the hex-preview element
@@ -1425,6 +1427,90 @@
       ResultView.render(resultBox, spec, result, vals);                // render the decoded reply
       absorbEntries(deviceKey, result.entries || []);                  // fold any status telemetry into lastKnown
       renderHero();                                                      // reflect the (possibly) updated state
+    });
+  }
+
+  /* --------------------------------------------------- TV banner tests */
+  /**
+   * Builds the TV banner test panel: one button per banner and one line that
+   * tells what became of it. The board answers at once and sends the banner
+   * afterwards, so the panel asks for the result (kind 0) once per second.
+   * @param {HTMLElement} host - where to build the panel.
+   * @param {Object} spec - the SET_TEST_NOTIFY command spec.
+   * @param {string} deviceKey - which device to target.
+   * @returns {void}
+   */
+  function buildTvBanners(host, spec, deviceKey) {
+    var buttons = [], POLL_MS = 1000, GIVE_UP_MS = 100000;             // every button; time between two questions; the board drops a banner earlier than this
+    var status = el('div', 'tvb-status', 'Choose a banner.');          // the result line
+    /**
+     * Shows a result.
+     * @param {string} kind - '', 'ok', 'warn' or 'bad'.
+     * @param {string} text - the text.
+     * @returns {void}
+     */
+    function say(kind, text) { status.className = 'tvb-status ' + kind; status.textContent = text; } // colour and text of the result line
+    /**
+     * Shows a final result, keeps it in the activity log and frees the buttons.
+     * @param {string} kind - 'ok', 'warn' or 'bad'.
+     * @param {string} text - the text.
+     * @returns {void}
+     */
+    function done(kind, text) {
+      say(kind, text);                                                 // show it
+      Engine.logAppend('TV', kind === 'ok' ? 'recv' : 'err', 'TV banner test: ' + text); // the questions themselves are not logged
+      buttons.forEach(function (b) { b.disabled = false; });           // ready for the next one
+    }
+    /**
+     * Asks the board how the test ended, until it knows.
+     * @param {string} name - the banner's name.
+     * @param {number} from - time the test was sent, ms.
+     * @param {number} missed - questions without an answer, in a row.
+     * @returns {void}
+     */
+    function ask(name, from, missed) {
+      var d = Engine.devices[deviceKey], seq = Engine.nextSeq(), ack = null, why = ''; // target, this question's number, its answer and the reason
+      Net.sendUdp(d.ip, d.udpPort, Engine.buildFrame(Proto.Opcode[spec.opcode], seq, Proto.Flag.ACK_REQ, Proto.packSetTestNotify(0)), 600, function (r) { // kind 0 = the result
+        (r.replies || []).forEach(function (raw) {                     // every frame that came back
+          var p = Engine.parseFrame(raw), m;                           // one of them
+          if (!p.ok) return;                                           // damaged
+          if ((p.flags & Proto.Flag.IS_ACK) && p.seq === seq) ack = Proto.ACK_RESULT_NAMES[Engine.decodePayload(p.opcode, p.payload).resultCode]; // the answer
+          else if (p.opcode === Proto.Opcode.LOG && (m = /\[TVNOTIFY::Test\] (.*)/.exec(p.payload))) why = m[1].replace(' [0]', ''); // the reason in words, without an empty status
+        });
+        missed = ack ? 0 : missed + 1;                                 // one lost answer is not a problem yet
+        if (ack === 'OK') done('ok', name + ': the TV accepted it.');  // on the screen
+        else if (ack === 'REJECTED') done('bad', name + ': ' + (why || 'banner NOT shown') + '.'); // with the board's reason
+        else if (missed >= 5) done('bad', 'No answer from the board.'); // it is gone
+        else if (new Date().getTime() - from > GIVE_UP_MS) done('warn', name + ': no result.'); // should not happen
+        else {
+          if (new Date().getTime() - from > 3000) say('warn', name + ': waiting. The banner before it is still on the screen, or the TV app is being started.'); // explain the delay
+          window.setTimeout(function () { ask(name, from, missed); }, POLL_MS); // ask again
+        }
+      });
+    }
+    host.appendChild(status);                                          // above the buttons, so it is always in view
+    spec.banners.forEach(function (group) {                            // one block per group
+      host.appendChild(el('div', 'dbg-section', group[0]));            // its name
+      var row = el('div', 'direct-row');                               // its buttons
+      group[1].forEach(function (b) {                                  // [kind, text]
+        var btn = el('button', '', b[1]), name = group[1].length > 1 ? group[0] + ', ' + b[1] : b[1]; // the button, and the name used in the result
+        btn.addEventListener('click', function () {
+          buttons.forEach(function (x) { x.disabled = true; });        // one test at a time
+          say('', name + ': sending…');                                // immediate feedback
+          window.setTimeout(function () {                              // let the line appear first, sending blocks the window
+            Engine.send(deviceKey, spec, Proto.packSetTestNotify(b[0]), {}, function (result) { // logged like every command
+              absorbEntries(deviceKey, result.entries || []);          // telemetry that came along
+              if (result.ackKind === 'ok') window.setTimeout(function () { ask(name, new Date().getTime(), 0); }, POLL_MS); // stored, now wait for the result
+              else if (result.ackKind === 'blocked') done('warn', 'Two banners are already waiting. Try again in a few seconds.'); // no room
+              else if (result.ackKind === 'unsupported' || result.ackKind === 'rejected') done('bad', 'The board does not know this test. Flash the new SmartTV sketch.'); // old firmware
+              else if (result.ackKind === 'error') done('bad', 'The relay of this tool does not run. Close the tool and open it again.'); // nothing was sent
+              else done('bad', 'No answer from the board.');           // timeout or no ACK
+            });
+          }, 30);
+        });
+        buttons.push(btn); row.appendChild(btn);                       // remember and show it
+      });
+      host.appendChild(row);
     });
   }
 

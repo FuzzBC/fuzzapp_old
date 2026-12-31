@@ -525,6 +525,7 @@ sub-project. All six sub-projects are now finished — see the summary below.
 - [x] **File Status: Finished** — full Doxygen-style header + file header + line-by-line comments added
   - [x] `bool tvNotify(const char*, const char*, uint16_t)` — stores a TV banner, returns at once
   - [x] `void Tick(uint32_t)` — watches the states and sends the waiting banners step by step
+  - [x] `Proto::AckResult Test(uint8_t)` — sends a banner on request, or tells how the last test ended
 
 ### `_rmk_ArduinoSide/_rmk_SmartTV_R4/src/Mqtt.cpp`
 - [x] **File Status: Finished** — full Doxygen-style header + file header + line-by-line comments added
@@ -1226,6 +1227,7 @@ sub-project. All six sub-projects are now finished — see the summary below.
   - [x] `buildCommandBody(host, spec)` — builds a command's expanded form/send UI
   - [x] `updatePreview()` — (inside buildCommandBody) updates hex payload preview
   - [x] `doSend(spec, deviceKey, payload, vals, chip, resultBox)` — sends a command and renders its result
+  - [x] `buildTvBanners(host, spec, deviceKey)` — builds the TV banner test panel
   - [x] `buildDiffuserHistory(host, spec, deviceKey)` — builds refill-history manager panel
   - [x] `fetchAndRender()` — (inside buildDiffuserHistory) fetches and renders history rows
   - [x] `renderRows(minutes)` — (inside buildDiffuserHistory) renders history row list

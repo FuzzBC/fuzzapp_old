@@ -97,6 +97,7 @@ var Proto = (function () {
     SET_DEBUG_FLAGS: 0x46, // link=B dir=cmd ack=FAST
     DEBUG_FLAGS_QUERY: 0x47, // link=B dir=cmd ack=NONE
     SET_TEST_FAULTS: 0x48, // link=B dir=cmd ack=FAST
+    SET_TEST_NOTIFY: 0x49, // link=B dir=cmd ack=FAST
     SET_MQTT_CREDENTIALS: 0x50, // link=B dir=cmd ack=SLOW
     DIFFUSER_STATUS_QUERY: 0x60, // link=both dir=cmd ack=RELAY
     DIFFUSER_HISTORY_QUERY: 0x61, // link=both dir=cmd ack=RELAY
@@ -161,6 +162,7 @@ var Proto = (function () {
     0x46: "SET_DEBUG_FLAGS",
     0x47: "DEBUG_FLAGS_QUERY",
     0x48: "SET_TEST_FAULTS",
+    0x49: "SET_TEST_NOTIFY",
     0x50: "SET_MQTT_CREDENTIALS",
     0x60: "DIFFUSER_STATUS_QUERY",
     0x61: "DIFFUSER_HISTORY_QUERY",
@@ -713,6 +715,18 @@ var Proto = (function () {
     return out;
   }
 
+  function packSetTestNotify(kind) {
+    var s = '';
+    s += String.fromCharCode(kind & 0xFF);
+    return s;
+  }
+  function unpackSetTestNotify(data, offset) {
+    offset = offset || 0;
+    var out = {}, i = offset;
+    out.kind = data.charCodeAt(i) & 0xFF; i += 1;
+    return out;
+  }
+
   function packDiffuserStatusQuery(verbose) {
     var s = '';
     s += String.fromCharCode(verbose & 0xFF);
@@ -861,6 +875,7 @@ var Proto = (function () {
     packSetTelnetVerbosity: packSetTelnetVerbosity, unpackSetTelnetVerbosity: unpackSetTelnetVerbosity,
     packSetDebugFlags: packSetDebugFlags, unpackSetDebugFlags: unpackSetDebugFlags,
     packSetTestFaults: packSetTestFaults, unpackSetTestFaults: unpackSetTestFaults,
+    packSetTestNotify: packSetTestNotify, unpackSetTestNotify: unpackSetTestNotify,
     packDiffuserStatusQuery: packDiffuserStatusQuery, unpackDiffuserStatusQuery: unpackDiffuserStatusQuery,
     packDiffuserHistoryRemove: packDiffuserHistoryRemove, unpackDiffuserHistoryRemove: unpackDiffuserHistoryRemove,
     packDiffuserParfumStart: packDiffuserParfumStart, unpackDiffuserParfumStart: unpackDiffuserParfumStart,

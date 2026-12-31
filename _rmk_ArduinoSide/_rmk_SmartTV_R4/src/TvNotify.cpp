@@ -51,6 +51,13 @@ static const uint32_t PERFUME_KEEP_MS  = 600000;                     // "perfume
 static const uint16_t SHOW_S           = 10;                         // how long these banners stay on the screen
 static const uint8_t  TV_READY_COUNT   = 20;                         // seconds the TV must be on, its network needs a moment
 
+/* --- texts used by the real banner and by its test --- */
+static const char EMPTY_TEXT[]   = "Out of water. Please refill it."; // the diffuser is empty
+static const char OFFLINE_TEXT[] = "Offline. It does not answer over WiFi."; // the diffuser is silent
+static const char ONLINE_TEXT[]  = "Back online.";                    // it answers again
+static const char WATER_TEXT[]   = "Water is low: about %ld %% left."; // one of WATER_LEVELS was reached
+static const char PERFUME_TEXT[] = "Perfume mode has finished.";      // the timed run is over
+
 /* --- waiting banners --- */
 static const uint8_t  SLOTS      = 2;                                // banners that can wait
 static const size_t   BODY_SIZE  = 208;                              // longest finished JSON text with its terminator
@@ -85,6 +92,12 @@ static uint32_t g_perfumeEnd  = 0;                                   // when the
 static uint32_t g_perfumeDone = 0;                                   // when it was over
 static bool     g_perfumeDue  = false;                               // its banner is still to be stored
 static uint8_t g_tvOn = 0;                                           // counts the seconds the TV is on, up to TV_READY_COUNT
+
+/* --- test on request --- */
+static uint8_t     g_testPos   = 0;                                   // place of the test banner in the queue, 0 = none is waiting
+static bool        g_testShown = false;                               // the last test was shown
+static const char *g_testWhy   = "no test since the start";           // how it ended
+static int         g_testCode  = 0;                                   // HTTP status, 0 if there is none
 
 /**
  * Appends text to a JSON string. Quotes, backslashes and line breaks are
@@ -182,6 +195,7 @@ static int reply(uint32_t now) {                                      // looks f
 static void finish(uint32_t now, bool shown, const char *why, int code) { // ends the current banner
     APP::termMsgLog(shown ? APP_LOG_INF : APP_LOG_WRN, APP_SRC_SYS, "TVNOTIFY", __func__, "banner %s: %s [%d]", shown ? "shown" : "NOT shown", why, code); // log the result
     g_pause = shown ? g_show[0] * 1000UL : 0;                         // leave it on the screen before the next one
+    if (g_testPos > 0 && --g_testPos == 0) { g_testShown = shown; g_testWhy = why; g_testCode = code; } // it was the test, keep the result for Test(0)
     for (uint8_t i = 1; i < g_count; i++) {                           // move the others up
         memcpy(g_body[i - 1], g_body[i], BODY_SIZE);                  // text
         g_show[i - 1]  = g_show[i];                                   // duration
@@ -323,6 +337,36 @@ static void tell(Watch &w, const char *title, const char *low, const char *high,
 }
 
 /**
+ * Stores the banner for the supply voltage.
+ *
+ * @param w     The watched state.
+ * @param title Title.
+ * @param mv    Voltage, mV.
+ * @returns void.
+ */
+static void tellVolt(Watch &w, const char *title, int32_t mv) {       // stores the voltage banner
+    char text[64];                                                    // the message
+    if (w.zone == 0) snprintf(text, sizeof(text), "Voltage OK again: %ld.%02ld V", (long)(mv / 1000), (long)(mv % 1000 / 10)); // back to normal
+    else snprintf(text, sizeof(text), "Voltage too %s: %ld.%02ld V (limit %s V)", w.zone < 0 ? "low" : "high", (long)(mv / 1000), (long)(mv % 1000 / 10), w.zone < 0 ? "11" : "12.5"); // build it
+    w.due = !tvNotify(title, text, SHOW_S);                           // if there is no room, the next look tries again
+}
+
+/**
+ * Stores the banner for the supply current.
+ *
+ * @param w     The watched state.
+ * @param title Title.
+ * @param ma    Current, mA.
+ * @returns void.
+ */
+static void tellAmp(Watch &w, const char *title, int32_t ma) {        // stores the current banner
+    char text[64];                                                    // the message
+    if (w.zone == 0) snprintf(text, sizeof(text), "Current OK again"); // back to normal
+    else snprintf(text, sizeof(text), "Current too high: %ld.%02ld A (limit 3 A)", (long)(ma / 1000), (long)(ma % 1000 / 10)); // build it
+    w.due = !tvNotify(title, text, SHOW_S);                           // if there is no room, the next look tries again
+}
+
+/**
  * Announces the falling water level of the diffuser, once at each of
  * WATER_LEVELS. The level is not measured: it is the usage since the last
  * refill compared with the average of the earlier fillings, the same number
@@ -341,14 +385,33 @@ static void waterLevel() {                                            // announc
     if (passed < g_levels) g_levels = passed;                         // refilled, all of them count again
     if (passed == g_levels || g_tvOn < TV_READY_COUNT) return;        // nothing new, or nobody can see it
     char text[64];                                                    // the message
-    snprintf(text, sizeof(text), "Water is low: about %ld %% left.", (long)pct); // build it
+    snprintf(text, sizeof(text), WATER_TEXT, (long)pct);                   // build it
     if (tvNotify("Diffuser", text, SHOW_S)) g_levels = passed;        // if there is no room, the next look tries again
+}
+
+/**
+ * Builds the welcome text. Values that are not known are left out.
+ *
+ * @param text Buffer.
+ * @param size Its size.
+ * @returns Length of the text, 0 when nothing is known.
+ */
+static size_t welcomeText(char *text, size_t size) {                  // builds the welcome text
+    text[0] = 0;                                                      // empty so far
+    size_t n = 0;                                                     // its length
+    if (NET::Date.time[_YY] > 0) n += snprintf(text + n, size - n, "It is %02u:%02u. ", (unsigned)NET::Date.time[_HH], (unsigned)NET::Date.time[_MI]); // the clock is set
+    if (!isnan(BME::State.Temperature)) {                             // a real temperature
+        const int32_t v = lroundf(BME::State.Temperature * 10.0f), a = v < 0 ? -v : v; // in tenths, sign separate
+        n += snprintf(text + n, size - n, "Room: %s%ld.%ld \xC2\xB0" "C. ", v < 0 ? "-" : "", (long)(a / 10), (long)(a % 10)); // add it
+    }
+    if (!isnan(BME::State.Humidity)) n += snprintf(text + n, size - n, "Humidity: %ld %%.", lroundf(BME::State.Humidity)); // a real humidity
+    return n;                                                         // how much there is
 }
 
 /**
  * Greets with the time, the room temperature and the humidity once the TV
  * has been turned on. A restart of the board while the TV is on does not
- * greet. Values that are not known are left out.
+ * greet.
  *
  * @returns void.
  */
@@ -359,14 +422,8 @@ static void welcome() {                                               // greets 
     else g_welcome = true;                                            // really off, greet next time
     if (!g_welcome || g_tvOn < TV_READY_COUNT) return;                // nothing to do yet
 
-    char text[80] = "";                                               // the message
-    size_t n = 0;                                                     // its length
-    if (NET::Date.time[_YY] > 0) n += snprintf(text + n, sizeof(text) - n, "It is %02u:%02u. ", (unsigned)NET::Date.time[_HH], (unsigned)NET::Date.time[_MI]); // the clock is set
-    if (!isnan(BME::State.Temperature)) {                             // a real temperature
-        const int32_t v = lroundf(BME::State.Temperature * 10.0f), a = v < 0 ? -v : v; // in tenths, sign separate
-        n += snprintf(text + n, sizeof(text) - n, "Room: %s%ld.%ld \xC2\xB0" "C. ", v < 0 ? "-" : "", (long)(a / 10), (long)(a % 10)); // add it
-    }
-    if (!isnan(BME::State.Humidity)) n += snprintf(text + n, sizeof(text) - n, "Humidity: %ld %%.", lroundf(BME::State.Humidity)); // a real humidity
+    char text[80];                                                    // the message
+    const size_t n = welcomeText(text, sizeof(text));                 // time and climate
     if (n == 0 || tvNotify("Welcome", text, SHOW_S)) g_welcome = false; // done; if there is no room, the next look tries again
 }
 
@@ -391,7 +448,7 @@ static void perfume(uint32_t now) {                                   // notices
         g_perfume = left;                                             // remember for the next look
     }
     if (g_perfumeDue && (uint32_t)(now - g_perfumeDone) > PERFUME_KEEP_MS) g_perfumeDue = false; // the TV was off too long
-    if (g_perfumeDue && g_tvOn >= TV_READY_COUNT && tvNotify("Diffuser", "Perfume mode has finished.", SHOW_S)) g_perfumeDue = false; // say so once
+    if (g_perfumeDue && g_tvOn >= TV_READY_COUNT && tvNotify("Diffuser", PERFUME_TEXT, SHOW_S)) g_perfumeDue = false; // say so once
 }
 
 /**
@@ -417,9 +474,9 @@ static void watch(uint32_t now) {                                     // looks a
     // Diffuser. While it is silent nobody knows its water, so that stays as it was.
     const bool silent = DIF::State.Mode == DIF_MODE_NO_RESPONSE;      // it does not answer
     const int8_t water = silent ? g_water.zone : (DIF::State.Mode == DIF_MODE_OUT_OF_WATER ? 1 : 0); // 1 = empty
-    if (changed(g_water, water, 0, now)) g_water.due = g_water.zone != 0 && !tvNotify("Diffuser", "Out of water. Please refill it.", SHOW_S); // the diffuser has already checked twice; no "OK again", it may only be trying once more
+    if (changed(g_water, water, 0, now)) g_water.due = g_water.zone != 0 && !tvNotify("Diffuser", EMPTY_TEXT, SHOW_S); // the diffuser has already checked twice; no "OK again", it may only be trying once more
     const int8_t offline = NET::Connected_Cached() ? (silent ? 1 : 0) : g_offline.zone; // without our own WiFi we cannot tell
-    if (changed(g_offline, offline, OFFLINE_HOLD_MS, now)) g_offline.due = !tvNotify("Diffuser", g_offline.zone ? "Offline. It does not answer over WiFi." : "Back online.", SHOW_S); // silent, or back, for long enough
+    if (changed(g_offline, offline, OFFLINE_HOLD_MS, now)) g_offline.due = !tvNotify("Diffuser", g_offline.zone ? OFFLINE_TEXT : ONLINE_TEXT, SHOW_S); // silent, or back, for long enough
 
     waterLevel();                                                     // 15, 10, 5, 3 and 1 percent left
 
@@ -439,18 +496,53 @@ static void watch(uint32_t now) {                                     // looks a
     // Supply. No sensor is not a problem, and the stability test loads it on purpose.
     if (INA::State.Status == INA::NO_SENSOR || PWRTEST::Active()) return; // nothing to judge
     const int32_t mv = INA::State.MilliVolts, ma = INA::State.MilliAmps; // last reading
-    if (changed(g_volt, zoneOf(mv, VOLT_LOW, VOLT_HIGH, VOLT_BACK, g_volt.zone), POWER_HOLD_MS, now)) { // outside for long enough
-        char text[64];                                                // the message
-        if (g_volt.zone == 0) snprintf(text, sizeof(text), "Voltage OK again: %ld.%02ld V", (long)(mv / 1000), (long)(mv % 1000 / 10)); // back to normal
-        else snprintf(text, sizeof(text), "Voltage too %s: %ld.%02ld V (limit %s V)", g_volt.zone < 0 ? "low" : "high", (long)(mv / 1000), (long)(mv % 1000 / 10), g_volt.zone < 0 ? "11" : "12.5"); // build it
-        g_volt.due = !tvNotify("Power supply", text, SHOW_S);         // say so
+    if (changed(g_volt, zoneOf(mv, VOLT_LOW, VOLT_HIGH, VOLT_BACK, g_volt.zone), POWER_HOLD_MS, now)) tellVolt(g_volt, "Power supply", mv); // outside, or back, for long enough
+    if (changed(g_amp, zoneOf(ma, AMP_LOW, AMP_HIGH, AMP_BACK, g_amp.zone), POWER_HOLD_MS, now)) tellAmp(g_amp, "Power supply", ma); // outside, or back, for long enough
+}
+
+/**
+ * Handles SET_TEST_NOTIFY. Stores one of the real banners, with "(test)"
+ * in the title, and lets it take the normal way to the TV. The watched
+ * states are not touched and the TV is not checked first, so a test with
+ * the TV off shows the real error. Problem banners use example values.
+ *
+ * @param kind 1-17 = banner, 0 = how did the last test end.
+ * @returns For a banner: OK stored, BLOCKED no room, REJECTED unknown kind.
+ *          For 0: OK shown, REJECTED not shown, BLOCKED still on its way;
+ *          the reason is sent as a log line first.
+ */
+Proto::AckResult Test(uint8_t kind) {                                 // sends a banner on request
+    if (kind == 0) {                                                  // how did it end
+        if (g_testPos > 0) return Proto::AckResult::BLOCKED;          // not finished yet
+        APP::termMsgLog(g_testShown ? APP_LOG_INF : APP_LOG_WRN, APP_SRC_TEST, "TVNOTIFY", __func__, "banner %s: %s [%d]", g_testShown ? "shown" : "NOT shown", g_testWhy, g_testCode); // the reason in words
+        return g_testShown ? Proto::AckResult::OK : Proto::AckResult::REJECTED; // and the result
     }
-    if (changed(g_amp, zoneOf(ma, AMP_LOW, AMP_HIGH, AMP_BACK, g_amp.zone), POWER_HOLD_MS, now)) { // outside for long enough
-        char text[64];                                                // the message
-        if (g_amp.zone == 0) snprintf(text, sizeof(text), "Current OK again"); // back to normal
-        else snprintf(text, sizeof(text), "Current too high: %ld.%02ld A (limit 3 A)", (long)(ma / 1000), (long)(ma % 1000 / 10)); // build it
-        g_amp.due = !tvNotify("Power supply", text, SHOW_S);          // say so
+    if (kind > 17) return Proto::AckResult::REJECTED;                 // unknown banner
+    if (g_count >= SLOTS) return Proto::AckResult::BLOCKED;           // two are already waiting
+
+    static const char DIFFUSER[] = "Diffuser (test)", HUM[] = "Humidity (test)", TEMP[] = "Room temperature (test)", POWER[] = "Power supply (test)"; // titles
+    char text[80];                                                    // message of the banners that need one built
+    Watch w = {};                                                     // a state of its own for the shared functions
+    if (kind == 7 || kind == 10 || kind == 13) w.zone = -1;           // too low
+    if (kind == 8 || kind == 11 || kind == 14 || kind == 16) w.zone = 1; // too high
+    switch (kind) {                                                   // which banner
+        case 1:  if (welcomeText(text, sizeof(text)) == 0) strcpy(text, "Nothing is known yet."); tvNotify("Welcome (test)", text, SHOW_S); break; // with the real time and climate
+        case 2:  snprintf(text, sizeof(text), WATER_TEXT, (long)WATER_LEVELS[0]); tvNotify(DIFFUSER, text, SHOW_S); break; // water is low
+        case 3:  tvNotify(DIFFUSER, EMPTY_TEXT, SHOW_S); break;       // out of water
+        case 4:  tvNotify(DIFFUSER, OFFLINE_TEXT, SHOW_S); break;     // offline
+        case 5:  tvNotify(DIFFUSER, ONLINE_TEXT, SHOW_S); break;      // back online
+        case 6:  tvNotify(DIFFUSER, PERFUME_TEXT, SHOW_S); break;     // perfume mode finished
+        case 7: case 8: case 9:                                       // humidity: dry, humid, normal again
+            tell(w, HUM, "Air too dry", "Air too humid", w.zone < 0 ? HUM_LOW - 10 : w.zone > 0 ? HUM_HIGH + 10 : 450, HUM_LOW, HUM_HIGH, "%"); break; // 1 % outside, or 45 %
+        case 10: case 11: case 12:                                    // temperature: cold, warm, normal again
+            tell(w, TEMP, "Too cold", "Too warm", w.zone < 0 ? TEMP_LOW - 5 : w.zone > 0 ? TEMP_HIGH + 5 : 215, TEMP_LOW, TEMP_HIGH, "\xC2\xB0" "C"); break; // 0.5 degrees outside, or 21.5
+        case 13: case 14: case 15:                                    // voltage: low, high, normal again
+            tellVolt(w, POWER, w.zone < 0 ? VOLT_LOW - 200 : w.zone > 0 ? VOLT_HIGH + 200 : 12000); break; // 0.2 V outside, or 12 V
+        default:                                                      // 16, 17: current high, normal again
+            tellAmp(w, POWER, AMP_HIGH + 200); break;                 // 0.2 A outside; "OK again" shows no value
     }
+    g_testPos = g_count;                                              // it is the last one in the queue
+    return Proto::AckResult::OK;                                      // on its way
 }
 
 /**

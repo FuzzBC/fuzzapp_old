@@ -87,6 +87,7 @@ enum class Opcode : uint8_t {
     SET_DEBUG_FLAGS            = 0x46,  // link=B dir=cmd ack=FAST
     DEBUG_FLAGS_QUERY          = 0x47,  // link=B dir=cmd ack=NONE
     SET_TEST_FAULTS            = 0x48,  // link=B dir=cmd ack=FAST
+    SET_TEST_NOTIFY            = 0x49,  // link=B dir=cmd ack=FAST
     SET_MQTT_CREDENTIALS       = 0x50,  // link=B dir=cmd ack=SLOW
     DIFFUSER_STATUS_QUERY      = 0x60,  // link=both dir=cmd ack=RELAY
     DIFFUSER_HISTORY_QUERY     = 0x61,  // link=both dir=cmd ack=RELAY
@@ -406,6 +407,13 @@ struct SetTestFaultsPayload {
 constexpr size_t SET_TEST_FAULTS_SIZE = 2;
 size_t Pack(const SetTestFaultsPayload& p, uint8_t* out);
 bool Unpack(const uint8_t* in, size_t len, SetTestFaultsPayload& out);
+
+struct SetTestNotifyPayload {
+    uint8_t kind;
+};
+constexpr size_t SET_TEST_NOTIFY_SIZE = 1;
+size_t Pack(const SetTestNotifyPayload& p, uint8_t* out);
+bool Unpack(const uint8_t* in, size_t len, SetTestNotifyPayload& out);
 
 struct DiffuserStatusQueryPayload {
     uint8_t verbose;

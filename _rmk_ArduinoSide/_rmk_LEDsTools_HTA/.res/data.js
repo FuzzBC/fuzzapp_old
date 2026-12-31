@@ -93,6 +93,7 @@ var CATEGORY_META = {                                                   // secti
   'UDP :8472 - LED':               { title: 'LED (Link B)',             color: 'blue',   badge: 'LED',  icon: '■' },
   'UDP :8472 - settings':          { title: 'Settings',                 color: 'green',  badge: 'SET',  icon: '▣' },
   'UDP :8472 - test mode':         { title: 'Test mode',                color: 'amber',  badge: 'TST',  icon: '▶' },
+  'UDP :8472 - TV banners':        { title: 'TV banners',               color: 'purple', badge: 'TVB',  icon: '▭' },
   'UDP :8472 - ambient/telnet':    { title: 'Ambient / remote telnet',  color: 'purple', badge: 'AMB',  icon: '◐' },
   'UDP :8472 - diffuser relay':    { title: 'Diffuser relay',           color: 'amber',  badge: 'REL',  icon: '◆' },
   // Runtime debug/verbose flags (DebugConfig.h) - ONE tile like the Android
@@ -420,6 +421,20 @@ var SMARTTV_COMMANDS = [
     desc: 'Force a lux level, 1-4',
     params: [{ key: 'level', type: 'enum', label: 'Level', options: [['1', '1'], ['2', '2'], ['3', '3'], ['4', '4']], 'default': '1' }],
     build: function (v) { return Proto.packSetTestLux(parseInt(v.level, 10)); } },
+
+  // One button per TV banner of the board (TvNotify.cpp). start_open: the
+  // tile holds only this command, so its panel opens without a second click.
+  // `banners` = groups of [SET_TEST_NOTIFY kind, button text].
+  { id: 'SetTestNotify', opcode: 'SET_TEST_NOTIFY', transport: 'udp', section: 'UDP :8472 - TV banners', name: 'Test a TV banner', label: 'SET_TEST_NOTIFY',
+    desc: 'The board sends the banner to the TV the same way as the real one, without waiting for the real problem. "(test)" is added to the title. The welcome shows the real time and climate, the others show example values.',
+    custom_panel: 'tv_banners', start_open: true,
+    banners: [
+      ['Welcome', [[1, 'Welcome']]],
+      ['Diffuser', [[2, 'Water is low (15 %)'], [3, 'Out of water'], [4, 'Offline'], [5, 'Back online'], [6, 'Perfume finished']]],
+      ['Humidity', [[7, 'Too dry'], [8, 'Too humid'], [9, 'OK again']]],
+      ['Room temperature', [[10, 'Too cold'], [11, 'Too warm'], [12, 'OK again']]],
+      ['Power supply', [[13, 'Voltage too low'], [14, 'Voltage too high'], [15, 'Voltage OK again'], [16, 'Current too high'], [17, 'Current OK again']]]
+    ] },
 
   { id: 'SetAmbientMode', opcode: 'SET_AMBIENT_MODE', transport: 'udp', section: 'UDP :8472 - ambient/telnet', name: 'Toggle ambient mode', label: 'SET_AMBIENT_MODE',
     desc: 'On returns ack BLOCKED (not OK) if UDPRAW is active, motion (bed) is active, or the TV is on',
