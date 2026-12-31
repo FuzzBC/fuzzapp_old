@@ -432,7 +432,7 @@ Out of water has none: the Diffuser leaves mode 5 for every new attempt, even wi
 
 Two more banners do not report a problem:
 
-- **Welcome**: time, room temperature and humidity, about 20 s after the TV was turned on (not after a board restart).
+- **Welcome**: room temperature and humidity, about 20 s after the TV was turned on (not after a board restart).
 - **Perfume mode has finished**: `parfum_min` in `TELEM_DIFFUSER_STATUS` dropped to 0 at the planned time (15 s
   tolerance). An earlier end counts as cancelled and an end by empty tank as out of water; neither is announced. Dropped
   if the TV stays off for 10 minutes.
@@ -453,7 +453,7 @@ checked, so a test with the TV off reports the real error.
 
 | kind | Banner | kind | Banner |
 |---|---|---|---|
-| 1 | Welcome, with the real time and climate | 10 / 11 / 12 | Room temperature too cold / too warm / OK again |
+| 1 | Welcome, with the real climate | 10 / 11 / 12 | Room temperature too cold / too warm / OK again |
 | 2 | Water is low (15 %) | 13 / 14 / 15 | Voltage too low / too high / OK again |
 | 3 / 4 / 5 | Diffuser out of water / offline / back online | 16 / 17 | Current too high / OK again |
 | 6 | Perfume mode has finished | 7 / 8 / 9 | Humidity too dry / too humid / OK again |

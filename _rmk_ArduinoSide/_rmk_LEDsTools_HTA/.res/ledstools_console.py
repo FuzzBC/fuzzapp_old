@@ -835,6 +835,8 @@ class Console:
                 data = self.sock.recv(2048)                             # block for the next datagram, up to the timeout
             except socket.timeout:                                       # nothing arrived within this window
                 continue                                                 # loop back and check self._running again
+            except ConnectionResetError:                                # Windows reports it here when the board is off its port, for example right after an upload
+                continue                                                # the socket is still good - keep listening, or no answer ever arrives again
             except OSError:                                              # the socket was closed (stop() called)
                 break                                                    # stop the receive loop
             with self._raw_log_lock:                                    # guard the rolling log against concurrent readers

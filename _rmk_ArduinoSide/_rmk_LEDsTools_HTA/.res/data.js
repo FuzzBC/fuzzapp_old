@@ -426,7 +426,7 @@ var SMARTTV_COMMANDS = [
   // tile holds only this command, so its panel opens without a second click.
   // `banners` = groups of [SET_TEST_NOTIFY kind, button text].
   { id: 'SetTestNotify', opcode: 'SET_TEST_NOTIFY', transport: 'udp', section: 'UDP :8472 - TV banners', name: 'Test a TV banner', label: 'SET_TEST_NOTIFY',
-    desc: 'The board sends the banner to the TV the same way as the real one, without waiting for the real problem. "(test)" is added to the title. The welcome shows the real time and climate, the others show example values.',
+    desc: 'The board sends the banner to the TV the same way as the real one, without waiting for the real problem. "(test)" is added to the title. The welcome shows the real temperature and humidity, the others show example values.',
     custom_panel: 'tv_banners', start_open: true,
     banners: [
       ['Welcome', [[1, 'Welcome']]],

@@ -241,7 +241,7 @@ static void sendStep(uint32_t now) {                                  // does th
             if ((uint32_t)(now - g_from) < g_pause) return;           // the last one is still on the screen
             g_pause = 0;                                              // the pause is over
             if (!NET::Connected_Cached() || (LED::State.Enabled && TV::State.Transitioning)) { // no WiFi, or a TV on/off effect that must not stutter
-                if ((uint32_t)(now - g_added[0]) > KEEP_MS + g_show[0] * 1000UL) finish(now, false, "waited too long", 0); // old news
+                if ((int32_t)(now - g_added[0]) > (int32_t)(KEEP_MS + g_show[0] * 1000UL)) finish(now, false, "waited too long", 0); // old news
                 return;                                               // try again in the next pass
             }
             send(now);                                                // first try
@@ -399,7 +399,6 @@ static void waterLevel() {                                            // announc
 static size_t welcomeText(char *text, size_t size) {                  // builds the welcome text
     text[0] = 0;                                                      // empty so far
     size_t n = 0;                                                     // its length
-    if (NET::Date.time[_YY] > 0) n += snprintf(text + n, size - n, "It is %02u:%02u. ", (unsigned)NET::Date.time[_HH], (unsigned)NET::Date.time[_MI]); // the clock is set
     if (!isnan(BME::State.Temperature)) {                             // a real temperature
         const int32_t v = lroundf(BME::State.Temperature * 10.0f), a = v < 0 ? -v : v; // in tenths, sign separate
         n += snprintf(text + n, size - n, "Room: %s%ld.%ld \xC2\xB0" "C. ", v < 0 ? "-" : "", (long)(a / 10), (long)(a % 10)); // add it
@@ -409,7 +408,7 @@ static size_t welcomeText(char *text, size_t size) {                  // builds 
 }
 
 /**
- * Greets with the time, the room temperature and the humidity once the TV
+ * Greets with the room temperature and the humidity once the TV
  * has been turned on. A restart of the board while the TV is on does not
  * greet.
  *
@@ -423,7 +422,7 @@ static void welcome() {                                               // greets 
     if (!g_welcome || g_tvOn < TV_READY_COUNT) return;                // nothing to do yet
 
     char text[80];                                                    // the message
-    const size_t n = welcomeText(text, sizeof(text));                 // time and climate
+    const size_t n = welcomeText(text, sizeof(text));                 // the climate
     if (n == 0 || tvNotify("Welcome", text, SHOW_S)) g_welcome = false; // done; if there is no room, the next look tries again
 }
 
@@ -526,7 +525,7 @@ Proto::AckResult Test(uint8_t kind) {                                 // sends a
     if (kind == 7 || kind == 10 || kind == 13) w.zone = -1;           // too low
     if (kind == 8 || kind == 11 || kind == 14 || kind == 16) w.zone = 1; // too high
     switch (kind) {                                                   // which banner
-        case 1:  if (welcomeText(text, sizeof(text)) == 0) strcpy(text, "Nothing is known yet."); tvNotify("Welcome (test)", text, SHOW_S); break; // with the real time and climate
+        case 1:  if (welcomeText(text, sizeof(text)) == 0) strcpy(text, "Nothing is known yet."); tvNotify("Welcome (test)", text, SHOW_S); break; // with the real climate
         case 2:  snprintf(text, sizeof(text), WATER_TEXT, (long)WATER_LEVELS[0]); tvNotify(DIFFUSER, text, SHOW_S); break; // water is low
         case 3:  tvNotify(DIFFUSER, EMPTY_TEXT, SHOW_S); break;       // out of water
         case 4:  tvNotify(DIFFUSER, OFFLINE_TEXT, SHOW_S); break;     // offline
